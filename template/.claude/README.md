@@ -7,8 +7,10 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 ```
 .claude/
 ├── settings.json          # 註冊 hooks、需要確認的危險指令、禁止讀取的機密檔
+├── TEMPLATE_VERSION       # 套用的範本版本（升級時用 install.mjs --diff 比對）
 ├── hooks/
 │   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令
+│   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL 先詢問
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse：改完 CLAUDE.md / .claude/ 後自動同步到 .cursor/
 ├── rules/                 # 核心規則（精簡、只放 MUST / MUST NOT）
 │   ├── shared.md          # 全平台（沒有 paths → 一律載入）
@@ -21,7 +23,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── backend/   api-conventions、audit-log、migration、dev-server-testing
 │   ├── frontend/  forms-and-input、ui-mockups
 │   ├── mobile/    pwa
-│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance
+│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security
 │   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
 └── skills/
     └── validate-plan/     # /validate-plan <計畫檔>

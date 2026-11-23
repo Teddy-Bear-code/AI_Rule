@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { brokenLinks, frontmatterOf, listFiles, read, RULE_ROOT, sync, TEMPLATE } from './helpers.mjs';
+import { brokenLinks, frontmatterOf, listFiles, read, RULE_ROOT, runHook, sync, TEMPLATE } from './helpers.mjs';
 
 const T = TEMPLATE;
 const mdFiles = listFiles(T, '', (f) => /\.(md|mdc)$/.test(f));
@@ -178,15 +178,44 @@ describe('規則與 settings.json 一致', () => {
   // 以完整單字比對前綴（`npm i` 不算涵蓋 `npm install`），避免高估保護範圍
   const covered = (cmd) => askPrefixes.some((p) => cmd === p || cmd.startsWith(`${p} `));
 
-  test('CLAUDE.md FORBIDDEN 的危險指令都會先詢問（ask）', () => {
-    const REQUIRED = [
-      'git push --force', 'git push --no-verify', 'git reset --hard', 'git clean -fd', 'git checkout .', 'git restore .',
-      'rm -rf ./dist', 'docker compose down -v', 'docker volume rm data',
-      'npm install lodash', 'npm i lodash', 'npm add lodash', 'npm uninstall lodash', 'npm remove lodash',
-      'pnpm install', 'pnpm i', 'pnpm add lodash', 'pnpm remove lodash',
-      'yarn install', 'yarn add lodash', 'yarn remove lodash',
-    ];
+  const REQUIRED = [
+    'git commit -m x',
+    'git push --force', 'git push --no-verify', 'git reset --hard', 'git clean -fd', 'git checkout .', 'git restore .',
+    'rm -rf ./dist', 'docker compose down -v', 'docker volume rm data',
+    'npm install lodash', 'npm i lodash', 'npm add lodash', 'npm uninstall lodash', 'npm remove lodash',
+    'pnpm install', 'pnpm i', 'pnpm add lodash', 'pnpm remove lodash',
+    'yarn install', 'yarn add lodash', 'yarn remove lodash',
+  ];
+
+  test('CLAUDE.md FORBIDDEN 的危險指令都會先詢問（Bash：settings ask）', () => {
     assert.deepEqual(REQUIRED.filter((c) => !covered(c)), []);
+  });
+
+  test('同樣的指令用 PowerShell 執行也會先詢問（guard-dangerous-commands hook）', () => {
+    const hook = path.join(T, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
+    const notAsked = REQUIRED.filter(
+      (command) => runHook(hook, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision !== 'ask',
+    );
+    assert.deepEqual(notAsked, []);
+  });
+
+  test('guard hook 註冊的 matcher 涵蓋 Bash、PowerShell、MCP', () => {
+    const entry = settings.hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes('guard-dangerous-commands.mjs')));
+    assert.ok(entry, 'guard-dangerous-commands.mjs 沒有註冊');
+    const re = new RegExp(`^(${entry.matcher})$`);
+    for (const tool of ['Bash', 'PowerShell', 'mcp__db__query']) assert.ok(re.test(tool), tool);
+    assert.ok(!re.test('Read'));
+  });
+
+  test('deny 擋住常見的機密檔，但不擋 .env.example（AI 要更新它）', () => {
+    const globs = settings.permissions.deny.map((r) => r.match(/^Read\(\.\/(.+)\)$/)?.[1]).filter(Boolean);
+    const denied = (file) => globs.some((g) => path.posix.matchesGlob(file, g));
+    const SECRET = [
+      '.env', 'backend/.env', '.env.local', '.env.production', '.env.production.local', '.env.staging',
+      '.env.development', '.env.test', 'certs/server.pem', 'certs/server.key', 'id_rsa', 'deploy/id_ed25519',
+    ];
+    assert.deepEqual(SECRET.filter((f) => !denied(f)), [], '這些機密檔沒有被擋');
+    assert.deepEqual(['.env.example', 'backend/.env.example'].filter(denied), [], '.env.example 不可擋');
   });
 
   test('hooks 指到的檔案都存在', () => {
@@ -210,6 +239,21 @@ describe('規則與 settings.json 一致', () => {
       }
     }
     assert.deepEqual(offenders, []);
+  });
+});
+
+describe('範本版本與範例', () => {
+  test('TEMPLATE_VERSION 是 semver，且與 CHANGELOG.md 最新版本一致', () => {
+    const version = read(T, '.claude/TEMPLATE_VERSION').trim();
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    const latest = read(RULE_ROOT, 'CHANGELOG.md').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1];
+    assert.equal(version, latest, '改了範本要在 CHANGELOG.md 新增一版，並同步 TEMPLATE_VERSION');
+  });
+
+  test('examples/fill-in-example.md 涵蓋每一份有【填寫】的檔案', () => {
+    const example = read(RULE_ROOT, 'examples/fill-in-example.md');
+    const files = [...new Set(sourceMd.filter((f) => read(T, f).includes('【填寫')))];
+    assert.deepEqual(files.filter((f) => !example.includes(`\`${f}\``)), [], '新增【填寫】的檔案要補範例');
   });
 });
 

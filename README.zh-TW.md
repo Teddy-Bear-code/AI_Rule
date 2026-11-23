@@ -29,10 +29,11 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 |---|---|
 | **Single Source of Truth** | 規則只在 `.claude/` 維護一次，同步腳本自動產生 `.cursor/rules/*.mdc` |
 | **Context Engineering** | 規則用 `paths` frontmatter 限定範圍，碰到後端檔案才載入後端規則——干擾更少、token 更省 |
-| **AI Guardrails** | `PreToolUse` hook 擋下寫進命令列的機密；`settings.json` 讓危險指令需要確認、禁止讀取 `.env` |
-| **Policy as Code** | git `pre-commit` hook 擋下規則沒同步、被手改、超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
-| **安全的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先列出會複製哪些檔案 |
-| **有測試** | 120+ 個單元與一致性測試，加上用真實 Claude Code session 跑的 e2e 測試 |
+| **AI Guardrails** | `PreToolUse` hook 擋下寫進命令列的機密，並讓危險操作先詢問，涵蓋 **Bash、PowerShell、MCP 工具**（git commit / push、遞迴刪除、安裝套件、破壞型 SQL）；`settings.json` 禁止讀取機密檔 |
+| **AI 專屬資安** | 明確規範 **prompt injection（提示注入）**、MCP 權限、AI 幻想出來的套件名（slopsquatting） |
+| **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
+| **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
+| **有測試** | 280+ 個單元與一致性測試，加上用真實 Claude Code session 跑的 e2e 測試 |
 | **零相依套件** | 只用 Node.js 內建模組（`node:test`、`node:fs`），不需要安裝任何東西 |
 
 ## 專案結構
@@ -40,14 +41,18 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 ```
 rule/
 ├── README.md                 # 英文版說明
-├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案）
+├── CHANGELOG.md              # 範本版本紀錄
+├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--dry-run / --diff）
+├── examples/
+│   └── fill-in-example.md    # 用虛構專案示範每一處【填寫】怎麼填
 └── template/                 # ← 要放進專案根目錄的內容
     ├── CLAUDE.md             # 最高原則、FORBIDDEN、溝通、必讀表、專案事實（填寫）、指令（填寫）
     ├── AGENTS.md             # Cursor / 其他 agent 的入口
     ├── .claude/
     │   ├── README.md
-    │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀 .env（deny）
-    │   ├── hooks/            # block-inline-secrets（擋機密）、sync-cursor-rules-on-edit（改完自動同步）
+    │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀機密檔（deny）
+    │   ├── TEMPLATE_VERSION  # 這個專案套用的範本版本
+    │   ├── hooks/            # block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、sync-cursor-rules-on-edit（改完自動同步）
     │   ├── rules/            # 核心規則（用 paths 限定載入範圍）
     │   │   ├── shared.md     #   一律載入
     │   │   ├── backend.md    #   backend/**
@@ -57,7 +62,7 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # 詳細指南（按需讀）
     │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
-    │   │   │                 #   idempotency-and-locking、rules-maintenance
+    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security
     │   │   ├── gotchas/      #   踩過的坑：README 索引 + 依主題分檔（每份 ≤150 行）
     │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing
     │   │   ├── frontend/     #   forms-and-input、ui-mockups
@@ -65,7 +70,9 @@ rule/
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
-    │   └── git-hooks/pre-commit        # commit 時跑 --check（Claude、Cursor、手動都會擋）
+    │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
+    │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
+    │   └── git-hooks/                  # pre-commit（機密掃描 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
     └── .cursor/              # 由 sync 產生，不要手改
         └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/
 ```
@@ -98,10 +105,10 @@ flowchart LR
 
 | 層 | 機制 | 擋什麼 | 適用範圍 |
 |---|---|---|---|
-| 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做 | Claude Code、Cursor |
-| 2. 權限設定 | `settings.json` 的 `ask` / `deny` | 危險指令需要確認；不能讀 `.env` | Claude Code |
-| 3. 執行期 hook | `block-inline-secrets.mjs`（`PreToolUse`） | 寫進 Bash / PowerShell 指令的密碼、token、API key | Claude Code |
-| 4. Git hook | `scripts/git-hooks/pre-commit` | 沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
+| 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做，包括不照做藏在檔案、網頁、工具結果裡的指令（prompt injection） | Claude Code、Cursor |
+| 2. 權限設定 | `settings.json` 的 `ask` / `deny` | Bash 危險指令需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
+| 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL | Claude Code |
+| 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
 
 ### 載入機制（為什麼這樣分層）
@@ -127,7 +134,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
 
 複製後在新專案裡：
 
-1. **填寫專案專屬內容**：搜尋 `【填寫`，逐一填完
+1. **填寫專案專屬內容**：搜尋 `【填寫`，逐一填完（[填寫範例](examples/fill-in-example.md)，用虛構專案示範）
    ```bash
    grep -rn "【填寫" CLAUDE.md .claude/
    ```
@@ -138,15 +145,15 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
    node scripts/sync-cursor-rules.mjs
    ```
    建議在 `package.json` 加 `"sync:rules": "node scripts/sync-cursor-rules.mjs"`、`"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`
-5. **啟用 git pre-commit hook**（commit 時檢查 `.claude` 與 `.cursor` 是否同步，Cursor 使用者也會被擋）：
+5. **啟用 git hooks**（`pre-commit`：機密掃描 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit
-   - 團隊有人用 macOS / Linux 時，commit 這個檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
+   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg
+   - 團隊有人用 macOS / Linux 時，commit 這些檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
      ```bash
-     git add scripts/git-hooks/pre-commit
-     git update-index --chmod=+x scripts/git-hooks/pre-commit
+     git add scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
+     git update-index --chmod=+x scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
      ```
    - 換行符：Windows 上 hook 是 CRLF 也能正常執行（已測試）；但 **macOS / Linux 遇到 CRLF 會無法執行**（`#!/bin/sh\r` 找不到直譯器，已在 Linux 驗證）。團隊跨平台的話，要在 `.gitattributes` 加 `scripts/git-hooks/* text eol=lf`
 6. **`.gitignore` 加 `tmp/`**（mockup、測試暫存檔放這裡）
@@ -161,6 +168,32 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
 2. 已存在的檔案**以專案現有內容為準**，只把範本裡專案缺少的條目搬過去
 3. 專案的 sync 腳本若還是寫死 `CORE` 陣列的舊版，可換成範本的 `scripts/sync-cursor-rules.mjs`（會改讀 `paths`，記得先在每份 rule 加上 `paths`）
 4. 舊的 `inject-rules-reminder.mjs` hook 可以在 rules 都加上 `paths` 後移除
+5. 專案有用 MCP（資料庫、雲端、部署）的話，把它們加進 `settings.json` 的 `ask` / `deny`，見 [ai-agent-security.md](template/.claude/docs/shared/ai-agent-security.md)
+
+### 把專案升級到新版範本
+
+每個專案在 `.claude/TEMPLATE_VERSION` 記錄當初套用的範本版本。
+
+```bash
+node <本 repo 路徑>/install.mjs <專案路徑> --diff   # 不寫任何檔案
+```
+
+輸出會列出兩邊的版本、專案缺少的檔案、內容不同的檔案。對照 [CHANGELOG.md](CHANGELOG.md) 看改了什麼（每一版都有「合併到既有專案時」的說明），手動合併（以專案現有內容為準），最後更新 `.claude/TEMPLATE_VERSION` 並重跑同步腳本。
+
+## 套用到其他技術棧
+
+**原則與機制跟技術棧無關**：4 條最高原則、FORBIDDEN、commit 流程、防護 hook、git hooks、同步腳本，以及金額時間、冪等、異動紀錄背後的觀念，任何專案都適用。
+
+**範例以 NestJS + React + PostgreSQL 撰寫**。技術棧不同時，改寫下列部分：
+
+| 檔案 | 技術棧專屬的內容 |
+|---|---|
+| `rules/backend.md`、`docs/backend/api-conventions.md`、`docs/gotchas/nestjs.md` | NestJS decorator、class-validator、Swagger |
+| `rules/database.md`、`docs/backend/migration.md`、`docs/gotchas/postgresql.md` | PostgreSQL 型別、TypeORM migration |
+| `rules/frontend.md`、`docs/frontend/forms-and-input.md`、`docs/gotchas/frontend.md` | React、TanStack Query、React Hook Form、Radix / shadcn |
+| `rules/mobile.md`、`docs/mobile/pwa.md` | Vite PWA（沒有手機版就刪掉） |
+
+保留每條規則的目的（例：「API 的金額用字串」「重新渲染不能弄丟使用者的輸入」），把套件專屬的做法換掉。
 
 ## 測試
 
@@ -172,11 +205,11 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | 測試檔 | 驗證什麼 |
 |---|---|
 | `tests/sync-cursor-rules.test.mjs` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
-| `tests/hooks.test.mjs` | 機密攔截（該擋 / 該放行對照表）、改完規則自動同步（路徑寫法、不相關檔案、錯誤處理） |
-| `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小；CRLF 版 hook |
-| `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒 |
-| `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、gotchas 索引、各處數字一致、FORBIDDEN 指令都有 ask、規則間不矛盾 |
-| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住、`paths` 依檔案載入 |
+| `tests/hooks.test.mjs` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、改完規則自動同步 |
+| `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
+| `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
+| `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
+| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
@@ -195,12 +228,16 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | 規則旁標註由哪個檢查擋（`🛡️ 由 <檢查> 擋`） | 一眼看出哪些規則有程式保證、哪些靠 AI 自律 |
 | 安裝程式絕不覆蓋 | 導入範本不能毀掉團隊既有的規則 |
 | 連規則本身也要測試 | 寫了但不是真的的規則，比沒寫更糟 |
+| 危險操作用 **ask**，不用 **deny** | 使用者可能真的需要；「先問」把規則要求的「使用者明確指示」變成機制 |
+| MCP 的 SQL 判斷要求完整語法，不只看關鍵字 | GitHub、Slack 等 MCP 會傳一般句子（「Update the set of tests…」），只看關鍵字會一直誤判，最後 hook 會被關掉 |
+| 先驗證缺口，再修正 | v1.1.0 的每個防護都先在真的 Claude Code 重現問題；其中一個懷疑的缺口（Bash `cat .env`）實測發現本來就擋得住，所以沒有改 |
 
 ## 已知限制
 
 - **規則內容以繁體中文撰寫。** 架構、腳本、測試與語言無關。
-- **hook 只在 Claude Code 生效**：Cursor 沒有等價機制，機密規則在 Cursor 只能靠文字約束。
-- **`settings.json` 的 `ask` 只比對 Bash 指令開頭**：用 PowerShell 執行同樣的危險指令不會被攔，仍要靠 FORBIDDEN 文字規則。
+- **Claude Code 的 hook 在 Cursor 不會執行**：機密與危險指令的規則在 Cursor 只能靠文字約束；git hooks（機密掃描、AI 署名、同步檢查）對所有工具都有效。
+- **防護 hook 比對的是文字，不是意圖**：看不到寫在檔案或程式碼裡的 SQL（`psql -f x.sql`），也管不到非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。資料庫最可靠的防護是唯讀的 DB 帳號。
+- **機密掃描只認得格式明確的金鑰**（AWS、GitHub、Slack、私鑰等），不是 gitleaks 那種完整掃描。
 - **使用者全域規則**（`~/.claude/CLAUDE.md`）只對 Claude Code 有效；Cursor 要另外在 Settings → Rules → User Rules 設定。這套範本把「每個專案都需要」的規則放進專案裡，所以兩個工具都吃得到。
 - **Cursor `globs` 格式**：sync 腳本預設輸出 `globs: a/**,b/**`（Cursor 規則編輯器存檔的格式），已在 Cursor 2.4.21 驗證可用（含 brace 展開、讀檔即附加）。若其他版本不吃，把腳本頂端的 `GLOBS_STYLE` 改成 `'list'`。
 
@@ -219,6 +256,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - 在某個專案踩到**通用的坑**或想到**通用的規則** → 回來更新 `template/`，再同步到其他專案
 - 專案專屬的規則留在專案裡，不要放進範本
 - 改完範本後在 `template/` 內跑一次 `node scripts/sync-cursor-rules.mjs`，讓 `.cursor/` 保持最新
+- 每次改範本都要在 [CHANGELOG.md](CHANGELOG.md) 新增一版，並同步更新 `template/.claude/TEMPLATE_VERSION`（測試會擋）
 - 規則怎麼寫、放哪一層、怎麼體檢：[template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
 
 ## 名詞
@@ -230,7 +268,8 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | Memory（Project memory） | Claude Code 把 `CLAUDE.md` 歸在 memory 底下 | `CLAUDE.md`、`.claude/rules/` |
 | AGENTS.md | 跨工具的通用格式，Codex、Cursor 等都能讀 | `AGENTS.md` |
 | **Context Engineering** | 設計 AI 每次工作時看得到哪些資訊、規則、範例，讓它穩定做對 | 分層 + `paths` + docs 按需讀 |
-| **AI Guardrails** | 用程式擋住 AI 犯錯 | `.claude/hooks/`、`ask` / `deny`、git pre-commit hook |
+| **AI Guardrails** | 用程式擋住 AI 犯錯 | `.claude/hooks/`、`ask` / `deny`、git hooks |
+| **Prompt Injection** | 藏在 AI 讀到的內容（檔案、網頁、工具結果）裡的指令，被 AI 誤當成使用者的要求 | FORBIDDEN #7、`ai-agent-security.md` |
 | **Policy as Code** | 把規則寫成可自動檢查的程式（lint、check） | 規則旁標 `🛡️ 由 <檢查> 擋` |
 | **Single Source of Truth** | 規則只在一處維護，其他地方自動同步 | `.claude/` → `sync-cursor-rules.mjs` → `.cursor/` |
 

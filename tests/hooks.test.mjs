@@ -84,6 +84,149 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
   });
 });
 
+describe('guard-dangerous-commands：危險操作先詢問', () => {
+  const GUARD_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
+  const decide = (tool_name, tool_input) => runHook(GUARD_HOOK, { tool_name, tool_input });
+  const isAsk = (r) => r.json?.hookSpecificOutput?.permissionDecision === 'ask';
+
+  const ASK_SHELL = [
+    'git commit -m "feat: x"',
+    'git commit --amend --no-edit',
+    'cd backend && git commit -m x',
+    'git -C ../other commit -m x',
+    'git push origin main',
+    'git push --force',
+    'git reset --hard HEAD~1',
+    'git clean -fd',
+    'git checkout .',
+    'git checkout -- .',
+    'git restore .',
+    'rm -rf ./dist',
+    'rm -fr node_modules',
+    'rm -r -f build',
+    'rm --recursive --force tmp',
+    'Remove-Item -Recurse -Force dist',
+    'Remove-Item dist -Force -Recurse',
+    'ri dist -Recurse',
+    'rmdir /s /q build',
+    'del /s /q *.log',
+    'npm install',
+    'npm i lodash',
+    'npm ci',
+    'pnpm add zod',
+    'yarn remove left-pad',
+    'bun add hono',
+    'docker compose down -v',
+    'docker-compose down --volumes',
+    'docker volume rm pgdata',
+    'docker volume prune -f',
+    'docker system prune -a --volumes',
+    'psql -c "DROP TABLE users"',
+    "psql -h localhost app -c 'delete from orders where id = 1'",
+    'mysql -e "TRUNCATE TABLE logs" app',
+    'sqlite3 app.db "ALTER TABLE t ADD COLUMN c int"',
+  ];
+
+  const ALLOW_SHELL = [
+    'git status',
+    'git diff --staged',
+    'git log --oneline -5',
+    'git add src/app.ts',
+    'git fetch',
+    'git restore --staged src/app.ts',
+    'git checkout -b feat/x',
+    'git checkout ./src/app.ts',
+    'rm tmp/a.txt',
+    'rm -f tmp/a.txt',
+    'Remove-Item tmp/a.txt',
+    'npm run build',
+    'npm run format',
+    'npm test',
+    'npm init -y',
+    'npm view left-pad name version',
+    'pnpm --filter backend typecheck',
+    'docker compose down',
+    'docker compose up -d',
+    'psql -c "SELECT count(*) FROM orders"',
+    'grep -rn "DELETE FROM" src/',
+    'node scripts/sync-cursor-rules.mjs --check',
+  ];
+
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const command of ASK_SHELL) {
+      test(`${tool} 詢問：${command}`, () => {
+        const r = decide(tool, { command });
+        assert.equal(r.code, 0);
+        assert.ok(isAsk(r), `應先詢問但放行了：${command}`);
+      });
+    }
+    for (const command of ALLOW_SHELL) {
+      test(`${tool} 放行：${command}`, () => {
+        const r = decide(tool, { command });
+        assert.equal(r.code, 0);
+        assert.equal(r.json, null, `應放行但被攔：${command}`);
+      });
+    }
+  }
+
+  const ASK_MCP = [
+    { sql: 'DELETE FROM orders WHERE id = 1' },
+    { sql: 'DELETE FROM orders' },
+    { query: "update orders set status = 'paid' where id = 1" },
+    { query: 'INSERT INTO t (a) VALUES (1)' },
+    { sql: 'DROP TABLE users' },
+    { sql: 'DROP TABLE IF EXISTS a, b CASCADE' },
+    { sql: 'TRUNCATE orders' },
+    { sql: 'CREATE TABLE t (id int)' },
+    { sql: 'CREATE INDEX idx_t_a ON t (a)' },
+    { sql: 'ALTER TABLE t ADD COLUMN c int' },
+    { sql: 'GRANT ALL ON t TO bob' },
+    { sql: 'SELECT 1; DELETE FROM t WHERE id = 2' },
+    { sql: 'WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x' },
+    { sql: '-- 清理\nDELETE FROM t WHERE id = 1' },
+    { params: { statements: ['SELECT 1', 'DROP TABLE t'] } },
+  ];
+
+  const ALLOW_MCP = [
+    { sql: "SELECT * FROM orders WHERE status = 'deleted'" },
+    { sql: 'WITH x AS (SELECT 1) SELECT * FROM x' },
+    { sql: 'EXPLAIN ANALYZE SELECT * FROM t' },
+    // 非資料庫的 MCP（GitHub、Slack…）常見的英文句子，不可誤判成 SQL
+    { title: 'Update README', body: 'Do not merge yet. Create a follow-up issue.' },
+    { body: 'Update the set of tests before release' },
+    { body: 'Delete from the list any items that are done' },
+    { body: 'Create table of contents for the docs' },
+    { body: 'Drop table support from v2 roadmap' },
+    { text: 'Truncate the long description' },
+    { text: 'Lock the issue after release' },
+    { text: 'Insert into the doc a summary paragraph' },
+  ];
+
+  for (const input of ASK_MCP) {
+    test(`MCP 詢問：${JSON.stringify(input)}`, () => {
+      assert.ok(isAsk(decide('mcp__db__query', input)), JSON.stringify(input));
+    });
+  }
+  for (const input of ALLOW_MCP) {
+    test(`MCP 放行：${JSON.stringify(input)}`, () => {
+      assert.equal(decide('mcp__github__create_issue', input).json, null, JSON.stringify(input));
+    });
+  }
+
+  test('其他工具（Read、Edit）不處理', () => {
+    assert.equal(decide('Read', { file_path: 'rm -rf' }).json, null);
+    assert.equal(decide('Edit', { file_path: 'a.ts', new_string: 'DROP TABLE t' }).json, null);
+  });
+
+  test('輸入不是 JSON 或沒有 command → 安靜放行', () => {
+    for (const input of ['not json', '{}', JSON.stringify({ tool_name: 'Bash', tool_input: {} })]) {
+      const r = runHook(GUARD_HOOK, input);
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout.trim(), '');
+    }
+  });
+});
+
 describe('sync-cursor-rules-on-edit：改完規則自動同步', () => {
   const hookOf = (dir) => path.join(dir, '.claude', 'hooks', 'sync-cursor-rules-on-edit.mjs');
   const editInput = (dir, filePath) => ({ cwd: dir, tool_name: 'Edit', tool_input: { file_path: filePath } });

@@ -38,6 +38,8 @@ node scripts/sync-cursor-rules.mjs --force  # 連被手動改過的 .mdc 也覆�
 
 ## Cursor 沒有的機制
 
-Claude Code 的 hooks（`.claude/hooks/` 的機密攔截、自動同步）在 Cursor 不會執行：
-- 機密規則在 Cursor 側只能靠文字約束，使用 Cursor 時要特別留意
-- 同步靠 git pre-commit hook（`scripts/git-hooks/pre-commit`）在 commit 時把關
+Claude Code 的 hooks（`.claude/hooks/` 的機密攔截、危險操作先詢問、自動同步）在 Cursor 不會執行：
+- 機密與危險指令的規則在 Cursor 側只能靠文字約束，使用 Cursor 時要特別留意
+- git hooks 不分工具都會執行，在 commit 時把關：
+  - `scripts/git-hooks/pre-commit`：機密掃描、`.claude` 與 `.cursor` 是否同步
+  - `scripts/git-hooks/commit-msg`：commit message 不可有 AI 署名

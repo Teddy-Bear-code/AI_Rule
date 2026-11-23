@@ -61,7 +61,7 @@
 | controller / DTO | 產生的 OpenAPI 與前端型別 | `pnpm gen:api`（【填寫：有 drift 檢查就寫「🛡️ 由 X 擋」】） |
 | 環境變數 | `.env.example`（前後端各自） | 手動 |
 | migration | schema 文件、DB 驗證斷言 | 手動 |
-| 共用的規則範本有更新 | 已套用範本的專案（需要時手動合併） | 手動 |
+| 共用的規則範本有更新 | 已套用範本的專案（需要時手動合併），合併後更新 `.claude/TEMPLATE_VERSION` | 手動；用範本 repo 的 `node install.mjs <專案> --diff` 列出差異，對照 CHANGELOG |
 
 - 標「手動」的項目在 commit 前置作業的 Code Review「孤兒」面向一起檢查（規則提到但已不存在的檔案、指令、元件）
 - 手動項目能改成程式檢查的，列成待辦；改完把「怎麼確保」改成 🛡️
