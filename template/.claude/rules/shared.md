@@ -40,7 +40,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 
 > 起因：另一台電腦已經 push 新進度，本機沒有 fetch 就在舊進度上開工，結果大量檔案衝突，還產生重複的 migration。
 
-1. **開始任何會修改檔案的工作前**：`git fetch` → `git status -sb`；顯示 `behind N` → **先停下來回報使用者**（列出 `git log HEAD..origin/<branch>`），不要在舊的基礎上開工
+1. **開始任何會修改檔案的工作前**：`git fetch` → `git status -sb`；顯示 `behind N` → **先停下來回報使用者**（列出 `git log HEAD..origin/<branch>`），不要在舊的基礎上開工（🛡️ session 開始時由 [check-remote-on-start.mjs](../hooks/check-remote-on-start.mjs) 自動 fetch，落後就提醒）
 2. **push 前**：再 `git fetch` 一次；`behind N` → 先合併、解決衝突、重跑驗證再 push；❌ 不可 force push
 
 ### Commit 前置作業與 Code Review（MANDATORY）

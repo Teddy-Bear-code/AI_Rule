@@ -207,6 +207,12 @@ describe('規則與 settings.json 一致', () => {
     assert.ok(!re.test('Read'));
   });
 
+  test('「與遠端同步」規則標註的 SessionStart hook 有註冊', () => {
+    const registered = (settings.hooks.SessionStart ?? []).some((h) => h.hooks.some((x) => x.command.includes('check-remote-on-start.mjs')));
+    assert.ok(registered, 'check-remote-on-start.mjs 沒有註冊在 SessionStart');
+    assert.match(read(T, '.claude/rules/shared.md'), /與遠端同步[\s\S]*check-remote-on-start\.mjs/);
+  });
+
   test('deny 擋住常見的機密檔，但不擋 .env.example（AI 要更新它）', () => {
     const globs = settings.permissions.deny.map((r) => r.match(/^Read\(\.\/(.+)\)$/)?.[1]).filter(Boolean);
     const denied = (file) => globs.some((g) => path.posix.matchesGlob(file, g));

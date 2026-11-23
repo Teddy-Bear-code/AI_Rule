@@ -9,6 +9,20 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.2.0] - 2026-11-23
+
+### Added
+
+- **`check-remote-on-start.mjs`**（SessionStart hook）：session 開始時自動 `git fetch`，本機落後遠端就告訴 AI 落後幾個 commit、遠端新 commit 清單，並要求先停下來回報（shared.md「與遠端同步」）
+  - 起因：實測只有文字規則時，AI 2 次都沒有先 fetch，直接在舊進度上改檔案；加上 hook 後 2 次都停下來回報
+  - 不是 git repo、沒有追蹤遠端、fetch 失敗（離線、需要登入、逾時 8 秒）時安靜略過；SSH 用 `BatchMode=yes`，不會卡在輸入 passphrase
+  - 限制：只能「告知」不能「阻擋」
+
+### 合併到既有專案時
+
+- 複製 `.claude/hooks/check-remote-on-start.mjs`
+- `.claude/settings.json` 合併 `hooks.SessionStart` 區塊
+
 ## [1.1.0] - 2026-11-23
 
 ### Added

@@ -58,7 +58,7 @@ if (DIFF) {
 // 已存在而沒被覆蓋時，會讓範本功能失效的檔案 → 額外說明影響與要合併什麼
 const MERGE_HINTS = {
   '.claude/settings.json':
-    'hooks（機密攔截、危險操作先詢問、改完規則自動同步）與 permissions（危險指令要確認、禁讀機密檔）沒有註冊 → 請把範本的 hooks / permissions 區塊合併進去',
+    'hooks（機密攔截、危險操作先詢問、開工時檢查遠端、改完規則自動同步）與 permissions（危險指令要確認、禁讀機密檔）沒有註冊 → 請把範本的 hooks / permissions 區塊合併進去',
   'CLAUDE.md': '最高原則、FORBIDDEN、踩坑回饋等章節沒有加入 → 請對照範本合併',
   'scripts/sync-cursor-rules.mjs': '仍是舊版同步腳本（可能沒有手動修改保護、大小檢查）→ 請比對後換成範本版本',
   'scripts/git-hooks/pre-commit': 'commit 時的機密掃描與同步檢查可能不同 → 請比對後合併',

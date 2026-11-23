@@ -29,7 +29,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 |---|---|
 | **Single Source of Truth** | Maintain rules once in `.claude/`; a sync script generates `.cursor/rules/*.mdc` automatically |
 | **Context Engineering** | Rules are scoped with `paths` frontmatter, so backend rules only load when touching backend files — less noise, fewer tokens |
-| **AI Guardrails** | `PreToolUse` hooks block secrets typed into shell commands and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, recursive deletes, package installs, destructive SQL); `settings.json` denies reading secret files |
+| **AI Guardrails** | `PreToolUse` hooks block secrets typed into shell commands and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, recursive deletes, package installs, destructive SQL); a `SessionStart` hook warns the AI when the branch is behind the remote; `settings.json` denies reading secret files |
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--diff` shows how far a project has drifted from the template; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
@@ -52,7 +52,7 @@ rule/
     │   ├── README.md
     │   ├── settings.json     # Hooks + ask (confirm dangerous commands) + deny (secret files)
     │   ├── TEMPLATE_VERSION  # Template version this project adopted
-    │   ├── hooks/            # block-inline-secrets, guard-dangerous-commands, sync-cursor-rules-on-edit
+    │   ├── hooks/            # check-remote-on-start, block-inline-secrets, guard-dangerous-commands, sync-cursor-rules-on-edit
     │   ├── rules/            # Core rules, scoped with `paths`
     │   │   ├── shared.md     #   Always loaded
     │   │   ├── backend.md    #   backend/**
@@ -107,7 +107,7 @@ Each layer catches what the previous one misses. The e2e tests verify that layer
 |---|---|---|---|
 | 1. Text rules | `CLAUDE.md` FORBIDDEN list, `.claude/rules/` | The AI knows what not to do — including following instructions hidden in files, web pages, or tool output (prompt injection) | Claude Code, Cursor |
 | 2. Permissions | `settings.json` `ask` / `deny` | Dangerous Bash commands need confirmation; secret files (`.env*`, keys) cannot be read via Read, `cat`, or `Get-Content` | Claude Code |
-| 3. Runtime hooks | `block-inline-secrets.mjs`, `guard-dangerous-commands.mjs` (`PreToolUse`) | Secrets typed into commands; dangerous operations in **PowerShell** (which layer 2 misses), destructive SQL via DB clients, write SQL sent through **MCP tools** | Claude Code |
+| 3. Runtime hooks | `block-inline-secrets.mjs`, `guard-dangerous-commands.mjs` (`PreToolUse`); `check-remote-on-start.mjs` (`SessionStart`) | Secrets typed into commands; dangerous operations in **PowerShell** (which layer 2 misses), destructive SQL via DB clients, write SQL sent through **MCP tools**; starting work on a branch that is behind the remote | Claude Code |
 | 4. Git hooks | `pre-commit`, `commit-msg` | Staged secrets and `.env` files; AI attribution in commit messages; out-of-sync or hand-edited rule files | Everyone (any tool, humans too) |
 | 5. Test suite | `npm test` | Rules that contradict the actual scripts, settings, or each other | Template maintainers |
 
@@ -205,11 +205,11 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | Test file | What it verifies |
 |---|---|
 | `tests/sync-cursor-rules.test.mjs` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
-| `tests/hooks.test.mjs` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), auto-sync after rule edits |
+| `tests/hooks.test.mjs` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
 | `tests/git-pre-commit.test.mjs` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
 | `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
 | `tests/rules-consistency.test.mjs` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
-| `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), `paths`-based loading |
+| `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
@@ -238,6 +238,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 - **Claude Code hooks don't run in Cursor.** Secret and dangerous-command rules in Cursor rely on text alone; the git hooks (secret scan, AI attribution, sync check) still apply to every tool.
 - **The guard hook matches text, not intent.** It can't see SQL inside files (`psql -f x.sql`) or code, nor non-SQL databases; searching for those words (e.g. `grep "git commit"`) may trigger a prompt. The strongest protection for databases is a read-only DB account.
 - **The secret scan only detects well-defined key formats** (AWS, GitHub, Slack, private keys, …). It is not a full scanner like gitleaks.
+- **The remote check informs, it doesn't block.** A `SessionStart` hook can only add context; the AI still has to follow the rule and stop. It is skipped silently when the fetch fails (offline, needs credentials, > 8 s).
 - **User-level rules** (`~/.claude/CLAUDE.md`) apply to Claude Code only; Cursor needs Settings → Rules → User Rules. This template puts rules every project needs into the repo so both tools see them.
 - **Cursor `globs` format:** the sync script outputs `globs: a/**,b/**` (the format Cursor's editor saves), verified on Cursor 2.4.21 including brace expansion. If another version rejects it, set `GLOBS_STYLE` at the top of the script to `'list'`.
 

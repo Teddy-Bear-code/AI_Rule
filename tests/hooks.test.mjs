@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { append, makeSandbox, read, remove, runHook, sync, TEMPLATE, lines, write } from './helpers.mjs';
+import { append, git, makeEmptyDir, makeSandbox, read, remove, runHook, sync, TEMPLATE, lines, write } from './helpers.mjs';
 
 const SECRETS_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'block-inline-secrets.mjs');
 
@@ -224,6 +224,113 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
       assert.equal(r.code, 0);
       assert.equal(r.stdout.trim(), '');
     }
+  });
+});
+
+describe('check-remote-on-start：session 開始時檢查是否落後遠端', () => {
+  const REMOTE_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'check-remote-on-start.mjs');
+  const start = (dir, opts = {}) => runHook(REMOTE_HOOK, { hook_event_name: 'SessionStart', cwd: dir }, opts);
+  const context = (r) => r.json?.hookSpecificOutput?.additionalContext ?? '';
+
+  const commitFile = (dir, file, msg) => {
+    write(dir, file, `${msg}\n`);
+    git(dir, 'add', file);
+    git(dir, 'commit', '-qm', msg);
+  };
+  const initRepo = (dir) => {
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@example.invalid');
+  };
+
+  /** 本機 repo + 遠端（bare）+ 另一台電腦的 clone；回傳 { local, remote, other } */
+  function setupRemote(t) {
+    const local = makeEmptyDir(t);
+    const remote = makeEmptyDir(t);
+    const other = makeEmptyDir(t);
+    initRepo(local);
+    commitFile(local, 'a.txt', 'init');
+    git(remote, 'init', '--bare', '-q', '-b', 'main');
+    git(local, 'remote', 'add', 'origin', remote);
+    git(local, 'push', '-q', '-u', 'origin', 'main');
+    git(other, 'clone', '-q', remote, '.');
+    git(other, 'config', 'user.name', 'o');
+    git(other, 'config', 'user.email', 'o@example.invalid');
+    return { local, remote, other };
+  }
+  const pushFromOther = (other, msg) => {
+    commitFile(other, `${msg}.txt`, msg);
+    git(other, 'push', '-q');
+  };
+
+  test('落後遠端 → 提醒 AI 落後幾個 commit、列出遠端新 commit、要求先停下來', (t) => {
+    const { local, other } = setupRemote(t);
+    pushFromOther(other, 'feat-from-other-machine');
+    const r = start(local);
+    assert.equal(r.code, 0);
+    assert.equal(r.json?.hookSpecificOutput?.hookEventName, 'SessionStart');
+    assert.match(context(r), /落後遠端 origin\/main 1 個 commit/);
+    assert.match(context(r), /feat-from-other-machine/);
+    assert.match(context(r), /先停下來回報使用者/);
+  });
+
+  test('已是最新 → 不輸出', (t) => {
+    const { local } = setupRemote(t);
+    assert.equal(start(local).json, null);
+  });
+
+  test('只領先（本機有 commit 還沒 push）→ 不輸出', (t) => {
+    const { local } = setupRemote(t);
+    commitFile(local, 'b.txt', 'local-only');
+    assert.equal(start(local).json, null);
+  });
+
+  test('兩邊分岔（本機領先、同時落後）→ 兩個數字都要說', (t) => {
+    const { local, other } = setupRemote(t);
+    pushFromOther(other, 'remote-1');
+    pushFromOther(other, 'remote-2');
+    commitFile(local, 'b.txt', 'local-only');
+    const c = context(start(local));
+    assert.match(c, /落後遠端 origin\/main 2 個 commit/);
+    assert.match(c, /本機有 1 個 commit 還沒 push/);
+  });
+
+  test('目前分支沒有追蹤遠端 → 安靜略過', (t) => {
+    const dir = makeEmptyDir(t);
+    initRepo(dir);
+    commitFile(dir, 'a.txt', 'init');
+    const r = start(dir);
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout.trim(), '');
+  });
+
+  test('不是 git repo → 安靜略過', (t) => {
+    const r = start(makeEmptyDir(t));
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout.trim(), '');
+  });
+
+  test('fetch 失敗（遠端不見了：離線、需要登入時同理）→ 安靜略過，不卡住', (t) => {
+    const { local, remote } = setupRemote(t);
+    git(local, 'remote', 'set-url', 'origin', path.join(remote, 'does-not-exist'));
+    const r = start(local);
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout.trim(), '');
+  });
+
+  test('CLAUDE_PROJECT_DIR 優先於 input.cwd', (t) => {
+    const { local, other } = setupRemote(t);
+    pushFromOther(other, 'x');
+    const r = runHook(REMOTE_HOOK, { cwd: makeEmptyDir(t) }, { env: { CLAUDE_PROJECT_DIR: local } });
+    assert.match(context(r), /落後遠端/);
+  });
+
+  test('輸入不是 JSON → 用目前目錄檢查，不會出錯', (t) => {
+    const { local, other } = setupRemote(t);
+    pushFromOther(other, 'x');
+    const r = runHook(REMOTE_HOOK, 'not json', { cwd: local });
+    assert.equal(r.code, 0);
+    assert.match(context(r), /落後遠端/);
   });
 });
 
