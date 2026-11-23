@@ -178,10 +178,11 @@ Then, inside your project:
 Each project records the template version it adopted in `.claude/TEMPLATE_VERSION`.
 
 ```bash
-node <path-to-this-repo>/install.mjs <your-project> --diff   # writes nothing
+node <path-to-this-repo>/install.mjs <your-project> --diff              # list differences (writes nothing)
+node <path-to-this-repo>/install.mjs <your-project> --diff CLAUDE.md    # show the content diff of specific files
 ```
 
-The output shows both versions, files the project is missing, and files whose content differs. Check [CHANGELOG.md](CHANGELOG.md) for what changed (each release has a "merging into existing projects" note), merge by hand — the project's own content wins — then update `.claude/TEMPLATE_VERSION` and re-run the sync script.
+The output shows both versions, files the project is missing, and files whose content differs; pass file paths to see what exactly changed (`-` template, `+` project; line-ending-only differences are ignored). Check [CHANGELOG.md](CHANGELOG.md) for what changed (each release has a "merging into existing projects" note), merge by hand — the project's own content wins — then update `.claude/TEMPLATE_VERSION` and re-run the sync script.
 
 ## Adapting to Other Stacks
 

@@ -6,10 +6,12 @@
  *   node install.mjs <目標專案路徑> --dry-run   先看會複製哪些檔案（不寫檔）
  *   node install.mjs <目標專案路徑>             實際複製
  *   node install.mjs <目標專案路徑> --diff      比較專案與範本的差異（不寫檔；範本更新後用來決定要合併什麼）
+ *   node install.mjs <目標專案路徑> --diff <檔案...>   顯示這些檔案「範本 → 專案」的內容差異
  *
  * 安全性：目標已存在的檔案一律「不覆蓋」，只列出來讓你手動合併。
  * 版本：範本版本寫在 template/.claude/TEMPLATE_VERSION，安裝時一起複製，之後可用 --diff 看專案落後多少。
  */
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +25,7 @@ const DIFF = args.includes('--diff');
 const target = args.find((a) => !a.startsWith('--'));
 
 if (!target) {
-  console.error('用法：node install.mjs <目標專案路徑> [--dry-run | --diff]');
+  console.error('用法：node install.mjs <目標專案路徑> [--dry-run | --diff [檔案...]]');
   process.exit(1);
 }
 const TARGET = path.resolve(target);
@@ -106,6 +108,8 @@ if (!DRY_RUN) {
 
 /** 比較專案與範本：哪些檔案範本有專案沒有、哪些內容不同。不寫任何檔案 */
 function runDiff() {
+  const files = args.filter((a) => !a.startsWith('--')).slice(1).map(toPosix);
+  if (files.length) return showContentDiff(files);
   const normalize = (file) => fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const missing = [];
   const changed = [];
@@ -130,5 +134,30 @@ function runDiff() {
   console.log(`\n≠ 內容不同（${changed.length}）：專案填寫 / 客製過，或範本有更新 → 逐一比對後手動合併，以專案現有內容為準`);
   changed.forEach((f) => console.log(`  ≠ ${f}`));
   console.log(`\n＝ 內容相同：${same} 個`);
+  if (changed.length) console.log(`\n看某個檔案的內容差異：node install.mjs ${target} --diff ${changed[0]}`);
   console.log(`\n合併完成後，把專案的 ${VERSION_FILE} 改成 ${TEMPLATE_VERSION ?? '範本版本'}，再跑 node scripts/sync-cursor-rules.mjs。`);
+}
+
+/** 顯示指定檔案「範本 → 專案」的內容差異（用 git diff --no-index，不需要安裝套件；忽略 CRLF 差異） */
+function showContentDiff(files) {
+  console.log(`範本：${TEMPLATE}\n專案：${TARGET}\n（- 是範本的內容，+ 是專案的內容）`);
+  for (const rel of files) {
+    console.log(`\n──── ${rel} ────`);
+    const src = path.join(TEMPLATE, rel);
+    const dest = path.join(TARGET, rel);
+    if (!fs.existsSync(src)) {
+      console.log('範本沒有這個檔案');
+      continue;
+    }
+    if (!fs.existsSync(dest)) {
+      console.log('專案沒有這個檔案（可以直接複製）');
+      continue;
+    }
+    const r = spawnSync('git', ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', src, dest], { encoding: 'utf8' });
+    if (r.error) {
+      console.log(`無法執行 git diff（需要安裝 git）：${r.error.message}`);
+      continue;
+    }
+    console.log(r.status === 0 ? '內容相同' : r.stdout.trimEnd());
+  }
 }

@@ -80,6 +80,30 @@ describe('install.mjs', () => {
     assert.match(r.out, /✓ 版本相同/);
   });
 
+  test('--diff <檔案>：顯示內容差異（- 範本、+ 專案），不寫任何檔案', (t) => {
+    const dir = makeEmptyDir(t);
+    runNode(INSTALL, [dir]);
+    write(dir, 'CLAUDE.md', read(TEMPLATE, 'CLAUDE.md').replace('## Project Overview', '## Project Overview\n\nDIFF_MARKER_專案說明'));
+    const before = read(dir, 'CLAUDE.md');
+
+    const list = runNode(INSTALL, [dir, '--diff']);
+    assert.match(list.out, /--diff CLAUDE\.md/, '清單模式要提示怎麼看內容差異');
+
+    const r = runNode(INSTALL, [dir, '--diff', 'CLAUDE.md', 'AGENTS.md', 'nope.md']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^\+DIFF_MARKER_專案說明$/m);
+    assert.match(r.out, /──── AGENTS\.md ────\n內容相同/);
+    assert.match(r.out, /──── nope\.md ────\n範本沒有這個檔案/);
+    assert.equal(read(dir, 'CLAUDE.md'), before);
+  });
+
+  test('--diff <檔案>：只有換行符不同（CRLF）→ 內容相同', (t) => {
+    const dir = makeEmptyDir(t);
+    runNode(INSTALL, [dir]);
+    write(dir, 'AGENTS.md', read(TEMPLATE, 'AGENTS.md').replace(/\n/g, '\r\n'));
+    assert.match(runNode(INSTALL, [dir, '--diff', 'AGENTS.md']).out, /內容相同/);
+  });
+
   test('--diff：沒有版本標記的舊專案要說明', (t) => {
     const dir = makeEmptyDir(t);
     const r = runNode(INSTALL, [dir, '--diff']);

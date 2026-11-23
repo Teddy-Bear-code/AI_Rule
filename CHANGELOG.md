@@ -20,6 +20,10 @@
 - CLAUDE.md FORBIDDEN #1 加上「不可修改或關閉防護機制」
 - ai-agent-security.md 新增「保護防護機制本身」，並寫明 hook 擋不到的寫法
 
+### Added
+
+- `install.mjs --diff <檔案...>`：顯示指定檔案「範本 → 專案」的內容差異（原本只列出檔名）
+
 ### 合併到既有專案時
 
 - `.claude/settings.json` 的 `ask` 合併 4 條 `Edit(...)`

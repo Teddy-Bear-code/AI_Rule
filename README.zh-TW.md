@@ -178,10 +178,11 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
 每個專案在 `.claude/TEMPLATE_VERSION` 記錄當初套用的範本版本。
 
 ```bash
-node <本 repo 路徑>/install.mjs <專案路徑> --diff   # 不寫任何檔案
+node <本 repo 路徑>/install.mjs <專案路徑> --diff              # 列出差異（不寫任何檔案）
+node <本 repo 路徑>/install.mjs <專案路徑> --diff CLAUDE.md    # 顯示指定檔案的內容差異
 ```
 
-輸出會列出兩邊的版本、專案缺少的檔案、內容不同的檔案。對照 [CHANGELOG.md](CHANGELOG.md) 看改了什麼（每一版都有「合併到既有專案時」的說明），手動合併（以專案現有內容為準），最後更新 `.claude/TEMPLATE_VERSION` 並重跑同步腳本。
+輸出會列出兩邊的版本、專案缺少的檔案、內容不同的檔案；加上檔案路徑就能看到實際改了哪裡（`-` 是範本、`+` 是專案；只有換行符不同會忽略）。對照 [CHANGELOG.md](CHANGELOG.md) 看改了什麼（每一版都有「合併到既有專案時」的說明），手動合併（以專案現有內容為準），最後更新 `.claude/TEMPLATE_VERSION` 並重跑同步腳本。
 
 ## 套用到其他技術棧
 
