@@ -1,11 +1,11 @@
 ---
-description: "詳細指南：AI Agent 安全（提示注入、MCP、新套件、機密、危險指令）"
+description: "詳細指南：AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護防護機制）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:652d79a60e4b -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:5b4219cac68d -->
 
-# AI Agent 安全（提示注入、MCP、新套件、機密、危險指令）
+# AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護防護機制）
 
 > 硬規則在 CLAUDE.md FORBIDDEN #3–#7。這份是原因、例子與機器防護的範圍。
 > 核心觀念：**文字規則可能被忽略或被騙**，所以重要的事都要有程式擋；程式擋不到的地方要知道在哪裡。
@@ -90,8 +90,25 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
 | 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE` |
 | MCP | 輸入含寫入型 / 破壞型 SQL |
+| 防護機制本身 | 修改 / 刪除 git hooks、檢查腳本、Claude 設定；`git config core.hooksPath`；`git update-index --chmod=-x` |
+| 看不出內容的指令 | base64 解碼後執行、PowerShell `-EncodedCommand`、`eval` / `iex`、git alias（`git -c alias.x=commit x`） |
 
 **擋不到的**（仍要靠文字規則與使用者把關）：
 - SQL 寫在檔案裡再執行（`psql -f x.sql`）、用程式碼執行的 SQL（`node script.mjs`）
+- 先把指令寫成腳本檔再執行、在程式碼裡呼叫 git（`node -e "execSync('git commit')"`）
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）
 - hook 只在 Claude Code 執行；Cursor 只靠文字規則，但 git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
+
+hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能出錯的地方要靠**權限本身**：資料庫帳號只給 `SELECT`、production 的金鑰不放在開發機、CI / 分支保護擋住直接 push 到 main。
+
+## 6. 保護防護機制本身
+
+防護機制被改掉、刪掉、關掉，就等於沒有防護（v1.3.0 前實測：AI 用 Edit、Bash 都能不經詢問改掉機密掃描腳本，`git config core.hooksPath` 一行就關掉全部 git hooks）。
+
+| 防護檔案 | 用 Edit / Write 改 | 用 shell 改 |
+|---|---|---|
+| `.claude/settings.json`、`.claude/hooks/` | Claude Code 內建保護（修改要確認） | 🛡️ guard hook 先詢問 |
+| `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/sync-cursor-rules.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具） | 🛡️ guard hook 先詢問 |
+| `core.hooksPath` | — | 🛡️ guard hook 先詢問 |
+
+需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改。

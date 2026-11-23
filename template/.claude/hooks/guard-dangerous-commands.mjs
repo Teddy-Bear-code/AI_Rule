@@ -15,8 +15,14 @@
 //   4) 刪除資料的 docker 指令：compose down -v、volume rm / prune、system prune --volumes
 //   5) DB client（psql、mysql…）指令內含破壞型 SQL：DROP、TRUNCATE、DELETE FROM、ALTER TABLE
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
-// 這是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）看不到內容。
+//   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
+//   8) 看不出實際內容的指令：base64 解碼後執行、PowerShell -EncodedCommand、eval / iex、git alias
+// 這是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
+// 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import fs from 'node:fs';
+
+// 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-commit-msg|sync-cursor-rules)\.mjs|\.claude[\\/](settings(\.local)?\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -45,6 +51,31 @@ const SHELL_RULES = [
   { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume）' },
   { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume）' },
   { re: /\bdocker\s+system\s+prune\b[^;|&\n]*--volumes\b/i, reason: 'docker system prune --volumes（會刪除資料 volume）' },
+
+  // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
+  {
+    re: git(String.raw`config\b[^;|&\n]*(--unset(-all)?\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效',
+  },
+  { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${PROTECTED}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定）' },
+  {
+    re: new RegExp(
+      String.raw`(^|[\s;|&(])(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b[^;|&\n]*${PROTECTED}`,
+      'i',
+    ),
+    reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定）',
+  },
+  { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${PROTECTED}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定）' },
+
+  // ── 看不出實際內容的指令：hook 只能比對文字，編碼或動態組出來的指令一律先問 ──
+  {
+    re: /\bbase64\s+(-d|--decode|-D)\b[^;&\n]*\|\s*((ba|z|da|k)?sh|iex|invoke-expression)\b|\$\([^)]*\bbase64\s+(-d|--decode|-D)\b/i,
+    reason: 'base64 解碼後執行（看不出實際要執行的指令）',
+  },
+  { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令）' },
+  { re: /(^|[\s;|&(])(eval|iex|invoke-expression)\b/i, reason: 'eval / Invoke-Expression 動態執行（看不出實際要執行的指令）' },
+  { re: git(String.raw`-c\s+alias\.`), reason: 'git -c alias.（可能把 commit / push 藏在別名裡）' },
+  { re: git(String.raw`config\b[^;|&\n]*\balias\.`), reason: '設定 git alias（可能把 commit / push 藏在別名裡）' },
 ];
 
 const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|clickhouse-client)\b/i;

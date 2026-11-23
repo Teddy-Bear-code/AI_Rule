@@ -207,6 +207,14 @@ describe('規則與 settings.json 一致', () => {
     assert.ok(!re.test('Read'));
   });
 
+  test('防護機制本身（scripts/ 下的 git hooks 與檢查腳本）用 Edit 修改要先詢問', () => {
+    const editGlobs = settings.permissions.ask.map((r) => r.match(/^Edit\(\.\/(.+)\)$/)?.[1]).filter(Boolean);
+    const guarded = (f) => editGlobs.some((g) => path.posix.matchesGlob(f, g));
+    const files = listFiles(T, 'scripts');
+    assert.ok(files.length > 0);
+    assert.deepEqual(files.filter((f) => !guarded(f)), [], '這些防護檔案用 Edit 修改不會詢問');
+  });
+
   test('「與遠端同步」規則標註的 SessionStart hook 有註冊', () => {
     const registered = (settings.hooks.SessionStart ?? []).some((h) => h.hooks.some((x) => x.command.includes('check-remote-on-start.mjs')));
     assert.ok(registered, 'check-remote-on-start.mjs 沒有註冊在 SessionStart');

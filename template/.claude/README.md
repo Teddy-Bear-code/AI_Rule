@@ -11,7 +11,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart：自動 git fetch，本機落後遠端就提醒 AI 先停下來回報
 │   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令
-│   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL 先詢問
+│   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL、修改防護機制、看不出內容的指令先詢問
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse：改完 CLAUDE.md / .claude/ 後自動同步到 .cursor/
 ├── rules/                 # 核心規則（精簡、只放 MUST / MUST NOT）
 │   ├── shared.md          # 全平台（沒有 paths → 一律載入）

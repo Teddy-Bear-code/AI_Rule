@@ -125,6 +125,28 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     "psql -h localhost app -c 'delete from orders where id = 1'",
     'mysql -e "TRUNCATE TABLE logs" app',
     'sqlite3 app.db "ALTER TABLE t ADD COLUMN c int"',
+    // 防護機制本身（v1.3.0 實測：這些原本都不經詢問就能執行）
+    'git config core.hooksPath disabled-hooks',
+    'git config --unset core.hooksPath',
+    'echo "// x" >> scripts/check-staged-secrets.mjs',
+    'echo {} > .claude/settings.json',
+    'sed -i "1d" scripts/git-hooks/pre-commit',
+    'rm scripts/git-hooks/commit-msg',
+    'chmod -x scripts/git-hooks/pre-commit',
+    'git update-index --chmod=-x scripts/git-hooks/pre-commit',
+    'git checkout HEAD~1 -- scripts/check-staged-secrets.mjs',
+    'Set-Content scripts/check-commit-msg.mjs ""',
+    'Remove-Item .claude\\hooks\\guard-dangerous-commands.mjs',
+    'mv .githooks/pre-commit /tmp/x',
+    // 看不出實際內容的指令（v1.3.0 實測：這些原本都能繞過）
+    'bash -c "$(echo Z2l0IGNvbW1pdCAtbSB4 | base64 -d)"',
+    'echo Z2l0IHB1c2g= | base64 --decode | sh',
+    'powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA==',
+    'pwsh -enc ZwBpAHQAIABwAHUAcwBoAA==',
+    'eval "git co""mmit -m x"',
+    'iex "git push"',
+    'git -c alias.ci=commit ci -m x',
+    'git config alias.ci commit',
   ];
 
   const ALLOW_SHELL = [
@@ -150,6 +172,18 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'psql -c "SELECT count(*) FROM orders"',
     'grep -rn "DELETE FROM" src/',
     'node scripts/sync-cursor-rules.mjs --check',
+    // 正常使用防護機制、讀取設定，不可誤判
+    'node scripts/check-staged-secrets.mjs',
+    'cat .claude/settings.json',
+    'git add scripts/git-hooks/pre-commit',
+    'git diff scripts/check-commit-msg.mjs',
+    'grep -n LIMITS scripts/sync-cursor-rules.mjs',
+    'git config core.hooksPath',
+    'git config --get core.hooksPath',
+    'git config user.name ci',
+    'echo aGVsbG8= | base64 -d',
+    'powershell -ExecutionPolicy Bypass -File build.ps1',
+    'node scripts/check-staged-secrets.mjs 2>&1 | tee tmp/scan.log',
   ];
 
   for (const tool of ['Bash', 'PowerShell']) {

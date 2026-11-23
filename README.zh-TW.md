@@ -109,8 +109,8 @@ flowchart LR
 | 層 | 機制 | 擋什麼 | 適用範圍 |
 |---|---|---|---|
 | 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做，包括不照做藏在檔案、網頁、工具結果裡的指令（prompt injection） | Claude Code、Cursor |
-| 2. 權限設定 | `settings.json` 的 `ask` / `deny` | Bash 危險指令需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
-| 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；在落後遠端的分支上開工 | Claude Code |
+| 2. 權限設定 | `settings.json` 的 `ask` / `deny` | Bash 危險指令、修改防護檔案需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
+| 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；**修改防護機制本身**（改 hook / 檢查腳本、`core.hooksPath`）；看不出內容的指令（base64、`-EncodedCommand`、`eval`、git alias）；在落後遠端的分支上開工 | Claude Code |
 | 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
 
@@ -212,7 +212,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
 | `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
 | `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
-| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、`paths` 依檔案載入 |
+| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
@@ -239,7 +239,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 
 - **規則內容以繁體中文撰寫。** 架構、腳本、測試與語言無關。
 - **Claude Code 的 hook 在 Cursor 不會執行**：機密與危險指令的規則在 Cursor 只能靠文字約束；git hooks（機密掃描、AI 署名、同步檢查）對所有工具都有效。
-- **防護 hook 比對的是文字，不是意圖**：看不到寫在檔案或程式碼裡的 SQL（`psql -f x.sql`），也管不到非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。資料庫最可靠的防護是唯讀的 DB 帳號。
+- **防護 hook 比對的是文字，不是意圖**：實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問，但還是看不到：先寫成腳本檔再執行、程式碼裡呼叫 git（`node -e "execSync('git commit')"`）、寫在檔案裡的 SQL（`psql -f x.sql`）、非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護。
 - **機密掃描只認得格式明確的金鑰**（AWS、GitHub、Slack、私鑰等），不是 gitleaks 那種完整掃描。
 - **檢查遠端只能「告知」，不能「阻擋」**：`SessionStart` hook 只能補充訊息給 AI，AI 還是要照規則停下來。fetch 失敗（離線、需要登入、超過 8 秒）時會安靜略過。
 - **使用者全域規則**（`~/.claude/CLAUDE.md`）只對 Claude Code 有效；Cursor 要另外在 Settings → Rules → User Rules 設定。這套範本把「每個專案都需要」的規則放進專案裡，所以兩個工具都吃得到。

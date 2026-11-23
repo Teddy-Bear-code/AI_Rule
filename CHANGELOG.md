@@ -9,6 +9,22 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.3.0] - 2026-11-23
+
+### Security
+
+- **保護防護機制本身**：實測 v1.2.0 時 AI 能不經詢問就改掉防護（Edit / Write / Bash 改機密掃描腳本、`git config core.hooksPath` 一行關掉全部 git hooks）
+  - settings.json `ask` 加入 `Edit(./scripts/git-hooks/**)`、`Edit(./scripts/check-*.mjs)`、`Edit(./scripts/sync-cursor-rules.mjs)`（實測同時涵蓋 Write 工具）
+  - guard hook：shell 修改 / 刪除 / 還原防護檔案、改變 `core.hooksPath`、`git update-index --chmod` → 先詢問
+- **擋住實測可繞過 guard hook 的寫法**：base64 解碼後執行、PowerShell `-EncodedCommand`、`eval` / `iex`、git alias → 先詢問
+- CLAUDE.md FORBIDDEN #1 加上「不可修改或關閉防護機制」
+- ai-agent-security.md 新增「保護防護機制本身」，並寫明 hook 擋不到的寫法
+
+### 合併到既有專案時
+
+- `.claude/settings.json` 的 `ask` 合併 4 條 `Edit(...)`
+- 換成新版 `.claude/hooks/guard-dangerous-commands.mjs`
+
 ## [1.2.0] - 2026-11-23
 
 ### Added

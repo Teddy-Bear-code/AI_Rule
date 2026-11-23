@@ -23,7 +23,11 @@
       "Bash(yarn install:*)",
       "Bash(yarn remove:*)",
       "Bash(docker compose down -v:*)",
-      "Bash(docker volume rm:*)"
+      "Bash(docker volume rm:*)",
+      "Edit(./scripts/git-hooks/**)",
+      "Edit(./scripts/check-staged-secrets.mjs)",
+      "Edit(./scripts/check-commit-msg.mjs)",
+      "Edit(./scripts/sync-cursor-rules.mjs)"
     ],
     "deny": [
       "Read(./**/.env)",
