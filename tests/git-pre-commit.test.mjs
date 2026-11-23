@@ -1,7 +1,8 @@
 // 測試 scripts/git-hooks/pre-commit：Claude、Cursor、手動 commit 都要擋下沒同步的規則
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { append, git, gitAvailable, lines, makeSandbox, read, sync, write } from './helpers.mjs';
+import { append, git, gitAvailable, lines, makeEmptyDir, makeSandbox, read, RULE_ROOT, sync, write } from './helpers.mjs';
 
 function setupRepo(t) {
   const dir = makeSandbox(t);
@@ -168,6 +169,41 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
       assert.match(r.out, /AI 署名/);
     });
   }
+
+  // ── dogfooding：範本 repo 自己的 .githooks ──
+  function setupRuleRepo(t) {
+    const dir = makeEmptyDir(t);
+    fs.cpSync(RULE_ROOT, dir, { recursive: true, filter: (src) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(src.slice(RULE_ROOT.length)) });
+    for (const args of [
+      ['init', '-q'],
+      ['config', 'user.name', 'rule-test'],
+      ['config', 'user.email', 'rule-test@example.invalid'],
+      ['config', 'core.autocrlf', 'false'],
+      ['config', 'core.hooksPath', '.githooks'],
+      ['add', '-A'],
+    ]) {
+      assert.equal(git(dir, ...args).code, 0, `git ${args.join(' ')}`);
+    }
+    const init = git(dir, 'commit', '-qm', 'init');
+    assert.equal(init.code, 0, `範本 repo 本身的第一個 commit 應通過自己的 hooks：${init.out}`);
+    return dir;
+  }
+
+  test('dogfooding：範本 repo 的 .githooks 擋機密、AI 署名、template/.cursor 沒同步', (t) => {
+    const dir = setupRuleRepo(t);
+    write(dir, 'notes.txt', `${FAKE.aws}\n`);
+    git(dir, 'add', 'notes.txt');
+    assert.match(commit(dir, 'docs: notes').out, /疑似含有機密/);
+    git(dir, 'restore', '--staged', 'notes.txt');
+
+    write(dir, 'notes.txt', 'ok\n');
+    git(dir, 'add', 'notes.txt');
+    assert.match(commit(dir, 'docs: notes\n\nCo-Authored-By: Claude <noreply@anthropic.com>').out, /AI 署名/);
+
+    append(dir, 'template/.claude/rules/backend.md', '- 新規則\n');
+    git(dir, 'add', 'template/.claude/rules/backend.md');
+    assert.match(commit(dir, 'docs(rules): x').out, /AI 規則檢查未通過/);
+  });
 
   test('commit message 正常提到工具名稱 → 放行', (t) => {
     const dir = setupRepo(t);

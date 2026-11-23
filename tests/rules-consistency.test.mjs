@@ -20,8 +20,8 @@ describe('連結與檔案', () => {
     assert.deepEqual(brokenLinks(T, mdFiles), []);
   });
 
-  test('根目錄 README.md 的連結都指得到檔案', () => {
-    assert.deepEqual(brokenLinks(RULE_ROOT, ['README.md']), []);
+  test('根目錄 README（中英）與 CLAUDE.md 的連結都指得到檔案', () => {
+    assert.deepEqual(brokenLinks(RULE_ROOT, ['README.md', 'README.zh-TW.md', 'CLAUDE.md']), []);
   });
 
   test('範本內沒有控制字元（會讓 grep 把檔案當 binary）', () => {
@@ -245,6 +245,33 @@ describe('規則與 settings.json 一致', () => {
       }
     }
     assert.deepEqual(offenders, []);
+  });
+});
+
+describe('dogfooding：範本 repo 自己用範本的防護', () => {
+  const root = JSON.parse(read(RULE_ROOT, '.claude/settings.json'));
+
+  test('根目錄 settings 的 ask 涵蓋範本的全部 Bash ask、deny 與範本相同', () => {
+    const rootAsk = new Set(root.permissions.ask);
+    assert.deepEqual(settings.permissions.ask.filter((r) => r.startsWith('Bash(') && !rootAsk.has(r)), [], '根目錄少了範本的 ask');
+    assert.deepEqual([...root.permissions.deny].sort(), [...settings.permissions.deny].sort());
+  });
+
+  test('根目錄 settings 引用的 hook 都是 template/ 裡的檔案（不另外複製一份）', () => {
+    const cmds = Object.values(root.hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
+    assert.ok(cmds.length > 0);
+    for (const c of cmds) {
+      const rel = c.match(/template\/\.claude\/hooks\/[\w-]+\.mjs/)?.[0];
+      assert.ok(rel, `應引用 template/.claude/hooks/：${c}`);
+      assert.ok(fs.existsSync(path.join(RULE_ROOT, rel)), rel);
+    }
+  });
+
+  test('範本的 PreToolUse / SessionStart hook 在根目錄都有註冊', () => {
+    const names = (s, event) => (s.hooks[event] ?? []).flatMap((h) => h.hooks.map((x) => path.basename(x.command.replace(/"$/, ''))));
+    for (const event of ['PreToolUse', 'SessionStart']) {
+      assert.deepEqual(names(settings, event).filter((n) => !names(root, event).includes(n)), [], event);
+    }
   });
 });
 

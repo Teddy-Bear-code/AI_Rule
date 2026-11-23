@@ -1,0 +1,5 @@
+#!/bin/sh
+# 範本 repo 自己的 git commit-msg hook（dogfooding）：擋下 commit message 的 AI 署名。
+# 啟用（每個 clone 設一次）：git config core.hooksPath .githooks
+
+node template/scripts/check-commit-msg.mjs "$1"

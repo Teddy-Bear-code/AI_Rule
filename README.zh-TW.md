@@ -41,6 +41,9 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 ```
 rule/
 ├── README.md                 # 英文版說明
+├── CLAUDE.md                 # 開發這個 repo 的規則（dogfooding）
+├── .claude/settings.json     # 這個 repo 自己也用範本的 hooks 與權限
+├── .githooks/                # 這個 repo 的 git hooks（沿用 template/scripts 的檢查）
 ├── CHANGELOG.md              # 範本版本紀錄
 ├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--dry-run / --diff）
 ├── examples/
@@ -258,6 +261,14 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - 專案專屬的規則留在專案裡，不要放進範本
 - 改完範本後在 `template/` 內跑一次 `node scripts/sync-cursor-rules.mjs`，讓 `.cursor/` 保持最新
 - 每次改範本都要在 [CHANGELOG.md](CHANGELOG.md) 新增一版，並同步更新 `template/.claude/TEMPLATE_VERSION`（測試會擋）
+
+### 自己用自己的規則（Dogfooding）
+
+這個 repo 也套用範本的防護：[.claude/settings.json](.claude/settings.json) 直接引用 `template/.claude/hooks/`（不另外複製），[.githooks/](.githooks/) 沿用範本的機密掃描、AI 署名檢查、同步檢查。所以這裡的每個 commit，都跟套用範本的專案經過一樣的檢查。開發這個 repo 的規則在 [CLAUDE.md](CLAUDE.md)。clone 後執行一次：
+
+```bash
+git config core.hooksPath .githooks
+```
 - 規則怎麼寫、放哪一層、怎麼體檢：[template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
 
 ## 名詞

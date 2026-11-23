@@ -41,6 +41,9 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 ```
 rule/
 ├── README.md                 # This file
+├── CLAUDE.md                 # Rules for developing this repo (dogfooding)
+├── .claude/settings.json     # This repo uses the template's own hooks & permissions
+├── .githooks/                # This repo's git hooks (reuse template/scripts checks)
 ├── CHANGELOG.md              # Template version history
 ├── install.mjs               # Copies template/ into a target project (never overwrites; --dry-run / --diff)
 ├── examples/
@@ -258,6 +261,14 @@ Distilled from three production projects (names withheld):
 - Project-specific rules stay in that project, not in the template.
 - After editing the template, run `node scripts/sync-cursor-rules.mjs` inside `template/` so `.cursor/` stays current.
 - Every template change gets a new [CHANGELOG.md](CHANGELOG.md) entry and a matching bump in `template/.claude/TEMPLATE_VERSION` (enforced by the test suite).
+
+### Dogfooding
+
+This repo runs on its own guardrails: [.claude/settings.json](.claude/settings.json) points straight at `template/.claude/hooks/` (no copies), and [.githooks/](.githooks/) reuses the template's secret scan, AI-attribution check, and sync check — so every commit here passes the same checks a project using the template would. Rules for working on this repo are in [CLAUDE.md](CLAUDE.md). After cloning, run once:
+
+```bash
+git config core.hooksPath .githooks
+```
 - How to write rules, where they belong, and how to audit them: [template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
 
 ## Glossary
