@@ -3,7 +3,7 @@ description: "全平台共用規則（驗證、Git、型別同步、安全、時
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:6921251be093 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:77bdfa1b9a34 -->
 
 # Shared Development Rules
 
@@ -33,7 +33,7 @@ alwaysApply: true
 
 - Branch：`main`（可上線）、`feat/*`、`fix/*`、`docs/*`、`chore/*`
 - Commit message 用 Conventional Commits：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:`
-- **scope 寫「功能」不寫「目錄」**：✅ `feat(invoice):`、`fix(ci):` ❌ `feat(frontend):`、`fix(backend):`
+- **scope 寫「功能」不寫「目錄」**：✅ `feat(order):`、`fix(ci):` ❌ `feat(frontend):`、`fix(backend):`
 - 內文用繁體中文，寫「做了什麼」與「為什麼」
 - **每個 commit 都要能單獨 `git revert`**：程式＋它引用的新檔、DTO＋產生的型別、migration＋對應文件放同一個；不同功能、部署腳本、規則文件、純刪死碼分開。細節見 [commit-split.md](docs/shared/commit-split.mdc)
 - `git add` 逐一指定檔案，不用 `git add -A` / `git add .`（避免帶進 mockup、暫存檔）
@@ -41,7 +41,7 @@ alwaysApply: true
 
 ### 與遠端同步（MANDATORY）
 
-> 起因（2026-11-20 實際案例）：另一台電腦已 push 新進度，本機沒 fetch 就照舊進度重做，造成 42 個檔案衝突、兩支同名 migration。
+> 起因：另一台電腦已經 push 新進度，本機沒有 fetch 就在舊進度上開工，結果大量檔案衝突，還產生重複的 migration。
 
 1. **開始任何會修改檔案的工作前**：`git fetch` → `git status -sb`；顯示 `behind N` → **先停下來回報使用者**（列出 `git log HEAD..origin/<branch>`），不要在舊的基礎上開工
 2. **push 前**：再 `git fetch` 一次；`behind N` → 先合併、解決衝突、重跑驗證再 push；❌ 不可 force push

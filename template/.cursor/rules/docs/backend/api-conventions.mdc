@@ -3,16 +3,16 @@ description: "詳細指南：API Conventions（回應格式、錯誤、分頁、
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/api-conventions.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b3a62f372128 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/api-conventions.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:57ba32baedb0 -->
 
 # API Conventions（回應格式、錯誤、分頁、Swagger）
 
 ## 1. 路徑與 Method
 
 - 前綴：【填寫：例 `/api/v1`】
-- 資源名：複數、kebab-case：`/invoices`、`/purchase-orders`
-- 子資源：`/invoices/:id/payments`
-- 明確動作（不是單純 CRUD）用 `POST /:id/<動詞>`：`/:id/void`、`/:id/archive`、`/:id/submit`
+- 資源名：複數、kebab-case：`/orders`、`/purchase-orders`
+- 子資源：`/orders/:id/payments`
+- 明確動作（不是單純 CRUD）用 `POST /:id/<動詞>`：`/:id/cancel`、`/:id/archive`、`/:id/submit`
 
 | Method | 用途 | 成功狀態碼 | 需要 Idempotency Key |
 |---|---|---|---|
@@ -34,9 +34,9 @@ Controller **只回傳 data**，不要自己組 `{ success, data }`。同一支 
 {
   "success": false,
   "data": null,
-  "message": "收款金額超過未收餘額",          // 使用者看得懂的訊息
+  "message": "付款金額超過未付餘額",          // 使用者看得懂的訊息
   "error": {
-    "code": "INVOICE_OVER_PAID",              // 前端判斷用，大寫 snake case
+    "code": "ORDER_OVER_PAID",                // 前端判斷用，大寫 snake case
     "details": { "remaining": "300.00" }      // 選填
   },
   "requestId": "b3f1..."                      // 對應後端 log
@@ -54,7 +54,7 @@ Controller **只回傳 data**，不要自己組 `{ success, data }`。同一支 
 | 403 | 已登入但無權限 | `FORBIDDEN` |
 | 404 | 資料不存在（或不屬於此使用者 / 租戶） | `NOT_FOUND` |
 | 409 | 版本衝突、重複、idempotency key 衝突 | `VERSION_CONFLICT`、`DUPLICATE`、`IDEMPOTENCY_KEY_REUSED` |
-| 422 | 格式正確但業務規則不允許 | `INVOICE_OVER_PAID` |
+| 422 | 格式正確但業務規則不允許 | `ORDER_OVER_PAID` |
 | 500 | 未預期錯誤（訊息不帶內部細節） | `INTERNAL_ERROR` |
 
 400 的 details 格式（前端可直接對應到表單欄位）：
@@ -85,30 +85,30 @@ Controller **只回傳 data**，不要自己組 `{ success, data }`。同一支 
 ## 5. Swagger（OpenAPI）寫法
 
 ```ts
-@ApiTags('Invoices 發票')
+@ApiTags('Orders 訂單')
 @ApiBearerAuth()
-@Controller('invoices')
-export class InvoicesController {
+@Controller('orders')
+export class OrdersController {
   @Post()
-  @RequirePermissions('invoices.create')
+  @RequirePermissions('orders.create')
   @ApiOperation({
-    summary: '新增發票',
-    description: '需權限 invoices.create。同一個 X-Idempotency-Key 重送會回傳第一次的結果。',
+    summary: '新增訂單',
+    description: '需權限 orders.create。同一個 X-Idempotency-Key 重送會回傳第一次的結果。',
   })
   @ApiHeader({ name: 'X-Idempotency-Key', required: true, description: 'UUID v4；重試時沿用同一個值' })
-  @ApiCreatedResponse(wrapped(InvoiceDto))
+  @ApiCreatedResponse(wrapped(OrderDto))
   @ApiBadRequestResponse(errorSchema)
   @ApiUnauthorizedResponse(errorSchema)
   @ApiForbiddenResponse(errorSchema)
   @ApiUnprocessableEntityResponse(errorSchema)
-  create(@Body() dto: CreateInvoiceDto) { /* ... */ }
+  create(@Body() dto: CreateOrderDto) { /* ... */ }
 }
 ```
 
-- **泛型回應**：TypeScript 泛型 runtime 會被抹掉，**不可**寫 `type: ApiResponseDto<InvoiceDto>`。在 `common/swagger/` 建共用 helper，用 `allOf` + `getSchemaPath` 組出 `wrapped(Dto)` / `wrappedArray(Dto)` / `wrappedPage(Dto)`
+- **泛型回應**：TypeScript 泛型 runtime 會被抹掉，**不可**寫 `type: ApiResponseDto<OrderDto>`。在 `common/swagger/` 建共用 helper，用 `allOf` + `getSchemaPath` 組出 `wrapped(Dto)` / `wrappedArray(Dto)` / `wrappedPage(Dto)`
 - **DTO 欄位**：
   - 必填 `@ApiProperty`、選填 `@ApiPropertyOptional`，與 `@IsOptional()` 一致
-  - enum：`@ApiProperty({ enum: InvoiceStatus, enumName: 'InvoiceStatus', description: 'draft=草稿、issued=已開立、void=已作廢' })`
+  - enum：`@ApiProperty({ enum: OrderStatus, enumName: 'OrderStatus', description: 'pending=待付款、paid=已付款、cancelled=已取消' })`
   - 陣列：`@ApiProperty({ type: [ItemDto] })`
   - 金額：`@ApiProperty({ type: String, example: '1250.00', description: '金額，字串，最多 2 位小數' })`
   - 日期：`@ApiProperty({ type: String, format: 'date', example: '2026-11-19' })`

@@ -27,8 +27,8 @@ HTTP=$(curl -sS -o ./tmp/response.json -w '%{http_code}' \
   -H "Authorization: Bearer $(cat ./tmp/.token)" \
   -H "X-Idempotency-Key: $(node -e "console.log(crypto.randomUUID())")" \
   -H "Content-Type: application/json" \
-  -d '{"amount":"120.00","issueDate":"2026-11-19"}' \
-  http://localhost:3000/api/v1/invoices)
+  -d '{"amount":"120.00","orderDate":"2026-11-19"}' \
+  http://localhost:3000/api/v1/orders)
 
 echo "HTTP=$HTTP"
 tail -n +$((BEFORE + 1)) "$LOG" | grep -iE "error|exception|warn|QueryFailed" || echo "no signals"
@@ -46,7 +46,7 @@ tail -n +$((BEFORE + 1)) "$LOG" | grep -iE "error|exception|warn|QueryFailed" ||
 
 ### 用 SQL 對答案
 
-寫入型 endpoint 測完，查 DB 確認：資料正確、異動紀錄有寫、衍生欄位（例：已收金額、狀態）正確。
+寫入型 endpoint 測完，查 DB 確認：資料正確、異動紀錄有寫、衍生欄位（例：已付金額、狀態）正確。
 需要空資料庫時，另建一個驗證用 DB，**不清空**使用者的 dev DB；回報時列出建了哪些 DB，由使用者決定是否刪除。
 
 ## 關閉（下列任一成立就必須關）

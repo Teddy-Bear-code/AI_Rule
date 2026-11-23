@@ -90,7 +90,7 @@ argument-hint: "<plan-file-path>"
 ```markdown
 | 規範 | 文件 | 本計畫相關處 |
 |---|---|---|
-| 金額字串、日期字串 | .claude/docs/shared/money-and-time.md | 收款金額、到期日 |
+| 金額字串、日期字串 | .claude/docs/shared/money-and-time.md | 付款金額、到期日 |
 ```
 
 ## Phase 7：驗證章節改寫（MANDATORY）
@@ -99,21 +99,21 @@ argument-hint: "<plan-file-path>"
 
 **backend**：
 ```markdown
-#### T3：新增收款（部分收款）— 對應 F2
-- 前置：建立一張發票 1000.00（單號 INV-2026-0003）
-- 指令：curl POST /api/v1/invoices/:id/payments  body {"amount":"300.00"}
+#### T3：新增付款（部分付款）— 對應 F2
+- 前置：建立一張訂單 1000.00（單號 ORD-2026-0003）
+- 指令：curl POST /api/v1/orders/:id/payments  body {"amount":"300.00"}
 - 預期：201；data.status = "partially_paid"；data.paidAmount = "300.00"
 - 看 log：無 error
 - SQL 對答案：payments 多一筆 300.00；audit_logs 有紀錄
-- 反向案例：再收 800.00 → 422 INVOICE_OVER_PAID
+- 反向案例：再付 800.00 → 422 ORDER_OVER_PAID
 ```
 
 **frontend / mobile**：
 ```markdown
-#### T5：手機版新增收款 — 對應 F4
+#### T5：手機版新增付款 — 對應 F4
 - 視窗：375×812
-- 步驟：發票詳情 → 點「新增收款」→ 輸入 300 → 按「確認收款」
-- 預期：toast「已新增收款」；詳情的已收金額變 300
+- 步驟：訂單詳情 → 點「新增付款」→ 輸入 300 → 按「確認付款」
+- 預期：toast「已新增付款」；詳情的已付金額變 300
 - 反向：金額留空按確認 → 欄位顯示「請輸入金額」，不送出
 ```
 

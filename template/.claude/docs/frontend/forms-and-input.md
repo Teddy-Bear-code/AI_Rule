@@ -73,7 +73,7 @@ const categoryId = useWatch({ control, name: 'categoryId' });   // 放元件頂�
 - 表單 Dialog 內送出：`<form onSubmit={handleSubmit(onSubmit)}>`
 - 開啟時聚焦交給 Radix 預設，不手寫 `autoFocus`
 - 手機上較長的表單改用全螢幕頁面或底部抽屜，不要硬塞 Dialog
-- 確認型 Dialog（作廢、刪除）：標題寫動作，內文寫後果，確認按鈕用 destructive 樣式並寫明動作（「作廢這張發票」）
+- 確認型 Dialog（取消、刪除）：標題寫動作，內文寫後果，確認按鈕用 destructive 樣式並寫明動作（「取消這張訂單」）
 
 ## 7. 數字與金額輸入
 

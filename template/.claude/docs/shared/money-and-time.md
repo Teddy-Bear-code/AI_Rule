@@ -31,8 +31,8 @@ const remaining = Money.of(doc.amount).minus(doc.paidAmount).toFixed2();
 
 ### 正負號與幣別
 
-- 金額**永遠是正數**，方向由類型決定（`income | expense`、`receivable | payable`）
-- 報表淨額在 SQL 算：`SUM(CASE WHEN kind='income' THEN amount ELSE -amount END)`
+- 金額**永遠是正數**，方向由類型決定（例：`payment | refund`）
+- 報表淨額在 SQL 算：`SUM(CASE WHEN kind='payment' THEN amount ELSE -amount END)`
 - 【填寫：單一幣別或多幣別】；多幣別需要匯率表與換算規則，未啟用前不要預留換算邏輯
 
 ## 日期與時間
@@ -41,7 +41,7 @@ const remaining = Money.of(doc.amount).minus(doc.paidAmount).toFixed2();
 
 | | 業務日期 | 時間點 |
 |---|---|---|
-| 意義 | 「哪一天」：記帳日、到期日 | 「哪一刻」：建立時間、修改時間 |
+| 意義 | 「哪一天」：下單日、到期日 | 「哪一刻」：建立時間、修改時間 |
 | DB | `date` | `timestamptz` |
 | API | `"2026-11-19"` | `"2026-11-19T03:15:00.000Z"` |
 | 時區 | 不需要（就是那一天） | 存 UTC，顯示時轉業務時區 |

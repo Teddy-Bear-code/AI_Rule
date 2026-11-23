@@ -84,20 +84,20 @@ paths:
 - 送出中：按鈕 loading + disabled，防重複送出
 - 成功：toast + 刷新相關資料 + 導向合理畫面
 - 失敗：顯示後端的 `message`；409 `VERSION_CONFLICT` 提示「資料已在其他地方被修改，請重新載入」
-- 刪除 / 作廢等不可逆操作：確認對話框寫清楚後果（用共用 ConfirmDialog，不用 `window.confirm()`）
+- 刪除 / 取消等不可逆操作：確認對話框寫清楚後果（用共用 ConfirmDialog，不用 `window.confirm()`）
 - Idempotency key 由 API client interceptor 統一注入，頁面不要自己產生
 
 ## 金額與日期
 
 - 格式化與正規化一律用共用工具（例 `formatMoney()`、`formatDate()`、`today()`）
-- 金額以字串保存，不轉 `number` 運算；收入 / 支出用顏色 + 正負號或文字**同時**表示
+- 金額以字串保存，不轉 `number` 運算；正負向金額（例：付款 / 退款）用顏色 + 正負號或文字**同時**表示
 - 日期輸入用共用 `DateInput`，不直接寫 `type="date"`
 
 ## 導航與文案
 
 - 從列表進詳情再返回，要保留原本的篩選與分頁（URL 狀態）
 - 表單存檔後導向詳情用 `navigate(path, { replace: true })`
-- 按鈕寫動作與對象：「新增支出」「確認收款」，不要只寫「送出」「OK」
+- 按鈕寫動作與對象：「新增訂單」「確認付款」，不要只寫「送出」「OK」
 - 狀態顯示中文；錯誤訊息說明原因與下一步
 
 ## 無障礙與鍵盤

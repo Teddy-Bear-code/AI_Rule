@@ -4,7 +4,7 @@
 
 | 問題 | 機制 | 例子 |
 |---|---|---|
-| **同一個操作送了兩次**（連點、網路重試） | Idempotency Key | 按兩次「確認收款」變成收了兩次錢 |
+| **同一個操作送了兩次**（連點、網路重試） | Idempotency Key | 按兩次「確認付款」變成扣了兩次款 |
 | **兩個人同時改同一筆**（或同一人開兩個分頁） | Optimistic Locking | A 改金額、B 改備註，後存的蓋掉先存的 |
 
 ---
@@ -73,17 +73,17 @@ CREATE TABLE idempotency_keys (
 
 ## 3. 讀取後寫入：用列鎖
 
-「先檢查再寫入」（例：檢查剩餘金額 → 新增收款）要在同一個 transaction 內用 `SELECT ... FOR UPDATE` 鎖住被檢查的列，避免兩個請求同時通過檢查：
+「先檢查再寫入」（例：檢查未付餘額 → 新增付款）要在同一個 transaction 內用 `SELECT ... FOR UPDATE` 鎖住被檢查的列，避免兩個請求同時通過檢查：
 
 ```ts
 await this.dataSource.transaction(async (manager) => {
   const doc = await manager
-    .getRepository(Invoice)
+    .getRepository(Order)
     .createQueryBuilder('d')
     .setLock('pessimistic_write')
     .where('d.id = :id', { id })
     .getOne();
-  // 檢查剩餘金額 → 新增收款 → 更新狀態 → 異動紀錄
+  // 檢查未付餘額 → 新增付款 → 更新狀態 → 異動紀錄
 });
 ```
 

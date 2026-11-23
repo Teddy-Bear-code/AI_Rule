@@ -44,7 +44,7 @@ backend/src/
 ## API Design
 
 - 路徑前綴【填寫：例 `/api/v1`】；資源名用複數 kebab-case
-- Method 語意：GET 查詢、POST 新增或明確動作（`/:id/void`）、PATCH 局部更新、PUT 完整取代、DELETE 刪除
+- Method 語意：GET 查詢、POST 新增或明確動作（`/:id/cancel`）、PATCH 局部更新、PUT 完整取代、DELETE 刪除
 - 回應格式統一由全域 interceptor / exception filter 包裝，Controller 只回傳 `data`
 - 每個 endpoint 都要有完整 Swagger：`@ApiTags`、`@ApiOperation`、request / response schema、錯誤回應、權限說明、`@ApiBearerAuth`
 - 改完 endpoint 必跑 `pnpm gen:api`
@@ -53,7 +53,7 @@ backend/src/
 ## 權限與資料範圍（CRITICAL）
 
 - 預設每個 endpoint 都要登入；公開端點必須明確標註（例 `@Public()`）
-- 權限格式 `resource.action`（例 `invoices.read`），用 decorator 宣告；❌ 不在 code 寫死使用者 id / email / 角色名判斷權限
+- 權限格式 `resource.action`（例 `orders.read`），用 decorator 宣告；❌ 不在 code 寫死使用者 id / email / 角色名判斷權限
 - 操作者資訊（userId、tenantId、requestId、ip）從登入身分推導，**明確傳給 service**
 - ❌ 信任 request body / query 裡的 `userId`、`tenantId`、`createdBy`
 - 【多租戶才需要】每個查詢都帶 tenant 條件；用 id 查單筆時條件是 `id AND tenant_id`，查不到回 404（不洩漏「存在但不是你的」）
@@ -61,7 +61,7 @@ backend/src/
 ## Transaction（CRITICAL）
 
 **MUST 包在同一個 DB transaction**：
-- 一次寫入多張表（例：主單＋明細、沖銷＋收支＋狀態更新）
+- 一次寫入多張表（例：主單＋明細、付款紀錄＋訂單狀態更新）
 - 讀取後依結果寫入（例：檢查餘額後扣款）→ 加 `SELECT ... FOR UPDATE` 鎖住被檢查的列
 - 異動紀錄與業務寫入（業務失敗則紀錄也回滾）
 
@@ -71,7 +71,7 @@ transaction 內一律用 `manager`，不要混用外部 repository。
 
 ```ts
 // 業務規則違反 → 明確的 4xx + 使用者看得懂的訊息
-throw new UnprocessableEntityException({ code: 'INVOICE_OVER_PAID', message: '收款金額超過未收餘額' });
+throw new UnprocessableEntityException({ code: 'ORDER_OVER_PAID', message: '付款金額超過未付餘額' });
 ```
 
 - 400 格式錯誤、401 未登入、403 無權限、404 不存在、409 衝突（版本 / 重複）、422 業務規則不允許、500 未預期
@@ -90,7 +90,7 @@ throw new UnprocessableEntityException({ code: 'INVOICE_OVER_PAID', message: '�
 - 業務資料表標準欄位：`id`、`created_at`、`updated_at`、`created_by`、`updated_by`、（可刪除者）`deleted_at`、（多租戶）`tenant_id`
 - **Raw SQL** 回傳欄位用 `AS "camelCase"` alias（PostgreSQL 回 snake_case，前端拿到 `undefined` 且 TypeScript 不會報錯）；寫完用 curl 確認 key
 - ❌ 應用層 `MAX(no)+1` 產生單號（併發會重複），用 DB function + advisory lock
-- ❌ 直接改「衍生欄位」（例：已收金額），只能透過對應的 service 流程更新
+- ❌ 直接改「衍生欄位」（例：已付金額），只能透過對應的 service 流程更新
 
 ## DTO Validation
 

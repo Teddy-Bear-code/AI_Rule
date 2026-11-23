@@ -3,7 +3,7 @@ description: "詳細指南：異動紀錄（Audit Log / Data Change Log）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/audit-log.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:0a613c607039 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/audit-log.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:066b9c2b01d9 -->
 
 # 異動紀錄（Audit Log / Data Change Log）
 
@@ -14,7 +14,7 @@ alwaysApply: false
 ## 規則
 
 **MUST**：
-- 業務資料的 CREATE / UPDATE / DELETE（含 soft delete）、狀態變更（作廢、封存、送審、核准）都要寫紀錄
+- 業務資料的 CREATE / UPDATE / DELETE（含 soft delete）、狀態變更（取消、封存、送審、核准）都要寫紀錄
 - 在 **service 層**呼叫，與業務寫入放**同一個 DB transaction**
 - UPDATE 只記「有變動的欄位」；沒有任何變動就不寫
 - 新增一種 entity 時，同步新增它的「欄位中文名稱對照」（讓異動紀錄畫面看得懂）
@@ -34,10 +34,10 @@ alwaysApply: false
 CREATE TABLE audit_logs (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id       uuid NULL,                           -- 系統排程可為 NULL
-  entity_type   varchar(50)  NOT NULL,               -- 例：invoice
+  entity_type   varchar(50)  NOT NULL,               -- 例：order
   entity_id     uuid         NOT NULL,
-  entity_label  varchar(200) NULL,                   -- 人看得懂的識別，例：INV-2026-0003
-  action        varchar(20)  NOT NULL,               -- create | update | delete | void | archive | ...
+  entity_label  varchar(200) NULL,                   -- 人看得懂的識別，例：ORD-2026-0003
+  action        varchar(20)  NOT NULL,               -- create | update | delete | cancel | archive | ...
   changes       jsonb        NOT NULL,               -- update：{ field: { from, to } }；create/delete：完整快照
   request_id    varchar(64)  NULL,
   ip            inet         NULL,
@@ -50,9 +50,9 @@ CREATE INDEX idx_audit_logs_entity ON audit_logs (entity_type, entity_id, create
 
 ```ts
 // 一律傳入 transaction 的 EntityManager 與操作者（從登入身分取得，明確傳入）
-await this.auditLog.logCreate(manager, ctx, { entityType: 'invoice', entity: saved, fields: invoiceAuditFields, label });
-const written = await this.auditLog.logUpdate(manager, ctx, { entityType: 'invoice', before, after, fields: invoiceAuditFields, label });
-await this.auditLog.logAction(manager, ctx, { entityType: 'invoice', entityId, action: 'void', label, changes: { reason } });
+await this.auditLog.logCreate(manager, ctx, { entityType: 'order', entity: saved, fields: orderAuditFields, label });
+const written = await this.auditLog.logUpdate(manager, ctx, { entityType: 'order', before, after, fields: orderAuditFields, label });
+await this.auditLog.logAction(manager, ctx, { entityType: 'order', entityId, action: 'cancel', label, changes: { reason } });
 ```
 
 - `before` 要在修改前複製（`Object.assign(new Entity(), current)`，不要用 spread 以免失去 class prototype）
@@ -66,9 +66,9 @@ await this.auditLog.logAction(manager, ctx, { entityType: 'invoice', entityId, a
 - **型別**：依型別正規化後比較：`money`（`"100.0"` 與 `"100.00"` 相同）、`date`、`timestamp`、`number`、`boolean`、`text`
 
 ```ts
-export const invoiceAuditFields: AuditFields<Invoice> = {
+export const orderAuditFields: AuditFields<Order> = {
   status: { label: '狀態' },
-  issueDate: { label: '開立日期', type: 'date' },
+  orderDate: { label: '下單日期', type: 'date' },
   amount: { label: '金額', type: 'money' },
   note: { label: '備註' },
 };
