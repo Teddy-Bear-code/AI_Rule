@@ -86,7 +86,9 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     assert.match(r.out, /超過踩坑紀錄上限/);
   });
 
-  test('hook 檔是 CRLF（Windows autocrlf checkout）→ 該擋的擋、該過的過', (t) => {
+  // 只有 Windows（autocrlf）會 checkout 出 CRLF；macOS / Linux 本來就無法執行 CRLF 的 shell 腳本
+  // （shebang 會變成 "/bin/sh\r"），那邊靠 .gitattributes 的 eol=lf 避免
+  test('hook 檔是 CRLF（Windows autocrlf checkout）→ 該擋的擋、該過的過', { skip: process.platform !== 'win32' && 'CRLF 只會在 Windows 出現' }, (t) => {
     const dir = setupRepo(t);
     write(dir, 'scripts/git-hooks/pre-commit', read(dir, 'scripts/git-hooks/pre-commit').replace(/\n/g, '\r\n'));
     git(dir, 'add', 'scripts/git-hooks/pre-commit');
