@@ -1,0 +1,189 @@
+---
+description: "專案總覽：最高原則、禁止事項、指令、規則導覽（來自 CLAUDE.md）"
+globs:
+alwaysApply: true
+---
+<!-- 自動產生，請勿直接修改：來源 CLAUDE.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:9d9a4346165d -->
+
+# CLAUDE.md
+
+本檔是 AI coding agent（Claude Code、Cursor 等）在本 repo 工作時的最高層規則，**每次對話都會自動載入**，請控制在 200 行內。
+權威來源是本檔與 `.claude/`；Cursor 的 `.cursor/rules/` 由 `node scripts/sync-cursor-rules.mjs` 產生（改完來源由 hook 自動同步），**不要直接改 `.mdc`**（見 [AGENTS.md](../../AGENTS.md)）。
+
+---
+
+## 🧭 4 條最高原則（優先於一切細則）
+
+### 1. Think Before Coding — 不藏假設、不藏困惑、把 trade-off 攤出來
+
+- 不確定（需求、範圍、命名、方向）就**停下來問**，不要默默選一個方向做
+- 有多種解法時列出選項與 trade-off，**架構決策交給使用者**；砍掉重練 vs 增量改造兩種都要攤開
+- 發現更簡單的做法要主動說，不要因為「使用者已經這樣說」就硬做
+
+### 2. Simplicity First — 用最少的程式碼解決問題
+
+- 只做**已被要求**的功能，不為「未來可能用到」加 flag / option / 抽象層
+- 只用一次的邏輯先不抽共用，出現第二個呼叫者再抽
+- 不為「不可能發生」的情境寫錯誤處理或 fallback
+- 能改現有檔就不新建；能加欄位就不開新表；能加 method 就不開新 service
+
+### 3. Surgical Changes — 只動該動的
+
+- 不改沒被要求的相鄰程式碼、註解、格式、import 排序；不重構沒壞的 code
+- 沿用該檔既有風格（命名、引號、縮排）
+- 發現無關的 dead code → **告訴使用者**，不要自己刪
+- 因本次修改產生的孤兒 import / 變數 / 函式 → 必須清掉
+
+### 4. Goal-Driven Execution — 先定義可驗證的成功標準
+
+- 動手前寫清楚「什麼算成功」；多步驟任務先列簡要計畫
+- 修 bug → 先做出能重現的步驟（測試、curl、SQL、操作步驟），修完用同一步驟驗證
+- 大型實作切成可獨立驗證的階段，每階段通過才進下一階段
+- 🚨 **HTTP 200 ≠ 測試通過**：curl 之後一定要讀伺服器 log
+
+### 衝突時的優先順序
+
+```
+【填寫：專案約束 / 規格文件（沒有就刪掉這行）】
+4 條最高原則 > 本檔 > .claude/rules/ > .claude/docs/ > 計畫文件
+```
+
+- 規則彼此矛盾、或規則與程式現況不符 → **先告訴使用者**，由使用者決定改哪一邊，不自行挑一條照做
+- 使用者全域規則（`~/.claude/CLAUDE.md`）是個人習慣，本檔是專案規則；兩者衝突時先說明再做
+
+---
+
+## ❌ FORBIDDEN（沒有使用者明確指示，一律禁止）
+
+1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以）
+   - 可以 `git status`、`git diff`、`git log`、`git fetch`、`git add`
+   - 開工前、push 前先 `git fetch` 確認遠端沒有新 commit（見 [shared.md](shared.mdc)「與遠端同步」）
+   - 禁止：`git push --force`、`git push --no-verify`、`git reset --hard`、`git clean -fd`、`git checkout .`、`git restore .`
+   - commit 前必做前置作業與 Code Review（10 個步驟）：[pre-commit-review.md](docs/shared/pre-commit-review.mdc)
+2. **commit message 不可加任何 AI 署名**（`Co-Authored-By: Claude`、`Generated with ...`、任何模型 / 工具名稱）
+3. **不可把機密寫進命令列**（argv 會被完整記錄進對話＝外露）
+   - 不 inline `*_PASSWORD=`、`*_SECRET=`、`*_KEY=`、`*TOKEN*=`，不寫 `scheme://user:pass@host`
+   - 機密一律放 `.env`（不進版控）；帳密實際值不寫進任何檔案（含 memory、計畫文件）
+   - 🛡️ 由 PreToolUse hook [block-inline-secrets.mjs](../../.claude/hooks/block-inline-secrets.mjs) 機器攔截
+4. **不可操作 production**：不啟停服務、不寫入 production DB、不跑 production migration；查詢只能 SELECT
+   - 不確定目前連的是 dev 還是 production → 先停下來問
+   - 不小心動到 production → **立刻停下回報**現況與「保留 / 還原」選項，不自行 revert
+5. **不可自行安裝 / 移除套件**（`npm|pnpm|yarn install/add/remove`）：先說明為什麼要裝、有沒有替代方案，等使用者同意
+6. **資料破壞型操作先提醒風險並取得同意**：`DROP` / `TRUNCATE` / `DELETE FROM` / `ALTER TABLE`（migration 檔以外）、`docker compose down -v`、`docker volume rm`、`rm -rf`
+
+### ✅ 可以自行執行
+
+- 讀取型指令：`ls`、`cat`、`grep`、`git status`、`git diff`、`git log`、`git fetch`
+- typecheck / lint / build / 單元測試（指令見下方 Essential Commands）
+- **dev** DB 的 migration；為了測試啟動 **dev** server（測完必須關，見 [dev-server-testing.md](docs/backend/dev-server-testing.mdc)）
+
+---
+
+## 🤝 溝通與交付
+
+- 回報改動時誠實分類：**bug 修正 / 外觀偏好 / 新功能**；偏好類交給使用者決定
+- 沒在瀏覽器、真機或 curl 實際跑過，就明講「未實測」，不要寫「應該可以」
+- 被質疑時先重看 diff；確認是自己錯就直接承認並修正，不先辯護再讓步
+- 評估 commit、註解、文件時不把作者說法當事實，先翻 code 查證；查不到就說「沒查證」
+- 使用者親口講過的業務事實直接採用，不重複查證；有疑慮用一句話問
+- 使用者拍板廢除的功能 / 做法不要復活；覺得有價值只能回報請示
+- 改文件的任務只動文件；分析 / 審查類任務只給建議，使用者沒下指令前不改程式、不跑 migration
+- 改到共用元件 API、lint 規則、權限資源時，同一個 commit 更新引用它的規則檔
+
+## 🔁 踩坑回饋（MANDATORY：同一個坑不踩兩次）
+
+遇到下列任一情況，**修好之後必須記錄**，不能只修不記：
+- 錯誤花了不只一次嘗試才找出原因，或原因不直覺
+- 錯誤原因是規則沒寫、寫錯、或與程式現況不符
+- 使用者糾正了做法（「不要這樣做」「之前說過」）
+
+記錄方式：工具 / 環境的怪行為 → [gotchas/](docs/gotchas/README.mdc) 對應主題檔；做法錯誤或規則缺漏 → 對應的 `.claude/rules/*.md`（先提出條文給使用者確認）；能用程式擋 → 提議加檢查。
+記在 repo 裡（Cursor 與其他電腦才看得到），不要只記在 AI 的個人 memory。回報時說明「記到哪裡」。流程：[rules-maintenance.md](docs/shared/rules-maintenance.mdc)「踩坑後更新規則」
+
+---
+
+## 📖 高風險功能必讀
+
+| 功能 | 必讀 | 不讀會發生 |
+|---|---|---|
+| 金額、日期、時區 | [money-and-time.md](docs/shared/money-and-time.mdc) | 浮點誤差、日期差一天 |
+| 寫入型 API | [idempotency-and-locking.md](docs/shared/idempotency-and-locking.mdc) | 連點重複建立、互相覆蓋 |
+| 新增 / 修改 endpoint | [api-conventions.md](docs/backend/api-conventions.mdc) | 回應格式不一、Swagger 與實作不符 |
+| 資料異動（CUD） | [audit-log.md](docs/backend/audit-log.mdc) | 異動紀錄斷裂、無法追查 |
+| Migration | [migration.md](docs/backend/migration.mdc) | 執行順序錯亂、跨環境不一致 |
+| 測 backend endpoint | [dev-server-testing.md](docs/backend/dev-server-testing.mdc) | 只看 HTTP 200 就報通過 |
+| 新頁面 / 新功能畫面 | [ui-mockups.md](docs/frontend/ui-mockups.mdc) | 沒給使用者選就做、改這邊壞另一邊 |
+| 表單 / 搜尋框 | [forms-and-input.md](docs/frontend/forms-and-input.mdc) | 中文輸入法壞掉、表單值被清空 |
+| 拆 commit | [commit-split.md](docs/shared/commit-split.mdc) | 出事時無法單獨回退 |
+| 奇怪的建置 / 執行問題 | [gotchas/README.md](docs/gotchas/README.mdc)（先看索引，只讀相關主題） | 重踩已知的坑 |
+
+---
+
+## Project Overview
+
+【填寫：一兩句話說明這個專案是什麼、給誰用、目前在哪個階段】
+
+| 目錄 | 角色 | 技術棧 |
+|---|---|---|
+| `backend/` | 【填寫】API（:【port】） | 【填寫：例 NestJS + TypeORM + PostgreSQL + Swagger】 |
+| `frontend/` | 【填寫】桌機網頁（:【port】） | 【填寫：例 React + Vite + TypeScript + Tailwind + shadcn/ui】 |
+| `mobile/` | 【填寫，沒有就刪掉】手機 PWA | 【填寫】 |
+| `docs/` | 人讀的文件、架構、計畫 | Markdown |
+
+- 環境：【填寫：dev / staging / production 各自的 host 與 DB 名稱；**不要寫密碼**】
+- 架構文件：【填寫：例 docs/architecture/】
+
+---
+
+## Essential Commands
+
+> 新增 / 修改 `package.json` scripts 時同步更新這裡。
+
+```bash
+# 【填寫：依實際 package.json scripts】
+# ── 日常開發 ──
+pnpm dev:backend          # backend dev server（測完必須關）
+pnpm dev:frontend
+# ── 改完 code 的驗證 ──
+pnpm check:all            # format:check + typecheck + lint + test
+pnpm build:all
+# ── API ──
+pnpm gen:api              # 後端 endpoint 改了就要跑：產 OpenAPI → 前端型別
+# ── 規則 ──
+node scripts/sync-cursor-rules.mjs          # 改完 CLAUDE.md / .claude/ 後同步到 .cursor/
+node scripts/sync-cursor-rules.mjs --check  # 只檢查是否同步
+```
+
+---
+
+## File Size Limits
+
+- Backend 單檔 ≤300 行（migration 例外）；Frontend / Mobile `.ts/.tsx` ≤350 行、`.css` ≤300 行
+- 單一 function ≤50 行
+- 只處理**本次修改造成超標**的檔案；既有超長檔不主動拆，告訴使用者即可
+- 計畫文件（`docs/plan/**`）不受行數限制
+- **規則檔**：CLAUDE.md ≤200、每份 rules ≤200、每份 docs ≤300、每份 gotchas ≤150 行；🛡️ 由 `sync-cursor-rules.mjs --check` 擋（[拆分方式](docs/shared/rules-maintenance.mdc)）
+- 【填寫：有 lint 機器檢查就寫「🛡️ 由 <規則名> 擋」，沒有就刪掉這行】
+
+---
+
+## 規則檔導覽
+
+| 我要… | 讀（有 `paths` 的規則會在碰到對應檔案時自動載入） |
+|---|---|
+| 任何修改 | [.cursor/rules/shared.mdc](shared.mdc)（一律載入） |
+| 寫後端 | [.cursor/rules/backend.mdc](backend.mdc) |
+| 改 schema / migration | [.cursor/rules/database.mdc](database.mdc) |
+| 寫前端（桌機 + 手機共用） | [.cursor/rules/frontend.mdc](frontend.mdc) |
+| 寫手機 PWA | [.cursor/rules/mobile.mdc](mobile.mdc) |
+| 寫計畫文件 | [.cursor/rules/plan-docs.mdc](plan-docs.mdc)，寫完跑 `/validate-plan` |
+| 改規則本身 | [.cursor/rules/docs/shared/rules-maintenance.mdc](docs/shared/rules-maintenance.mdc) |
+
+---
+
+## Important Notes
+
+【填寫：本專案特有、每次都要記得的事實（3–10 條）。例：】
+- Database Schema 一律用 migration，禁止 `synchronize: true`
+- 金額 DB 用 `numeric(18,2)`、API 用字串；業務日期用 `date` + `YYYY-MM-DD`；時間點用 `timestamptz`
+- 業務資料用 soft delete（`deleted_at`）；被引用的主檔用封存（`is_archived`）

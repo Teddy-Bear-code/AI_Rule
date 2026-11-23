@@ -1,0 +1,43 @@
+# AGENTS.md — Cursor / 其他 AI agents
+
+本專案在 **Cursor** 與 **Claude Code** 使用同一套規則。
+**權威來源是 `CLAUDE.md` 與 `.claude/`**，`.cursor/rules/` 由腳本產生；skills 由 Cursor 直接讀 `.claude/skills/`。
+
+- 最高原則、禁止事項、指令、規則導覽：[CLAUDE.md](CLAUDE.md)
+
+## Cursor Rules 套用方式
+
+| 來源（權威） | 產生到 | 套用方式 |
+|---|---|---|
+| `CLAUDE.md` | `.cursor/rules/00-project-overview.mdc` | Always |
+| `.claude/rules/<name>.md`（沒有 `paths`） | `.cursor/rules/<name>.mdc` | Always |
+| `.claude/rules/<name>.md`（有 `paths`） | `.cursor/rules/<name>.mdc` | `paths` 轉成 `globs`，編輯符合的檔案時自動附加 |
+| `.claude/docs/**/*.md` | `.cursor/rules/docs/**/*.mdc` | Agent 依 description 按需讀取 |
+| `.claude/skills/<s>/SKILL.md` | 不產生（Cursor 2.4+ 直接讀 `.claude/skills/`） | Cursor slash command（例：`/validate-plan`）；再產生 `.cursor/commands/` 會出現兩筆 |
+
+## 同步（改完 `CLAUDE.md` 或 `.claude/` 後必跑）
+
+```bash
+node scripts/sync-cursor-rules.mjs          # 產生 / 更新
+node scripts/sync-cursor-rules.mjs --check  # 只檢查是否同步（不寫檔，不同步時 exit 1）
+node scripts/sync-cursor-rules.mjs --force  # 連被手動改過的 .mdc 也覆蓋（先把修改搬回 .claude/）
+```
+
+| 誰改的 | 怎麼同步 |
+|---|---|
+| Claude Code | PostToolUse hook 改完自動同步 |
+| Cursor / 手動 | **改完自己跑上面的指令**；忘了的話 git pre-commit hook 會擋下 commit |
+
+其他「改了 A 要一起更新 B」（scripts、目錄、共用元件、環境變數…）見 `.claude/docs/shared/rules-maintenance.md`「同步對照表」。
+
+## 請勿
+
+- 不要直接改 `.cursor/rules/` 的 `.mdc`；要改請改 `CLAUDE.md` / `.claude/` 再同步
+  - 真的改了：同步時會偵測到並**不覆蓋**，提示你把修改搬回 `.claude/` 後再 `--force`
+- 不要自行 commit、不要在 commit 加 AI 署名、不要把機密寫進命令列（詳見 CLAUDE.md FORBIDDEN）
+
+## Cursor 沒有的機制
+
+Claude Code 的 hooks（`.claude/hooks/` 的機密攔截、自動同步）在 Cursor 不會執行：
+- 機密規則在 Cursor 側只能靠文字約束，使用 Cursor 時要特別留意
+- 同步靠 git pre-commit hook（`scripts/git-hooks/pre-commit`）在 commit 時把關

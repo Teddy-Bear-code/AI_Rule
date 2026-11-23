@@ -1,0 +1,222 @@
+// 規則內容的一致性：規則寫的事和程式 / 設定 / 其他規則對得上（寫了但不是真的的規則比沒寫更糟）
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { brokenLinks, frontmatterOf, listFiles, read, RULE_ROOT, sync, TEMPLATE } from './helpers.mjs';
+
+const T = TEMPLATE;
+const mdFiles = listFiles(T, '', (f) => /\.(md|mdc)$/.test(f));
+const sourceMd = mdFiles.filter((f) => f.endsWith('.md') && !f.startsWith('.cursor/'));
+const ruleFiles = listFiles(T, '.claude/rules', (f) => f.endsWith('.md'));
+const docFiles = listFiles(T, '.claude/docs', (f) => f.endsWith('.md'));
+const settings = JSON.parse(read(T, '.claude/settings.json'));
+
+/** 讀 rule 的 paths（只處理範本用到的清單寫法） */
+const pathsOf = (rel) => [...(frontmatterOf(read(T, rel)) ?? '').matchAll(/^\s*-\s+"?([^"\n]+)"?$/gm)].map((m) => m[1]);
+
+describe('連結與檔案', () => {
+  test('範本裡所有 markdown 相對連結都指得到檔案', () => {
+    assert.deepEqual(brokenLinks(T, mdFiles), []);
+  });
+
+  test('根目錄 README.md 的連結都指得到檔案', () => {
+    assert.deepEqual(brokenLinks(RULE_ROOT, ['README.md']), []);
+  });
+
+  test('範本內沒有控制字元（會讓 grep 把檔案當 binary）', () => {
+    const bad = listFiles(T).filter((f) => /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(read(T, f)));
+    assert.deepEqual(bad, []);
+  });
+
+  test('範本的 .cursor 已與來源同步、大小檢查通過', () => {
+    const r = sync(T, '--check');
+    assert.equal(r.code, 0, r.out);
+  });
+
+  test('規則提到的腳本 / hook 檔案都存在（【填寫】範例行除外）', () => {
+    const missing = [];
+    for (const f of [...sourceMd, 'AGENTS.md']) {
+      for (const line of read(T, f).split('\n')) {
+        if (line.includes('【填寫')) continue;
+        for (const m of line.matchAll(/(?:scripts|\.claude\/hooks)\/[\w./-]*[\w-]/g)) {
+          const ref = m[0];
+          if (ref.includes('*') || ref.endsWith('/')) continue;
+          if (!fs.existsSync(path.join(T, ref))) missing.push(`${f}: ${ref}`);
+        }
+      }
+    }
+    assert.deepEqual(missing, []);
+  });
+
+  test('.claude/README.md 與根目錄 README 的目錄樹列出的檔名都存在', () => {
+    const names = new Set([...listFiles(T), ...listFiles(RULE_ROOT, '', (f) => !f.startsWith('tests/'))].map((f) => path.basename(f)));
+    const missing = [];
+    for (const [root, f] of [[T, '.claude/README.md'], [RULE_ROOT, 'README.md']]) {
+      const tree = read(root, f).match(/```\n([\s\S]*?)```/)[1];
+      for (const m of tree.matchAll(/[\w-]+\.(?:mjs|md|json|mdc)\b/g)) if (!names.has(m[0])) missing.push(`${f}: ${m[0]}`);
+    }
+    assert.deepEqual(missing, []);
+  });
+});
+
+describe('規則檔結構', () => {
+  test('每份 rules 都有 description', () => {
+    for (const f of ruleFiles) assert.match(frontmatterOf(read(T, f)) ?? '', /^description: .+/m, f);
+  });
+
+  test('每份 docs 都有標題；gotchas 主題檔都有 description（Cursor 靠它挑檔）', () => {
+    for (const f of docFiles) assert.match(read(T, f), /^# .+/m, f);
+    for (const f of docFiles.filter((d) => d.startsWith('.claude/docs/gotchas/'))) {
+      assert.match(frontmatterOf(read(T, f)) ?? '', /^description: .+/m, f);
+    }
+  });
+
+  test('paths 實際命中預期的檔案', () => {
+    const SAMPLES = {
+      'backend/src/main.ts': ['backend'],
+      'backend/src/database/migrations/1700000000000-Init.ts': ['backend', 'database'],
+      'backend/src/modules/orders/entities/order.entity.ts': ['backend', 'database'],
+      'infra/db/001_init.sql': ['database'],
+      'frontend/src/App.tsx': ['frontend'],
+      'mobile/src/App.tsx': ['frontend', 'mobile'],
+      'packages/shared/src/money.ts': ['frontend'],
+      'docs/plan/feature-x.md': ['plan-docs'],
+      'README.md': [],
+    };
+    const scoped = ruleFiles.map((f) => ({ name: path.basename(f, '.md'), paths: pathsOf(f) })).filter((r) => r.paths.length);
+    for (const [file, expected] of Object.entries(SAMPLES)) {
+      const hit = scoped.filter((r) => r.paths.some((p) => path.posix.matchesGlob(file, p))).map((r) => r.name).sort();
+      assert.deepEqual(hit, [...expected].sort(), file);
+    }
+  });
+
+  test('只有 shared.md 沒有 paths（每次載入的內容要少）', () => {
+    const always = ruleFiles.filter((f) => pathsOf(f).length === 0);
+    assert.deepEqual(always, ['.claude/rules/shared.md']);
+  });
+
+  test('CLAUDE.md「規則檔導覽」列出每一份 rules', () => {
+    const claude = read(T, 'CLAUDE.md');
+    for (const f of ruleFiles) assert.ok(claude.includes(`](${f})`), `CLAUDE.md 沒有連到 ${f}`);
+  });
+
+  test('每份 docs 至少被一個其他檔案連到（沒有孤兒文件）', () => {
+    const all = sourceMd.map((f) => [f, read(T, f)]);
+    const orphans = docFiles.filter((doc) => {
+      const base = path.basename(doc);
+      return !all.some(([f, text]) => f !== doc && text.includes(`${base})`));
+    });
+    assert.deepEqual(orphans, []);
+  });
+
+  test('gotchas 索引與實際檔案一致', () => {
+    const index = read(T, '.claude/docs/gotchas/README.md');
+    const listed = [...index.matchAll(/^\| \[([\w-]+\.md)\]/gm)].map((m) => m[1]).sort();
+    const actual = docFiles.filter((f) => f.startsWith('.claude/docs/gotchas/') && !f.endsWith('README.md')).map((f) => path.basename(f)).sort();
+    assert.deepEqual(listed, actual);
+  });
+});
+
+describe('同一件事在不同地方寫的數字要一致', () => {
+  const script = read(T, 'scripts/sync-cursor-rules.mjs');
+  const limitOf = (label) => Number(script.match(new RegExp(`max: (\\d+), label: '${label}'`))[1]);
+  const LIMITS = {
+    claude: limitOf('CLAUDE.md'),
+    rules: limitOf('核心規則'),
+    docs: limitOf('詳細指南'),
+    gotchas: limitOf('踩坑紀錄'),
+    always: Number(script.match(/ALWAYS_LOADED_MAX = (\d+)/)[1]),
+  };
+
+  test('規則檔上限：腳本 = CLAUDE.md = rules-maintenance = gotchas 索引 = 每份 gotchas', () => {
+    const m = read(T, 'CLAUDE.md').match(/CLAUDE\.md ≤(\d+)、每份 rules ≤(\d+)、每份 docs ≤(\d+)、每份 gotchas ≤(\d+)/);
+    assert.deepEqual(m.slice(1).map(Number), [LIMITS.claude, LIMITS.rules, LIMITS.docs, LIMITS.gotchas], 'CLAUDE.md');
+
+    const rm = read(T, '.claude/docs/shared/rules-maintenance.md');
+    const row = (re) => Number(rm.match(re)[1]);
+    assert.equal(row(/\| `CLAUDE\.md` \| (\d+) 行/), LIMITS.claude);
+    assert.equal(row(/\| 每次對話都載入的合計.*?\| (\d+) 行/), LIMITS.always);
+    assert.equal(row(/\| 每份 `\.claude\/rules\/\*\*\/\*\.md` \| (\d+) 行/), LIMITS.rules);
+    assert.equal(row(/\| 每份 `\.claude\/docs\/\*\*\/\*\.md` \| (\d+) 行/), LIMITS.docs);
+    assert.equal(row(/\| 每份 `\.claude\/docs\/gotchas\/\*\.md` \| (\d+) 行/), LIMITS.gotchas);
+
+    assert.equal(Number(read(T, '.claude/docs/gotchas/README.md').match(/每份主題檔 \*\*≤(\d+) 行\*\*/)[1]), LIMITS.gotchas);
+    for (const f of docFiles.filter((d) => d.startsWith('.claude/docs/gotchas/') && !d.endsWith('README.md'))) {
+      assert.equal(Number(read(T, f).match(/本檔上限 (\d+) 行/)?.[1]), LIMITS.gotchas, f);
+    }
+  });
+
+  test('程式碼行數上限：CLAUDE.md = backend.md = frontend.md', () => {
+    const claude = read(T, 'CLAUDE.md');
+    const backendFile = Number(claude.match(/Backend 單檔 ≤(\d+) 行/)[1]);
+    const [tsx, css] = claude.match(/`\.ts\/\.tsx` ≤(\d+) 行、`\.css` ≤(\d+) 行/).slice(1).map(Number);
+    const fn = Number(claude.match(/單一 function ≤(\d+) 行/)[1]);
+    assert.match(read(T, '.claude/rules/backend.md'), new RegExp(`檔案 ≤${backendFile} 行、function ≤${fn} 行`));
+    assert.match(read(T, '.claude/rules/frontend.md'), new RegExp(`\`\\.ts/\\.tsx\` ≤${tsx} 行、\`\\.css\` ≤${css} 行、function ≤${fn} 行`));
+  });
+
+  test('commit 前置作業：表格 1–10 步，shared.md 與 CLAUDE.md 都說 10 個步驟', () => {
+    const steps = [...read(T, '.claude/docs/shared/pre-commit-review.md').matchAll(/^\| (\d+) \| /gm)].map((m) => Number(m[1]));
+    assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const shared = read(T, '.claude/rules/shared.md');
+    assert.match(shared, /10 個步驟/);
+    const chain = shared.match(/^確認有被要求.*$/m)[0].replace(/。$/, '').split('→');
+    assert.equal(chain.length, 10, 'shared.md 的步驟摘要要剛好 10 步');
+    assert.match(read(T, 'CLAUDE.md'), /10 個步驟/);
+  });
+
+  test('Code Review 6 個面向：shared.md = pre-commit-review.md', () => {
+    const fromShared = read(T, '.claude/rules/shared.md').match(/\*\*(耦合、[^*]+)\*\*/)[1].split('、');
+    const fromDoc = [...read(T, '.claude/docs/shared/pre-commit-review.md').matchAll(/^\| \*\*(.+?)\*\* \|/gm)].map((m) => m[1]);
+    assert.deepEqual(fromDoc, fromShared);
+  });
+});
+
+describe('規則與 settings.json 一致', () => {
+  const askPrefixes = settings.permissions.ask.map((r) => r.match(/^Bash\((.+):\*\)$/)?.[1]).filter(Boolean);
+  // 以完整單字比對前綴（`npm i` 不算涵蓋 `npm install`），避免高估保護範圍
+  const covered = (cmd) => askPrefixes.some((p) => cmd === p || cmd.startsWith(`${p} `));
+
+  test('CLAUDE.md FORBIDDEN 的危險指令都會先詢問（ask）', () => {
+    const REQUIRED = [
+      'git push --force', 'git push --no-verify', 'git reset --hard', 'git clean -fd', 'git checkout .', 'git restore .',
+      'rm -rf ./dist', 'docker compose down -v', 'docker volume rm data',
+      'npm install lodash', 'npm i lodash', 'npm add lodash', 'npm uninstall lodash', 'npm remove lodash',
+      'pnpm install', 'pnpm i', 'pnpm add lodash', 'pnpm remove lodash',
+      'yarn install', 'yarn add lodash', 'yarn remove lodash',
+    ];
+    assert.deepEqual(REQUIRED.filter((c) => !covered(c)), []);
+  });
+
+  test('hooks 指到的檔案都存在', () => {
+    const cmds = Object.values(settings.hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
+    for (const c of cmds) {
+      const rel = c.match(/\.claude\/hooks\/[\w-]+\.mjs/)[0];
+      assert.ok(fs.existsSync(path.join(T, rel)), rel);
+    }
+  });
+
+  test('禁止 Read .env 時，叫 AI「確認連到 dev」的規則要給不必讀機密的方法', () => {
+    const deniesEnv = settings.permissions.deny.some((r) => r.includes('.env'));
+    if (!deniesEnv) return;
+    const offenders = [];
+    for (const f of sourceMd) {
+      for (const line of read(T, f).split('\n')) {
+        // 要同時給 bash（grep）與 PowerShell（Select-String）的寫法：Cursor 在 Windows 預設是 PowerShell，沒有 grep
+        if (/(環境檔|\.env|連線).{0,12}指向.{0,6}\*{0,2}dev/.test(line) && !(/grep/.test(line) && /Select-String/.test(line))) {
+          offenders.push(`${f}: ${line.trim()}`);
+        }
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+});
+
+describe('待填寫項目（只列出，不算失敗）', () => {
+  test('列出【填寫】的位置', (t) => {
+    const hits = sourceMd.flatMap((f) => read(T, f).split('\n').map((l, i) => [f, i + 1, l]).filter(([, , l]) => l.includes('【填寫')));
+    t.diagnostic(`共 ${hits.length} 處【填寫】：${[...new Set(hits.map(([f]) => f))].join('、')}`);
+    assert.ok(hits.length > 0);
+  });
+});

@@ -1,0 +1,23 @@
+#!/bin/sh
+# git pre-commit hook：Claude Code、Cursor、手動 commit 都會執行。
+# 檢查 .claude 與 .cursor 是否同步、規則檔有沒有超過大小上限或含控制字元、.mdc 有沒有被手動改過。
+#
+# 啟用（每個 clone 設一次）：git config core.hooksPath scripts/git-hooks
+# 專案已經用 husky 等工具時，改成把下面的 node 指令加進既有的 pre-commit。
+
+node scripts/sync-cursor-rules.mjs --check || {
+  echo "" >&2
+  echo "✗ AI 規則檢查未通過，commit 已取消。" >&2
+  echo "  修正上面列出的問題後執行 node scripts/sync-cursor-rules.mjs，再 git add 產生的 .cursor/ 檔案。" >&2
+  exit 1
+}
+
+# 規則來源已經 git add，但同步產生的 .cursor/ 沒有一起 add → commit 進去的內容兩邊會不一致
+if git diff --cached --name-only | grep -qE '^(CLAUDE\.md|\.claude/(rules|docs|skills)/)'; then
+  if ! git diff --quiet -- .cursor || [ -n "$(git ls-files --others --exclude-standard -- .cursor)" ]; then
+    echo "✗ 規則來源已 git add，但同步產生的 .cursor/ 變更還沒 git add，commit 已取消：" >&2
+    git status --short -- .cursor >&2
+    echo "  請執行 git add .cursor 後再 commit。" >&2
+    exit 1
+  fi
+fi

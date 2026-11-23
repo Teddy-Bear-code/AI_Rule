@@ -1,0 +1,56 @@
+# .claude/ — AI 開發規則（權威來源）
+
+Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CLAUDE.md`）**，再同步到 `.cursor/`。
+
+## 目錄
+
+```
+.claude/
+├── settings.json          # 註冊 hooks、需要確認的危險指令、禁止讀取的機密檔
+├── hooks/
+│   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令
+│   └── sync-cursor-rules-on-edit.mjs   # PostToolUse：改完 CLAUDE.md / .claude/ 後自動同步到 .cursor/
+├── rules/                 # 核心規則（精簡、只放 MUST / MUST NOT）
+│   ├── shared.md          # 全平台（沒有 paths → 一律載入）
+│   ├── backend.md         # paths: backend/**
+│   ├── database.md        # paths: migration、SQL
+│   ├── frontend.md        # paths: frontend/**、mobile/**（前端共用）
+│   ├── mobile.md          # paths: mobile/**（手機專屬）
+│   └── plan-docs.md       # paths: docs/plan/**
+├── docs/                  # 詳細指南（範例、原因、檢查清單；按需查閱，不自動載入）
+│   ├── backend/   api-conventions、audit-log、migration、dev-server-testing
+│   ├── frontend/  forms-and-input、ui-mockups
+│   ├── mobile/    pwa
+│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance
+│   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
+└── skills/
+    └── validate-plan/     # /validate-plan <計畫檔>
+```
+
+## 載入機制
+
+| 檔案 | Claude Code | Cursor（同步後） |
+|---|---|---|
+| `CLAUDE.md` | 每次對話自動載入 | `00-project-overview.mdc`（Always） |
+| `rules/*.md` 沒有 `paths` | 每次對話自動載入 | Always |
+| `rules/*.md` 有 `paths` | 讀 / 改到符合的檔案時才載入 | `globs` 自動附加 |
+| `docs/**` | 不自動載入，被規則連結時才去讀 | Agent 依 description 按需讀取 |
+
+## 設計理念
+
+- **rules/ 精簡**：只放硬規則與 1–2 行錯誤示範，降低 context 負擔
+- **docs/ 詳細**：完整範例、原因、檢查清單，需要時才讀
+- **寫實**：規則必須與實際程式碼一致；工具還沒建立要標明，建立後名稱不同要回頭改
+- **能用程式擋的就用程式擋**（hook、lint、check 腳本），並在規則旁標 `🛡️ 由 <檢查> 擋`
+- **hooks 用 Node 寫**：不依賴 bash / jq，Windows 也能跑
+
+## 更新流程
+
+1. 修改 `CLAUDE.md`、`.claude/rules/` 或 `.claude/docs/`
+2. 同步到 `.cursor/`：用 Claude Code 改的會由 hook 自動同步；用 Cursor 或手動改的要自己跑 `node scripts/sync-cursor-rules.mjs`
+   - Claude Code 把 `.claude/` 視為敏感目錄：修改時會跳出確認，同意後才會寫入並觸發同步；非互動模式（`claude -p`）下會直接被拒絕
+3. 把 `.claude/`、`CLAUDE.md` 與 `.cursor/` 的變更放同一個 `docs(rules)` commit（pre-commit hook 會跑 `--check` 把關）
+
+「改了 A 要一起更新 B」的完整對照：[docs/shared/rules-maintenance.md](docs/shared/rules-maintenance.md)「同步對照表」
+
+新增規則的判斷方法與體檢流程：[docs/shared/rules-maintenance.md](docs/shared/rules-maintenance.md)
