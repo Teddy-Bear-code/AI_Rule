@@ -1,161 +1,241 @@
-# 通用 AI 規則範本（Claude Code + Cursor）
+# AI Rules Template for Claude Code & Cursor
 
-一套可以套用到每個專案的 AI 規則檔。從三個實際專案整理出通用的部分：
+**English** | [繁體中文](README.zh-TW.md)
 
-| 來源專案 | 主要貢獻 |
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white)
+![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97757)
+![Cursor](https://img.shields.io/badge/Cursor-2.4%2B-000000)
+[![Tests](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml/badge.svg)](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml)
+![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+
+> A reusable, tested set of AI coding rules and guardrails — distilled from three production projects — that you can drop into any repository so AI assistants follow your team's engineering standards **and get blocked by code when they don't.**
+
+---
+
+## Why This Exists
+
+AI coding assistants are fast, but in real projects they repeat the same mistakes:
+
+- Using floating-point numbers for money, forgetting transactions on multi-table writes
+- Running destructive commands (`git reset --hard`, `rm -rf`) without asking
+- Pasting secrets directly into shell commands, where they end up in logs and chat history
+- Rules drifting apart when a team uses more than one AI tool (Claude Code + Cursor)
+
+Writing rules in a markdown file helps, but **text rules can be ignored**. This project treats AI rules like production code: a single source of truth, automated sync, runtime guardrails, and a test suite that verifies the rules are actually enforced.
+
+## Key Features
+
+| Feature | What it does |
 |---|---|
-| 專案 A | 整體架構（4 條最高原則、FORBIDDEN、rules / docs 分層）、Commit 前 Code Review、金額時間、冪等與鎖、Migration、Audit Log、Mockup 流程、validate-plan |
-| 專案 B | commit 依「能不能單獨 revert」拆分、scope 寫功能、踩坑紀錄（gotchas）、`--check` 同步檢查、環境變數分前後端 |
-| 專案 C | 溝通與交付經驗規則、用 `paths` frontmatter 取代提醒 hook、CLAUDE.md ≤200 行、Policy as Code（規則標「由 X 擋」）、計畫文件的 F / T 對應 |
+| **Single Source of Truth** | Maintain rules once in `.claude/`; a sync script generates `.cursor/rules/*.mdc` automatically |
+| **Context Engineering** | Rules are scoped with `paths` frontmatter, so backend rules only load when touching backend files — less noise, fewer tokens |
+| **AI Guardrails** | A `PreToolUse` hook blocks secrets typed into shell commands; `settings.json` requires confirmation for destructive commands and denies reading `.env` |
+| **Policy as Code** | A git `pre-commit` hook rejects commits where rules are out of sync, manually edited, or over size limits — for every tool and every human |
+| **Safe Installer** | `install.mjs` never overwrites existing files; `--dry-run` shows exactly what will be copied |
+| **Tested** | 120+ unit & consistency tests, plus end-to-end tests against a real Claude Code session |
+| **Zero Dependencies** | Plain Node.js (`node:test`, `node:fs`) — nothing to install |
 
----
-
-## 名詞
-
-| 名詞 | 意思 | 在這套範本 |
-|---|---|---|
-| Rules files | AI 規則檔，最通用的叫法 | 這些檔案的統稱 |
-| Project Rules | Cursor 的官方叫法 | `.cursor/rules/*.mdc` |
-| Memory（Project memory） | Claude Code 把 `CLAUDE.md` 歸在 memory 底下 | `CLAUDE.md`、`.claude/rules/` |
-| AGENTS.md | 跨工具的通用格式，Codex、Cursor 等都能讀 | `AGENTS.md` |
-| Custom Instructions | ChatGPT、Copilot 常用的說法 | 同一類概念 |
-| **Context Engineering** | 設計 AI 每次工作時看得到哪些資訊、規則、範例，讓它穩定做對 | 分層 + `paths` + docs 按需讀 |
-| Prompt Engineering | 較早的說法，偏向單次提問怎麼寫 | — |
-| **AI Guardrails** | 用程式擋住 AI 犯錯 | `.claude/hooks/`、`settings.json` 的 `ask` / `deny`、git pre-commit hook |
-| **Policy as Code** | 把規則寫成可自動檢查的程式（lint、check） | 規則旁標 `🛡️ 由 <檢查> 擋` |
-| **Single Source of Truth** | 規則只在一處維護，其他地方自動同步 | `.claude/` → `sync-cursor-rules.mjs` → `.cursor/` |
-
-> 一句話：寫好 AI 規則檔叫 Context Engineering；讓規則用程式自動檢查，叫 Guardrails 或 Policy as Code。
-
----
-
-## 結構
+## Repository Structure
 
 ```
 rule/
-├── README.md                 # 本檔
-├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案）
-└── template/                 # ← 要放進專案根目錄的內容
-    ├── CLAUDE.md             # 最高原則、FORBIDDEN、溝通、必讀表、專案事實（填寫）、指令（填寫）
-    ├── AGENTS.md             # Cursor / 其他 agent 的入口
+├── README.md                 # This file
+├── install.mjs               # Copies template/ into a target project (never overwrites)
+└── template/                 # ← Goes into the root of your project
+    ├── CLAUDE.md             # Top principles, FORBIDDEN list, project facts (to fill in)
+    ├── AGENTS.md             # Entry point for Cursor / other agents
     ├── .claude/
     │   ├── README.md
-    │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀 .env（deny）
-    │   ├── hooks/            # block-inline-secrets（擋機密）、sync-cursor-rules-on-edit（改完自動同步）
-    │   ├── rules/            # 核心規則（用 paths 限定載入範圍）
-    │   │   ├── shared.md     #   一律載入
+    │   ├── settings.json     # Hooks + ask (confirm dangerous commands) + deny (.env)
+    │   ├── hooks/            # block-inline-secrets, sync-cursor-rules-on-edit
+    │   ├── rules/            # Core rules, scoped with `paths`
+    │   │   ├── shared.md     #   Always loaded
     │   │   ├── backend.md    #   backend/**
-    │   │   ├── database.md   #   **/migrations/**、**/*.sql、**/entities/**
-    │   │   ├── frontend.md   #   frontend/**、mobile/**、packages/*/src/**
-    │   │   ├── mobile.md     #   mobile/**（沒有手機版就刪）
+    │   │   ├── database.md   #   **/migrations/**, **/*.sql, **/entities/**
+    │   │   ├── frontend.md   #   frontend/**, mobile/**, packages/*/src/**
+    │   │   ├── mobile.md     #   mobile/** (delete if not needed)
     │   │   └── plan-docs.md  #   docs/plan/**
-    │   ├── docs/             # 詳細指南（按需讀）
-    │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
-    │   │   │                 #   idempotency-and-locking、rules-maintenance
-    │   │   ├── gotchas/      #   踩過的坑：README 索引 + 依主題分檔（每份 ≤150 行）
-    │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing
-    │   │   ├── frontend/     #   forms-and-input、ui-mockups
+    │   ├── docs/             # Detailed guides, read on demand
+    │   │   ├── shared/       #   pre-commit-review, commit-split, money-and-time,
+    │   │   │                 #   idempotency-and-locking, rules-maintenance
+    │   │   ├── gotchas/      #   Lessons learned: README index + one file per topic (≤150 lines)
+    │   │   ├── backend/      #   api-conventions, migration, audit-log, dev-server-testing
+    │   │   ├── frontend/     #   forms-and-input, ui-mockups
     │   │   └── mobile/       #   pwa
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
-    │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
-    │   └── git-hooks/pre-commit        # commit 時跑 --check（Claude、Cursor、手動都會擋）
-    └── .cursor/              # 由 sync 產生，不要手改
-        └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/
+    │   ├── sync-cursor-rules.mjs       # .claude → .cursor (--check, --force, drift & size checks)
+    │   └── git-hooks/pre-commit        # Runs --check on every commit
+    └── .cursor/              # Generated by sync — do not edit by hand
+        └── rules/**.mdc      # Skills are not generated: Cursor 2.4+ reads .claude/skills/ directly
 ```
 
-### 載入機制（為什麼這樣分層）
+## How It Works
 
-| 檔案 | Claude Code | Cursor（同步後） | 放什麼 |
+### Rule sync pipeline
+
+```mermaid
+flowchart LR
+    edit["Edit rules in .claude/<br/>(source of truth)"]
+    hook["PostToolUse hook<br/>(auto, Claude Code)"]
+    sync["sync-cursor-rules.mjs"]
+    cursor[".cursor/rules/*.mdc<br/>(generated)"]
+    commit["git commit"]
+    check{"pre-commit<br/>sync --check"}
+    ok["Commit accepted"]
+    block["Commit blocked"]
+
+    edit --> hook --> sync --> cursor
+    edit -. "manual run" .-> sync
+    commit --> check
+    check -- "in sync" --> ok
+    check -- "drift / hand-edited / too large" --> block
+```
+
+### Defense in depth
+
+Each layer catches what the previous one misses. The e2e tests verify that layers 2–3 still block the action **even when the text rule is ignored**.
+
+| Layer | Mechanism | What it stops | Applies to |
 |---|---|---|---|
-| `CLAUDE.md` | 每次對話載入 | `00-project-overview.mdc`（Always） | 每次都要知道的事，≤200 行 |
-| `rules/*.md` 沒有 `paths` | 每次對話載入 | Always | 全平台硬規則，要短 |
-| `rules/*.md` 有 `paths` | 碰到符合的檔案才載入 | `globs` 自動附加 | 平台專屬硬規則 |
-| `docs/**` | 不自動載入，被連結時才讀 | Agent 依 description 讀取 | 範例、原因、檢查清單 |
+| 1. Text rules | `CLAUDE.md` FORBIDDEN list, `.claude/rules/` | The AI knows what not to do | Claude Code, Cursor |
+| 2. Permissions | `settings.json` `ask` / `deny` | Destructive commands need confirmation; `.env` cannot be read | Claude Code |
+| 3. Runtime hook | `block-inline-secrets.mjs` (`PreToolUse`) | Passwords, tokens, API keys typed into Bash / PowerShell commands | Claude Code |
+| 4. Git hook | `scripts/git-hooks/pre-commit` | Out-of-sync or hand-edited rule files | Everyone (any tool, humans too) |
+| 5. Test suite | `npm test` | Rules that contradict the actual scripts, settings, or each other | Template maintainers |
 
----
+### Loading strategy
 
-## 套用到新專案
+| File | Claude Code | Cursor (after sync) | What goes here |
+|---|---|---|---|
+| `CLAUDE.md` | Loaded every session | `00-project-overview.mdc` (Always) | What the AI must always know, ≤200 lines |
+| `rules/*.md` without `paths` | Loaded every session | Always | Platform-wide hard rules — keep short |
+| `rules/*.md` with `paths` | Loaded only when matching files are touched | Auto-attached via `globs` | Platform-specific hard rules |
+| `docs/**` | Not auto-loaded; read when linked | Agent picks by `description` | Examples, rationale, checklists |
+
+## Quick Start
+
+**Requirements:** Node.js ≥ 22.5, Git. No `npm install` needed.
 
 ```bash
-# 1. 先看會複製哪些檔案
-node <本 repo 路徑>/install.mjs <新專案路徑> --dry-run
+# 1. Preview what will be copied (writes nothing)
+node <path-to-this-repo>/install.mjs <your-project> --dry-run
 
-# 2. 實際複製（已存在的檔案不會被覆蓋）
-node <本 repo 路徑>/install.mjs <新專案路徑>
+# 2. Copy (existing files are never overwritten)
+node <path-to-this-repo>/install.mjs <your-project>
 ```
 
-複製後在新專案裡：
+Then, inside your project:
 
-1. **填寫專案專屬內容**：搜尋 `【填寫`，逐一填完
+1. **Fill in project-specific content** — search for `【填寫` and complete each item:
    ```bash
    grep -rn "【填寫" CLAUDE.md .claude/
    ```
-2. **刪掉用不到的**：沒有手機版 → 刪 `rules/mobile.md`、`docs/mobile/`；沒有多語系 → 刪 `frontend.md` 的 i18n 節；測試策略二選一
-3. **調整 `paths`**：依實際目錄結構改 `.claude/rules/*.md` 的 `paths`（例：前端在 `web/` 就改成 `"web/**"`）
-4. **同步到 Cursor**：
+2. **Remove what you don't need** — no mobile app → delete `rules/mobile.md` and `docs/mobile/`; no i18n → delete the i18n section in `frontend.md`; pick one testing strategy.
+3. **Adjust `paths`** in `.claude/rules/*.md` to match your directory layout (e.g. frontend lives in `web/` → `"web/**"`).
+4. **Sync to Cursor:**
    ```bash
    node scripts/sync-cursor-rules.mjs
    ```
-   建議在 `package.json` 加 `"sync:rules": "node scripts/sync-cursor-rules.mjs"`、`"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`
-5. **啟用 git pre-commit hook**（commit 時檢查 `.claude` 與 `.cursor` 是否同步，Cursor 使用者也會被擋）：
+   Recommended `package.json` scripts: `"sync:rules": "node scripts/sync-cursor-rules.mjs"` and `"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`.
+5. **Enable the git pre-commit hook:**
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit
-   - 團隊有人用 macOS / Linux 時，commit 這個檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
+   - Already using husky or similar? Don't change `hooksPath`; add `node scripts/sync-cursor-rules.mjs --check` to your existing pre-commit instead.
+   - Team members on macOS / Linux? Set the executable bit before committing (git ignores non-executable hooks):
      ```bash
      git add scripts/git-hooks/pre-commit
      git update-index --chmod=+x scripts/git-hooks/pre-commit
      ```
-   - 換行符：Windows 上 hook 是 CRLF 也能正常執行（已測試）；macOS / Linux 未實測，保險起見可在 `.gitattributes` 加 `scripts/git-hooks/* text eol=lf`
-6. **`.gitignore` 加 `tmp/`**（mockup、測試暫存檔放這裡）
-7. **確認 Cursor**：Settings → Rules 看得到 Project Rules，且沒被手動關閉
-8. 規則檔獨立一個 commit：`docs(rules): 導入通用 AI 規則範本`
+   - Line endings: a CRLF hook works on Windows (tested), but **fails on macOS / Linux** (`#!/bin/sh\r` cannot be executed — verified on Linux). If your team is cross-platform, add `scripts/git-hooks/* text eol=lf` to `.gitattributes`.
+6. **Add `tmp/` to `.gitignore`** (mockups and scratch files go there).
+7. **Verify in Cursor:** Settings → Rules should list the Project Rules, and they must not be disabled.
+8. **Commit the rules separately**, e.g. `docs(rules): adopt AI rules template`.
 
-## 套用到既有專案（已經有自己規則檔的）
+### Adopting into a project that already has rules
 
-`install.mjs` 不會覆蓋既有檔案，會列出衝突清單。建議做法：
+`install.mjs` lists conflicts instead of overwriting. Recommended approach:
 
-1. 用 `--dry-run` 看哪些是新檔（可以直接複製）、哪些已存在
-2. 已存在的檔案**以專案現有內容為準**，只把範本裡專案缺少的條目搬過去
-3. 專案的 sync 腳本若還是寫死 `CORE` 陣列的舊版，可換成範本的 `scripts/sync-cursor-rules.mjs`（會改讀 `paths`，記得先在每份 rule 加上 `paths`）
-4. 舊的 `inject-rules-reminder.mjs` hook 可以在 rules 都加上 `paths` 後移除（專案 C 已經這樣做）
+1. Run `--dry-run` to see which files are new (safe to copy) and which already exist.
+2. For existing files, **the project's own content wins** — only port over items the project is missing.
+3. If the project's sync script still uses a hard-coded `CORE` array, replace it with `scripts/sync-cursor-rules.mjs` (it reads `paths` instead — add `paths` to each rule first).
+4. A legacy `inject-rules-reminder.mjs` hook can be removed once every rule has `paths`.
 
----
-
-## 測試
+## Testing
 
 ```bash
-npm test            # 單元 + 一致性測試（不花 token，約 1–2 分鐘）
-npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permissions / paths（會花少量 token）
+npm test            # Unit + consistency tests (no tokens used, ~1–2 min)
+npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, permissions, paths (uses a few tokens)
 ```
 
-| 測試檔 | 驗證什麼 |
+| Test file | What it verifies |
 |---|---|
-| `tests/sync-cursor-rules.test.mjs` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
-| `tests/hooks.test.mjs` | 機密攔截（該擋 / 該放行對照表）、改完規則自動同步（路徑寫法、不相關檔案、錯誤處理） |
-| `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小；CRLF 版 hook |
-| `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒 |
-| `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、gotchas 索引、各處數字一致、FORBIDDEN 指令都有 ask、規則間不矛盾 |
-| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住、`paths` 依檔案載入 |
+| `tests/sync-cursor-rules.test.mjs` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
+| `tests/hooks.test.mjs` | Secret blocking (block / allow matrix), auto-sync after rule edits (path formats, unrelated files, error handling) |
+| `tests/git-pre-commit.test.mjs` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, or oversize files; CRLF hook variant |
+| `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped |
+| `tests/rules-consistency.test.mjs` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, gotchas index, numbers consistent, every FORBIDDEN command has an `ask`, no contradictions between rules |
+| `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail, `paths`-based loading |
 
-- 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **Cursor 端沒有自動化測試**（沒有可程式化呼叫的 CLI），改用「讓 Cursor Agent 自己測」：
-  1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
-  2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
-  3. 驗證：規則依 globs 載入（含 brace 展開格式）、按需讀取指南、文字規則被遵守、同步與 pre-commit hook
+- Run both suites after changing anything in the template (rules, scripts, hooks, settings).
+- **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
+- **Cursor has no automated tests** (no programmable CLI). Instead, Cursor's agent tests itself:
+  1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
+  2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
+  3. Verify: rules load by `globs` (incl. brace expansion), guides are read on demand, text rules are followed, sync & pre-commit hook work.
 
-## 維護這套範本
+## Design Decisions
 
-- 在某個專案踩到**通用的坑**或想到**通用的規則** → 回來更新 `template/`，再同步到其他專案
-- 專案專屬的規則留在專案裡，不要放進範本
-- 改完範本後在 `template/` 內跑一次 `node scripts/sync-cursor-rules.mjs`，讓 `.cursor/` 保持最新
-- 規則怎麼寫、放哪一層、怎麼體檢：[template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
+| Decision | Why |
+|---|---|
+| Scope rules with `paths` instead of loading everything | Less irrelevant context → the AI follows the rules that matter, and uses fewer tokens |
+| Keep `CLAUDE.md` ≤ 200 lines; push details into `docs/` | Always-loaded content must stay short; details are read only when linked |
+| `.cursor/` is generated, never hand-edited | One place to maintain; the sync script detects and refuses to overwrite manual edits |
+| Mark rules with the check that enforces them (`🛡️ 由 <check> 擋`, "enforced by") | Readers can tell which rules are guaranteed by code and which rely on the AI's judgment |
+| Installer never overwrites | Adopting the template must never destroy a team's existing rules |
+| Test the rules themselves | A rule that claims something untrue is worse than no rule |
 
-## 注意事項
+## Known Limitations
 
-- **使用者全域規則**（`~/.claude/CLAUDE.md`）只對 Claude Code 有效；Cursor 要另外在 Settings → Rules → User Rules 設定。這套範本把「每個專案都需要」的規則放進專案裡，所以兩個工具都吃得到
-- **Cursor `globs` 格式**：sync 腳本預設輸出 `globs: a/**,b/**`（Cursor 規則編輯器存檔的格式），已在 Cursor 2.4.21 驗證可用（含 brace 展開、讀檔即附加）。若其他版本不吃，把腳本頂端的 `GLOBS_STYLE` 改成 `'list'`
-- **hook 只在 Claude Code 生效**：Cursor 沒有等價機制，機密規則在 Cursor 只能靠文字約束
-- `settings.json` 的 `ask` 只比對 Bash 指令開頭；用 PowerShell 執行同樣的危險指令不會被攔，仍要靠 FORBIDDEN 文字規則
+- **Rule content is written in Traditional Chinese (zh-TW).** The architecture, scripts, and tests are language-agnostic.
+- **Hooks only run in Claude Code.** Cursor has no equivalent, so secret protection in Cursor relies on text rules alone.
+- **`settings.json` `ask` only matches the start of Bash commands.** The same command run via PowerShell is not intercepted and relies on the FORBIDDEN text rule.
+- **User-level rules** (`~/.claude/CLAUDE.md`) apply to Claude Code only; Cursor needs Settings → Rules → User Rules. This template puts rules every project needs into the repo so both tools see them.
+- **Cursor `globs` format:** the sync script outputs `globs: a/**,b/**` (the format Cursor's editor saves), verified on Cursor 2.4.21 including brace expansion. If another version rejects it, set `GLOBS_STYLE` at the top of the script to `'list'`.
+
+## Origin
+
+Distilled from three production projects (names withheld):
+
+| Source | Main contributions |
+|---|---|
+| Project A | Overall architecture (4 top principles, FORBIDDEN list, rules / docs layering), pre-commit code review, money & time handling, idempotency & locking, migrations, audit log, mockup workflow, `validate-plan` skill |
+| Project B | Split commits by "can it be reverted on its own", feature-based commit scopes, gotchas log, `--check` sync verification, separate frontend / backend env vars |
+| Project C | Communication & delivery rules, `paths` frontmatter instead of reminder hooks, `CLAUDE.md` ≤ 200 lines, Policy as Code, plan docs with F / T traceability |
+
+## Maintaining the Template
+
+- Hit a **general-purpose pitfall** or thought of a **general-purpose rule** in some project → update `template/`, then roll it out to other projects.
+- Project-specific rules stay in that project, not in the template.
+- After editing the template, run `node scripts/sync-cursor-rules.mjs` inside `template/` so `.cursor/` stays current.
+- How to write rules, where they belong, and how to audit them: [template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
+
+## Glossary
+
+| Term | Meaning | In this template |
+|---|---|---|
+| Rules files | The general name for AI instruction files | All of these files |
+| Project Rules | Cursor's official term | `.cursor/rules/*.mdc` |
+| Memory | Claude Code groups `CLAUDE.md` under memory | `CLAUDE.md`, `.claude/rules/` |
+| AGENTS.md | Cross-tool format read by Codex, Cursor, etc. | `AGENTS.md` |
+| **Context Engineering** | Designing what information the AI sees on each task so it reliably does the right thing | Layering + `paths` + on-demand docs |
+| **AI Guardrails** | Code that stops the AI from making mistakes | `.claude/hooks/`, `ask` / `deny`, git pre-commit |
+| **Policy as Code** | Rules expressed as automated checks | `🛡️ 由 <check> 擋` ("enforced by") annotations |
+| **Single Source of Truth** | Maintain in one place, sync everywhere else | `.claude/` → `sync-cursor-rules.mjs` → `.cursor/` |
+
+> In one sentence: writing good AI rules is **Context Engineering**; making those rules automatically enforced is **Guardrails / Policy as Code**.
+
+## License
+
+[MIT](LICENSE) © 2026 Teddy

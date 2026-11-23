@@ -1,0 +1,42 @@
+# 每次 push 到 main、開 PR 時自動跑 npm test（單元 + 一致性測試）
+# 不跑 test:e2e：它會呼叫真的 Claude Code，需要 API key 且會花 token
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # 允許在 Actions 頁面手動執行
+
+# 同一個分支有新的 push 時，取消還在跑的舊 run，避免浪費額度
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 只需要讀取程式碼
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # 一個平台失敗時，其他平台照跑，才看得出是不是平台相關的問題
+      matrix:
+        # pre-commit hook 的執行權限與換行符在三個平台行為不同，所以三個都要測
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22'] # package.json engines 的最低支援版本
+        include:
+          - os: ubuntu-latest # 新版 Node 只在 Linux 測一次就夠（macOS 用量計價較高）
+            node: '24'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run tests
+        run: npm test
