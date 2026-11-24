@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97757)
 ![Cursor](https://img.shields.io/badge/Cursor-2.4%2B-000000)
 [![Tests](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml/badge.svg)](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml)
@@ -125,7 +125,7 @@ Each layer catches what the previous one misses. The e2e tests verify that layer
 
 ## Quick Start
 
-**Requirements:** Node.js ≥ 22.5, Git. No `npm install` needed.
+**Requirements:** Node.js ≥ 18 and Git for the template itself (scripts and hooks use only Node built-ins; CI verifies Node 18, 20, 22, 24 — Node 18 is end-of-life, so 20+ is recommended). Developing this repo needs Node ≥ 22.5 (the test suite uses `path.matchesGlob`). No `npm install` needed.
 
 ```bash
 # 1. Preview what will be copied (writes nothing)

@@ -24,6 +24,10 @@
 
 - `install.mjs --diff <檔案...>`：顯示指定檔案「範本 → 專案」的內容差異（原本只列出檔名）
 
+### Changed
+
+- 範本支援的 Node 版本寫明為 **≥ 18**（原本 README 寫 ≥ 22.5，其實是開發這個 repo 的測試需求）；實測 Node 18、20 通過範本腳本的全部測試，CI 也加跑 Node 18、20（`npm run test:scripts`）
+
 ### 合併到既有專案時
 
 - `.claude/settings.json` 的 `ask` 合併 4 條 `Edit(...)`

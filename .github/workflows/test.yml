@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}${{ matrix.script && ' (template scripts)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -27,10 +27,17 @@ jobs:
       matrix:
         # pre-commit hook 的執行權限與換行符在三個平台行為不同，所以三個都要測
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: ['22'] # package.json engines 的最低支援版本
+        node: ['22'] # 開發這個 repo 的最低版本（package.json engines：測試用到 Node 22.5 的 API）
         include:
           - os: ubuntu-latest # 新版 Node 只在 Linux 測一次就夠（macOS 用量計價較高）
             node: '24'
+          # 範本本身（腳本與 hooks）支援的舊版 Node：只跑範本相關的測試（一致性測試用到 22.5 的 API）
+          - os: ubuntu-latest
+            node: '20'
+            script: test:scripts
+          - os: ubuntu-latest
+            node: '18'
+            script: test:scripts
     steps:
       - uses: actions/checkout@v5
 
@@ -39,4 +46,4 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Run tests
-        run: npm test
+        run: npm run ${{ matrix.script || 'test' }}

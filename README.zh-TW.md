@@ -2,7 +2,7 @@
 
 [English](README.md) | **繁體中文**
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.5-339933?logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-supported-D97757)
 ![Cursor](https://img.shields.io/badge/Cursor-2.4%2B-000000)
 [![Tests](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml/badge.svg)](https://github.com/Teddy-Bear-code/AI_Rule/actions/workflows/test.yml)
@@ -125,7 +125,7 @@ flowchart LR
 
 ## 快速開始
 
-**需求：** Node.js ≥ 22.5、Git。不需要 `npm install`。
+**需求：** 範本本身需要 Node.js ≥ 18 與 Git（腳本和 hook 只用 Node 內建模組；CI 驗證 Node 18、20、22、24。Node 18 已停止維護，建議 20 以上）。開發這個 repo 需要 Node ≥ 22.5（測試用到 `path.matchesGlob`）。不需要 `npm install`。
 
 ```bash
 # 1. 先看會複製哪些檔案（不寫檔）
