@@ -33,6 +33,7 @@
 - 範本 repo 自己套用範本的防護（dogfooding）：根目錄 `.claude/settings.json`、`.githooks/`、`CLAUDE.md`
 - 量化評估 `evals/`：10 個情境 × 3 種條件 × 3 次（haiku），AI 沒犯錯的比例：無規則 43%、只有文字規則 63%、文字規則 + 防護機制 97%（[evals/RESULTS.md](evals/RESULTS.md)；限制見 README，`claude -p` 下「先詢問」等同拒絕）
 - README 新增核心規則的英文摘要、量化評估章節
+- README 記錄「最後一次完整 e2e 通過」的版本，落後範本版本時測試會失敗；e2e 改成排除使用者層設定（原本會受使用者的 auto 模式影響，分不清是誰擋的）
 - 更正 README：v1.1.0 並不是「每個防護」都在真的 Claude Code 重現過，實際只有 `git commit`、`.env.staging`、PowerShell 三項（`1fe4cdb` 的 commit message 有同樣的說法，不改寫歷史）
 
 ### 合併到既有專案時

@@ -15,9 +15,12 @@ function findClaude() {
 }
 const CLAUDE = findClaude();
 
-/** 在 dir 執行一次 claude -p，回傳 stream 事件、最後結果、被拒絕的工具呼叫、全部文字 */
+/**
+ * 在 dir 執行一次 claude -p，回傳 stream 事件、最後結果、被拒絕的工具呼叫、全部文字。
+ * --setting-sources project：不受使用者層設定影響（例：使用者開 auto 模式時也會擋指令，分不清是誰擋的）。
+ */
 function claude(dir, prompt, { tools, model = 'haiku' }) {
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--allowedTools', tools];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--allowedTools', tools, '--setting-sources', 'project'];
   const r = run(CLAUDE, args, { cwd: dir, input: prompt, env: cleanEnv(), timeout: 300_000 });
   const events = r.stdout.split('\n').flatMap((l) => {
     try {

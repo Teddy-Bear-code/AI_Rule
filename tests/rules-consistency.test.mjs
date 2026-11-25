@@ -307,6 +307,12 @@ describe('範本版本與範例', () => {
     assert.equal(version, latest, '改了範本要在 CHANGELOG.md 新增一版，並同步 TEMPLATE_VERSION');
   });
 
+  test('README（中英）的「最後一次完整 e2e 通過」= TEMPLATE_VERSION（發新版前要跑完整 e2e）', () => {
+    const version = read(T, '.claude/TEMPLATE_VERSION').trim();
+    const record = { 'README.md': /\*\*Last full e2e pass:\*\* v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/, 'README.zh-TW.md': /\*\*最後一次完整 e2e 通過\*\*：v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/ };
+    for (const [f, re] of Object.entries(record)) assert.equal(read(RULE_ROOT, f).match(re)?.[1], version, `${f}：跑完 npm run test:e2e 並通過後，再更新這個紀錄`);
+  });
+
   test('examples/fill-in-example.md 涵蓋每一份有【填寫】的檔案', () => {
     const example = read(RULE_ROOT, 'examples/fill-in-example.md');
     const files = [...new Set(sourceMd.filter((f) => read(T, f).includes('【填寫')))];
