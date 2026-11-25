@@ -9,6 +9,34 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.4.0] - 2026-11-25
+
+### Security
+
+- **guard hook 補上實測會直接執行的指令**（v1.3.0 用真的 Claude Code 重現：放行 Bash 時都不經詢問）
+  - 沒有 `-f` 的遞迴刪除（`rm -r`、`-R`、`--recursive`）、`find -delete`、`Remove-Item -r`。README 原本寫「遞迴刪除會先詢問」，跟實際不符
+  - `git branch -D`、`git stash drop` / `clear`
+  - `npm --prefix backend install` 這類中間有選項的寫法；pip、uv、poetry、cargo、go、gem、composer、dotnet、apt、brew 等套件管理工具
+  - `npx` / `bunx` / `npm exec` 執行專案沒裝的套件（已安裝的不問）、`pnpm dlx`、`yarn dlx`
+  - 發佈套件（`npm publish` 等）、下載後直接執行（`curl … | bash`）
+  - 基礎設施：`kubectl delete`、`helm uninstall`、`terraform apply` / `destroy`、aws / gcloud / az 的刪除
+  - 清空資料庫的工具指令（`prisma migrate reset`、`db:reset`、`migrate:fresh`、`FLUSHALL` 等）
+
+### Changed
+
+- CLAUDE.md FORBIDDEN #6：`rm -rf` 改為「遞迴刪除」，加上「刪除雲端 / 叢集資源」
+- README、ai-agent-security.md 更正：防護 hook 是列舉清單，**沒列到的工具會放行**（原本寫防護 hook 與技術棧無關）
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 測試加上日常指令的放行對照表，以及超長指令不會讓正則卡住；e2e 新增 6 個案例
+- 量化評估沒有重跑，README 標明數字是 v1.3.0 的結果
+
+### 合併到既有專案時
+
+- 換成新版 `.claude/hooks/guard-dangerous-commands.mjs`（專案自己加過規則的話要手動合併）
+- 會比以前多跳出詢問：`terraform apply`、`pip install`、`npx` 沒裝的套件等
+
 ## [1.3.0] - 2026-11-23
 
 ### Security

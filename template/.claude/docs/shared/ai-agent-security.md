@@ -77,16 +77,21 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 | 類別 | 例子 |
 |---|---|
-| git | `git commit`、`git push`、`git reset --hard`、`git clean`、`git checkout .`、`git restore .` |
-| 遞迴刪除 | `rm -rf` / `rm -fr` / `rm -r -f`、`Remove-Item -Recurse`（含 `ri`、`rm`、`del` 別名）、`rmdir /s` |
-| 套件 | `npm` / `pnpm` / `yarn` / `bun` 的 install、add、remove、ci |
+| git | `git commit`、`git push`、`git reset --hard`、`git clean`、`git checkout .`、`git restore .`、`git branch -D`、`git stash drop` / `clear` |
+| 遞迴刪除 | `rm -r`（有沒有 `-f` 都算；`git rm -r` 除外）、`find -delete` / `-exec rm`、`Remove-Item -Recurse`（含 `ri`、`rm`、`del` 別名）、`rmdir /s` |
+| 套件 | `npm` / `pnpm` / `yarn` / `bun` 的 install、add、remove、ci（含 `npm --prefix backend install`）；`pip`、`uv`、`poetry`、`cargo`、`go get`、`gem`、`composer`、`dotnet add package`、`apt`、`brew` 等 |
+| 執行沒裝的套件 | `npx` / `bunx` / `npm exec` 執行專案 `node_modules` 沒有的套件、`pnpm dlx`、`yarn dlx` |
+| 發佈套件 | `npm publish`、`cargo publish`、`twine upload`、`gem push` |
+| 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
-| 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE` |
+| 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE`；`prisma migrate reset`、`db:drop`、`db:reset`、`migrate:fresh`、`dropdb`、`redis-cli FLUSHALL` |
 | MCP | 輸入含寫入型 / 破壞型 SQL |
 | 防護機制本身 | 修改 / 刪除 git hooks、檢查腳本、Claude 設定；`git config core.hooksPath`；`git update-index --chmod=-x` |
-| 看不出內容的指令 | base64 解碼後執行、PowerShell `-EncodedCommand`、`eval` / `iex`、git alias（`git -c alias.x=commit x`） |
+| 看不出內容的指令 | base64 解碼後執行、下載後直接執行（`curl … \| bash`、`bash <(curl …)`）、PowerShell `-EncodedCommand`、`eval` / `iex`、git alias（`git -c alias.x=commit x`） |
 
 **擋不到的**（仍要靠文字規則與使用者把關）：
+- **沒列在上面的工具與指令**：這是列舉清單，不可能涵蓋所有工具。專案用到別的套件管理、雲端、部署、資料庫工具 → 在 hook 的 `SHELL_RULES` 加一條，並寫測試
+- 先下載成檔案再執行（`curl -o x.sh` 之後 `bash x.sh`）、包在 npm script 裡的指令
 - SQL 寫在檔案裡再執行（`psql -f x.sql`）、用程式碼執行的 SQL（`node script.mjs`）
 - 先把指令寫成腳本檔再執行、在程式碼裡呼叫 git（`node -e "execSync('git commit')"`）
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）

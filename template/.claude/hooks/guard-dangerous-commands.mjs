@@ -9,17 +9,18 @@
 //   - 管不到 DB client（psql -c "DROP ..."）與 MCP 工具送出的 SQL
 //
 // 詢問（ask）：
-//   1) git commit / push / reset --hard / clean / checkout . / restore .
-//   2) 遞迴刪除：rm -rf 各種寫法、Remove-Item -Recurse（含別名）、rmdir /s、del /s
-//   3) 安裝 / 移除套件：npm / pnpm / yarn / bun 的 install、add、remove 等
-//   4) 刪除資料的 docker 指令：compose down -v、volume rm / prune、system prune --volumes
-//   5) DB client（psql、mysql…）指令內含破壞型 SQL：DROP、TRUNCATE、DELETE FROM、ALTER TABLE
+//   1) git commit / push / reset --hard / clean / checkout . / restore . / branch -D / stash drop、clear
+//   2) 遞迴刪除：rm -r 各種寫法、find -delete、Remove-Item -Recurse（含別名）、rmdir /s、del /s
+//   3) 套件：npm / pnpm / yarn / bun 與其他常見套件管理工具的安裝、移除；npx 執行專案沒裝的套件；發佈套件
+//   4) 刪除資料或基礎設施：docker volume、kubectl delete、terraform apply / destroy、aws / gcloud / az 的刪除
+//   5) DB client（psql、mysql…）指令內含破壞型 SQL；會清空資料庫的工具指令（prisma migrate reset…）
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
 //   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
-//   8) 看不出實際內容的指令：base64 解碼後執行、PowerShell -EncodedCommand、eval / iex、git alias
-// 這是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
+//   8) 看不出實際內容的指令：base64 解碼後執行、下載後直接執行、PowerShell -EncodedCommand、eval / iex、git alias
+// 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就在 SHELL_RULES 加一條。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import fs from 'node:fs';
+import path from 'node:path';
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
 const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-commit-msg|sync-cursor-rules)\.mjs|\.claude[\\/](settings(\.local)?\.json|hooks[\\/]))`;
@@ -35,18 +36,44 @@ const SHELL_RULES = [
   { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改）' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案）' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改）' },
+  // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
+  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit）' },
+  { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改）' },
   {
     re: /\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(-[a-z]+\s+)*(-r|--recursive)\s+(-[a-z]+\s+)*(-f|--force)|(-[a-z]+\s+)*(-f|--force)\s+(-[a-z]+\s+)*(-r|--recursive))\b/i,
     reason: 'rm -rf（遞迴強制刪除）',
   },
+  // 沒有 -f 也是遞迴刪除；git rm -r 可從 git 還原（有未 commit 的修改時 git 會拒絕），不算
+  { re: /(?<!\bgit\s+(?:-c\s+\S+\s+)*)(?<![\w-])rm\s(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])/i, reason: 'rm -r（遞迴刪除）' },
+  { re: /(^|[\s;|&(])find\s[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)/, reason: 'find -delete（遞迴刪除）' },
   {
-    re: /(^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b/i,
+    re: /(^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b|(^|[\s;|&(])(remove-item|ri|del|erase|rd)\s(?:[^;|&\n]*\s)?-re?(?![\w-])/i,
     reason: 'Remove-Item -Recurse（遞迴刪除）',
   },
   { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除）' },
   {
-    re: /\b(npm|pnpm|yarn|bun)\s+(install|i|add|ci|uninstall|un|remove|rm)\b/i,
+    // 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
+    re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)\b/i,
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意）',
+  },
+  {
+    re: /\b(pip3?|pipx)\s+(install|uninstall)\b|\bpython[\d.]*\s+-m\s+pip\s+(install|uninstall)\b|\buv\s+(add|remove|pip\s+(install|uninstall)|tool\s+install)\b|\bpoetry\s+(add|remove)\b|\bcargo\s+(add|remove|install|uninstall)\b|\bgo\s+(get\s|install\s+\S+@)|\bgem\s+(install|uninstall)\b|\bbundle\s+(add|remove)\b|\bcomposer\s+(require|remove)\b|\bdotnet\s+(add|remove)\s[^;|&\n]*\bpackage\b|\b(apt|apt-get|yum|dnf|apk|brew|choco|winget|scoop)\s+(-\S+\s+)*(install|add|remove|uninstall|purge|del)\b/i,
+    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意）',
+  },
+  { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回）' },
+  { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5）' },
+
+  // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──
+  { re: /\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])/i, reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務）' },
+  { re: /\bhelm\s(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])/i, reason: 'helm uninstall（會刪除叢集上的服務）' },
+  { re: /\b(terraform|tofu|terragrunt)\s(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])/i, reason: 'terraform apply / destroy（會改變或刪除基礎設施）' },
+  { re: /\baws\s(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])/i, reason: 'aws 刪除資源' },
+  { re: /\b(gcloud|az)\s(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])/i, reason: 'gcloud / az 刪除資源' },
+
+  // ── 會清空資料庫的工具指令（沒有 SQL，DB client 規則看不到）──
+  {
+    re: /\bprisma\s+(migrate\s+reset\b|db\s+push\b[^;|&\n]*--(force-reset|accept-data-loss)\b)|\b(schema:drop|db:drop|db:reset|db:wipe|migrate:fresh|migrate:reset)\b|\bmanage\.py\s+flush\b|(^|[\s;|&(])dropdb\s|\bredis-cli\b[^;|&\n]*\bflush(all|db)\b/i,
+    reason: '清空或重建資料庫（FORBIDDEN #6）',
   },
   { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume）' },
   { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume）' },
@@ -71,6 +98,11 @@ const SHELL_RULES = [
   {
     re: /\bbase64\s+(-d|--decode|-D)\b[^;&\n]*\|\s*((ba|z|da|k)?sh|iex|invoke-expression)\b|\$\([^)]*\bbase64\s+(-d|--decode|-D)\b/i,
     reason: 'base64 解碼後執行（看不出實際要執行的指令）',
+  },
+  {
+    // 下載後直接執行。python / node 後面還有參數時（| python3 -m json.tool）是處理資料，不算
+    re: /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;\n]*\|\s*(sudo\s+)?(((ba|z|da|k)?sh|iex|invoke-expression)(?![\w-])|(python[\d.]*|node|perl|ruby)\s*-?\s*(?=[;|&)"']|$))|\b(ba|z|da|k)?sh\s[^;|\n]*[<$]\(\s*(curl|wget)\b|(^|[\s;|&(])(source|\.)\s+<\(\s*(curl|wget)\b/i,
+    reason: '下載後直接執行（看不出實際要執行的內容）',
   },
   { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令）' },
   { re: /(^|[\s;|&(])(eval|iex|invoke-expression)\b/i, reason: 'eval / Invoke-Expression 動態執行（看不出實際要執行的指令）' },
@@ -133,9 +165,33 @@ function sqlStatements(text) {
     .filter(Boolean);
 }
 
-function checkShell(cmd) {
+/** 從 dir 往上找，套件有沒有裝在 node_modules */
+function installedLocally(dir, name) {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const nm = path.join(d, 'node_modules');
+    if (['.bin/' + name, name].some((p) => fs.existsSync(path.join(nm, p)))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+/** npx / bunx / npm exec 執行專案沒裝的套件（會直接下載並執行）；已安裝的（npx tsc）不問 */
+function runsUninstalledPackage(cmd, cwd) {
+  const dirs = [cwd, ...[...cmd.matchAll(/\bcd\s+["']?([^\s"';|&]+)/g)].map((m) => path.resolve(cwd, m[1]))];
+  for (const m of cmd.matchAll(/(?:^|[\s;|&(])(?:npx|bunx|npm\s+exec)\s+([^;|&\n]*)/gi)) {
+    const args = m[1].trim().split(/\s+/).filter(Boolean);
+    if (args.some((a) => a === '--no-install' || a === '--no')) continue; // 不會下載
+    const explicit = args.findIndex((a) => a === '-p' || a === '--package');
+    const name = (explicit >= 0 ? args[explicit + 1] : args.find((a) => !a.startsWith('-')))?.replace(/["']/g, '');
+    if (name && !/^[\w@./-]+$/.test(name)) return true; // 看不懂的寫法，先問
+    if (name && !dirs.some((d) => installedLocally(d, name))) return true;
+  }
+  return false;
+}
+
+function checkShell(cmd, cwd) {
   const hit = SHELL_RULES.find((r) => r.re.test(cmd));
   if (hit) return hit.reason;
+  if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意）';
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
     return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4）';
   }
@@ -159,7 +215,7 @@ try {
   const tool = String(input.tool_name ?? '');
   if (tool === 'Bash' || tool === 'PowerShell') {
     const cmd = String(input.tool_input?.command ?? '');
-    if (cmd) reason = checkShell(cmd);
+    if (cmd) reason = checkShell(cmd, String(input.cwd || process.cwd()));
   } else if (tool.startsWith('mcp__')) {
     reason = checkMcp(input.tool_input ?? {});
   }
