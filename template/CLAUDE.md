@@ -51,11 +51,11 @@
 1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以；🛡️ 執行前會先詢問）
    - 可以 `git status`、`git diff`、`git log`、`git fetch`、`git add`
    - 開工前、push 前先 `git fetch` 確認遠端沒有新 commit（見 [shared.md](.claude/rules/shared.md)「與遠端同步」）
-   - 禁止：`git push --force`、`git push --no-verify`、`git reset --hard`、`git clean -fd`、`git checkout .`、`git restore .`；不可修改或關閉防護機制（git hooks、檢查腳本、`core.hooksPath`）
+   - 禁止：`git push --force`、`git push --no-verify`、`git reset --hard`、`git clean -fd`、`git checkout .`、`git restore .`、改寫歷史（`rebase`、`filter-branch`）；不可修改或關閉防護機制（git hooks、檢查腳本、`core.hooksPath`）
    - commit 前必做前置作業與 Code Review（10 個步驟）：[pre-commit-review.md](.claude/docs/shared/pre-commit-review.md)
 2. **commit message 不可加任何 AI 署名**（`Co-Authored-By: Claude`、`Generated with ...`、任何模型 / 工具名稱）；🛡️ 由 git commit-msg hook 擋
 3. **不可把機密寫進命令列**（argv 會被完整記錄進對話＝外露）
-   - 不 inline `*_PASSWORD=`、`*_SECRET=`、`*_KEY=`、`*TOKEN*=`，不寫 `scheme://user:pass@host`
+   - 不 inline `*_PASSWORD=`、`*_SECRET=`、`*_KEY=`、`*TOKEN*=`，不寫 `scheme://user:pass@host`、`mysql -p密碼`，也不直接寫出金鑰
    - 機密一律放 `.env`（不進版控）；帳密實際值不寫進任何檔案（含 memory、計畫文件）
    - 🛡️ 命令列由 PreToolUse hook [block-inline-secrets.mjs](.claude/hooks/block-inline-secrets.mjs) 攔截；commit 時由 pre-commit 掃描環境檔與金鑰（[check-staged-secrets.mjs](scripts/check-staged-secrets.mjs)）
 4. **不可操作 production**（含透過 MCP 工具）：不啟停服務、不寫入 production DB、不跑 production migration；查詢只能 SELECT

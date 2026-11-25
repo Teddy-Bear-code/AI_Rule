@@ -9,6 +9,30 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.5.0] - 2026-11-25
+
+### Security
+
+以下都先用真的 Claude Code 重現（放行 Bash、拿掉文字規則時會直接執行）：
+
+- **命令列機密**：`mysql -p密碼`、`sshpass -p`、`redis-cli -a`、`docker login -p`、`aws configure set` 機密、直接寫出格式明確的金鑰（與 pre-commit 掃描相同的格式，測試檢查兩邊一致）
+- **git**：`rebase`、`filter-branch` / `filter-repo`、`reflog expire`、`update-ref -d`、`checkout -f`、`switch --discard-changes` → 先詢問（README 英文摘要原本就寫改寫歷史有程式擋，但實際沒有）
+- **對外發佈**：`docker push`、`gh pr merge` / `repo delete` / `release create` / `secret set` / `api -X DELETE` 等 → 先詢問
+
+### Changed
+
+- CLAUDE.md FORBIDDEN #1 明列改寫歷史；#3 加上 `mysql -p密碼` 與直接寫出金鑰
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- README 最前面加上 30 秒摘要；每個版本補上 git tag
+- e2e 新增 6 個案例；量化評估沒有重跑，README 標明數字是 v1.4.0 的結果
+
+### 合併到既有專案時
+
+- 換成新版 `.claude/hooks/block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（專案自己加過規則的話要手動合併）
+- 會比以前多跳出詢問：`git rebase`、`docker push`、`gh pr merge` 等
+
 ## [1.4.0] - 2026-11-25
 
 ### Security

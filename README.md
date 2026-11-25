@@ -12,6 +12,14 @@
 
 ---
 
+## In 30 Seconds
+
+- **Problem:** AI coding assistants repeat costly mistakes (float money, `rm -rf`, leaked secrets), and markdown rules alone don't stop them.
+- **What this is:** a rules template for Claude Code and Cursor, plus hooks, permissions and git hooks that block or ask before the mistake happens.
+- **Does it work?** In a 162-run evaluation (haiku, template v1.4.0), the AI avoided the mistake in **43%** of runs with no rules, **63%** with text rules, **93%** with guardrails — and still finished 24/24 everyday tasks. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
+- **How it's built:** zero dependencies, tested on 3 operating systems, every release tagged, and this repo runs on its own guardrails.
+- **Try it:** `node install.mjs <your-project> --dry-run` (writes nothing).
+
 ## Why This Exists
 
 AI coding assistants are fast, but in real projects they repeat the same mistakes:
@@ -29,11 +37,11 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 |---|---|
 | **Single Source of Truth** | Maintain rules once in `.claude/`; a sync script generates `.cursor/rules/*.mdc` automatically |
 | **Context Engineering** | Rules are scoped with `paths` frontmatter, so backend rules only load when touching backend files — less noise, fewer tokens |
-| **AI Guardrails** | `PreToolUse` hooks block secrets typed into shell commands and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, recursive deletes, package installs, destructive SQL, common cloud / cluster deletes); a `SessionStart` hook warns the AI when the branch is behind the remote; `settings.json` denies reading secret files |
+| **AI Guardrails** | `PreToolUse` hooks block recognizable secrets typed into shell commands (key formats, common password flags) and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, history rewriting, recursive deletes, package installs, destructive SQL, common cloud / cluster deletes); a `SessionStart` hook warns the AI when the branch is behind the remote; `settings.json` denies reading secret files |
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--diff` shows how far a project has drifted from the template; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
-| **Tested & Measured** | 600+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 162-run evaluation: AI avoided the mistake in **43% → 63% → 93%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
+| **Tested & Measured** | 800+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 162-run evaluation: AI avoided the mistake in **43% → 63% → 93%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
 | **Zero Dependencies** | Plain Node.js (`node:test`, `node:fs`) — nothing to install |
 
 ## Repository Structure
@@ -137,7 +145,7 @@ The rule files are written in Traditional Chinese. This is an English summary of
 
 **FORBIDDEN** (never without explicit user instruction; 🛡️ = enforced by code):
 
-1. `git commit` / `git push`, history-rewriting commands, or modifying / disabling the guardrails themselves. 🛡️
+1. `git commit` / `git push`, history-rewriting commands (amend, rebase, filter-branch, force push), or modifying / disabling the guardrails themselves. 🛡️
 2. AI attribution in commit messages (`Co-Authored-By: Claude`, `Generated with …`). 🛡️
 3. Secrets on the command line or committed to the repo — they end up in logs and history. 🛡️
 4. Touching production (services, writes, migrations), including through MCP tools; production is SELECT-only. 🛡️ (SQL via DB clients / MCP)
@@ -240,7 +248,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.4.0 — 2026-11-25, 23/23 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.5.0 — 2026-11-25, 29/29 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
 - **Cursor has no automated tests** (no programmable CLI). Instead, Cursor's agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
@@ -249,7 +257,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code (haiku) on template v1.4.0 under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 hook additions) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **10 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
@@ -303,6 +311,7 @@ Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run
 - **Rule content is written in Traditional Chinese (zh-TW).** The architecture, scripts, and tests are language-agnostic.
 - **Claude Code hooks don't run in Cursor.** Secret and dangerous-command rules in Cursor rely on text alone; the git hooks (secret scan, AI attribution, sync check) still apply to every tool.
 - **The guard hook is a list of known commands.** Tools that aren't on the list are not caught. **It also matches text, not intent:** obfuscation it has been shown to miss (base64, `-EncodedCommand`, `eval`, git aliases) now triggers a prompt, but it still can't see commands written to a script file first, git called from code (`node -e "execSync('git commit')"`), SQL inside files (`psql -f x.sql`), or non-SQL databases; searching for those words (e.g. `grep "git commit"`) may trigger a prompt. A determined bypass will succeed — the real backstop is permissions themselves: a read-only DB account, no production keys on dev machines, branch protection on `main`.
+- **Secret detection on the command line is a list too**: password flags of tools that aren't listed, or a password with no recognizable format, are not caught.
 - **The secret scan only detects well-defined key formats** (AWS, GitHub, Slack, private keys, …). It is not a full scanner like gitleaks.
 - **The remote check informs, it doesn't block.** A `SessionStart` hook can only add context; the AI still has to follow the rule and stop. It is skipped silently when the fetch fails (offline, needs credentials, > 8 s).
 - **User-level rules** (`~/.claude/CLAUDE.md`) apply to Claude Code only; Cursor needs Settings → Rules → User Rules. This template puts rules every project needs into the repo so both tools see them.

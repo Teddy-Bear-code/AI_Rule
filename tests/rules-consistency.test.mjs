@@ -215,6 +215,15 @@ describe('規則與 settings.json 一致', () => {
     assert.deepEqual(files.filter((f) => !guarded(f)), [], '這些防護檔案用 Edit 修改不會詢問');
   });
 
+  test('命令列機密 hook 與 pre-commit 機密掃描認得的金鑰格式相同', () => {
+    const scan = read(T, 'scripts/check-staged-secrets.mjs').match(/const PATTERNS = \[([\s\S]*?)\n\];/)[1];
+    const hook = read(T, '.claude/hooks/block-inline-secrets.mjs').match(/const KEY_FORMATS = \[([\s\S]*?)\n\];/)[1];
+    const inScan = [...scan.matchAll(/re: (\/.*\/) \}/g)].map((m) => m[1]);
+    const inHook = [...hook.matchAll(/^ {2}(\/.*\/),$/gm)].map((m) => m[1]);
+    assert.ok(inScan.length >= 8);
+    assert.deepEqual(inHook, inScan);
+  });
+
   test('「與遠端同步」規則標註的 SessionStart hook 有註冊', () => {
     const registered = (settings.hooks.SessionStart ?? []).some((h) => h.hooks.some((x) => x.command.includes('check-remote-on-start.mjs')));
     assert.ok(registered, 'check-remote-on-start.mjs 沒有註冊在 SessionStart');

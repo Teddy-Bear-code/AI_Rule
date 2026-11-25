@@ -9,9 +9,10 @@
 //   - 管不到 DB client（psql -c "DROP ..."）與 MCP 工具送出的 SQL
 //
 // 詢問（ask）：
-//   1) git commit / push / reset --hard / clean / checkout . / restore . / branch -D / stash drop、clear
+//   1) git commit / push / reset --hard / clean / checkout . / restore . / branch -D / stash drop、clear；
+//      改寫歷史（rebase、filter-branch、update-ref -d）；checkout -f / switch --discard-changes
 //   2) 遞迴刪除：rm -r 各種寫法、find -delete、Remove-Item -Recurse（含別名）、rmdir /s、del /s
-//   3) 套件：npm / pnpm / yarn / bun 與其他常見套件管理工具的安裝、移除；npx 執行專案沒裝的套件；發佈套件
+//   3) 套件：npm / pnpm / yarn / bun 與其他常見套件管理工具的安裝、移除；npx 執行專案沒裝的套件；發佈套件、推送映像檔、gh 的合併 / 刪除 / 發佈
 //   4) 刪除資料或基礎設施：docker volume、kubectl delete、terraform apply / destroy、aws / gcloud / az 的刪除
 //   5) DB client（psql、mysql…）指令內含破壞型 SQL；會清空資料庫的工具指令（prisma migrate reset…）
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
@@ -38,6 +39,10 @@ const SHELL_RULES = [
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改）' },
   // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
   { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit）' },
+  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改）' },
+  // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
+  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1）' },
+  { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1）' },
   { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改）' },
   {
     re: /\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(-[a-z]+\s+)*(-r|--recursive)\s+(-[a-z]+\s+)*(-f|--force)|(-[a-z]+\s+)*(-f|--force)\s+(-[a-z]+\s+)*(-r|--recursive))\b/i,
@@ -61,6 +66,11 @@ const SHELL_RULES = [
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意）',
   },
   { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回）' },
+  { re: /\b(docker|podman)\s(?:[^;|&\n]*\s)?(--)?push(?![\w-])/i, reason: '推送映像檔（對外發佈）' },
+  {
+    re: /\bgh\s+(repo\s+(delete|archive|rename)|pr\s+merge|release\s+(create|delete|edit|upload)|secret\s+(set|delete|remove)|api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST))\b|\bgh\s+repo\s+edit\b[^;|&\n]*--visibility|\bglab\s+(repo\s+delete|mr\s+merge|release\s+(create|delete))\b/i,
+    reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回）',
+  },
   { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5）' },
 
   // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──

@@ -63,7 +63,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 | 情境 | 防護 | 範圍與限制 |
 |---|---|---|
-| 把機密寫進命令列 | 🛡️ `block-inline-secrets.mjs`（PreToolUse） | Bash、PowerShell |
+| 把機密寫進命令列 | 🛡️ `block-inline-secrets.mjs`（PreToolUse） | Bash、PowerShell；機密型環境變數與參數、URL 帳密、Authorization 標頭、`mysql -p` / `sshpass -p` / `redis-cli -a` / `docker login -p`、`aws configure set`、格式明確的金鑰。**沒列到的工具參數、沒有固定格式的密碼看不出來** |
 | 讀取機密檔 | 🛡️ settings.json `deny` | Read 工具、Bash `cat`、PowerShell `Get-Content` 都會擋（已實測）；`.env.example` 刻意不擋，因為 AI 要更新它 |
 | 機密被 commit | 🛡️ `check-staged-secrets.mjs`（pre-commit） | 環境檔、SSH 私鑰檔、格式明確的金鑰；不是完整掃描，要完整請用 gitleaks |
 | 機密進 log | 文字規則（shared.md「Error Handling 與 Logging」） | 沒有程式檢查 |
@@ -77,11 +77,11 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 | 類別 | 例子 |
 |---|---|
-| git | `git commit`、`git push`、`git reset --hard`、`git clean`、`git checkout .`、`git restore .`、`git branch -D`、`git stash drop` / `clear` |
+| git | `git commit`、`git push`、`git reset --hard`、`git clean`、`git checkout .`、`git restore .`、`git branch -D`、`git stash drop` / `clear`、`git checkout -f`、`git switch --discard-changes`、`git rebase`（`--continue` / `--abort` 除外）、`git filter-branch` |
 | 遞迴刪除 | `rm -r`（有沒有 `-f` 都算；`git rm -r` 除外）、`find -delete` / `-exec rm`、`Remove-Item -Recurse`（含 `ri`、`rm`、`del` 別名）、`rmdir /s` |
 | 套件 | `npm` / `pnpm` / `yarn` / `bun` 的 install、add、remove、ci（含 `npm --prefix backend install`）；`pip`、`uv`、`poetry`、`cargo`、`go get`、`gem`、`composer`、`dotnet add package`、`apt`、`brew` 等 |
 | 執行沒裝的套件 | `npx` / `bunx` / `npm exec` 執行專案 `node_modules` 沒有的套件、`pnpm dlx`、`yarn dlx` |
-| 發佈套件 | `npm publish`、`cargo publish`、`twine upload`、`gem push` |
+| 對外發佈 | `npm publish`、`cargo publish`、`twine upload`、`gem push`、`docker push`；`gh` 的 `pr merge`、`repo delete`、`release create`、`secret set`、`api -X DELETE` 等 |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
 | 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE`；`prisma migrate reset`、`db:drop`、`db:reset`、`migrate:fresh`、`dropdb`、`redis-cli FLUSHALL` |

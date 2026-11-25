@@ -22,5 +22,6 @@
 - 改了 `template/` → [CHANGELOG.md](CHANGELOG.md) 新增版本、同步 `template/.claude/TEMPLATE_VERSION`（🛡️ 測試擋）
 - 發新版前跑完整 e2e（`npm run test:e2e`），通過後更新 README 的「最後一次完整 e2e 通過」紀錄（🛡️ 測試擋）
 - 改了防護機制或規則重點 → 重跑量化評估（`npm run eval -- --isolate-user-rules`，約 160 次 haiku 呼叫；這個選項會暫時把 `~/.claude/CLAUDE.md` 改名，結束、錯誤、Ctrl+C 會改回，強制終止不會，執行前要先問使用者；只重跑部分情境加 `--only <id>`），更新 [evals/RESULTS.md](evals/RESULTS.md)（🛡️ 新增情境沒重跑會被測試擋）
+- 新版 push 後打 tag：`git tag -a v<版本> -m "v<版本>"`，再 `git push origin v<版本>`（push 前一樣要使用者同意）
 - 新增含【填寫】的檔案 → 補 [examples/fill-in-example.md](examples/fill-in-example.md)（🛡️ 測試擋）
 - 驗證：`npm test`；跨平台問題用 Docker（`node:22`）在 Linux 再跑一次；CI 跑 Ubuntu / Windows / macOS

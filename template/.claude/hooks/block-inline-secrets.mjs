@@ -8,12 +8,27 @@
 //   2) URL 內嵌帳密：scheme://user:password@host
 //   3) HTTP 認證標頭寫死：Bearer / Basic + 實際值；curl -u user:password
 //   4) 機密型命令列參數：--password= / --token= / --api-key= 等
+//   5) 常見工具的密碼短參數：mysql -p密碼、sshpass -p、redis-cli -a、docker login -p；aws configure set 機密
+//   6) 格式明確的金鑰直接出現在指令裡（GitHub、AWS、Slack…，與 scripts/check-staged-secrets.mjs 相同）
+// 這是列舉清單：沒列到的工具的密碼參數、沒有固定格式的密碼（例：echo 密碼）看不出來。
 // 放行：值是變數、指令替換或子運算式（$VAR、$(cat 檔案)、`cat 檔案`、(Get-Content 檔案)），因為值本身沒出現在命令列。
 import fs from 'node:fs';
 
 const WORDS = 'PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIAL|APIKEY|API_KEY|_KEY|_PASS|PRIVATE_KEY|ACCESS_KEY';
 // 值的第一個字元：不是空白、引號、$、反引號、左括號（那些代表沒有值，或值來自變數 / 指令）
 const LITERAL = `['"]?[^\\s'"$\`(]`;
+
+// 格式明確的金鑰。要和 scripts/check-staged-secrets.mjs 的 PATTERNS 一致（兩支各自獨立執行，不互相 import）
+const KEY_FORMATS = [
+  /-----BEGIN ([A-Z]+ )?PRIVATE KEY-----/,
+  /\b(AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /\bAIza[0-9A-Za-z_-]{35}\b/,
+  /\b[rs]k_live_[0-9A-Za-z]{16,}/,
+  /\bsk-ant-[A-Za-z0-9_-]{20,}/,
+  /\bsk-(proj-)?[A-Za-z0-9_-]{32,}/,
+];
 
 const RULES = [
   // bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）
@@ -28,6 +43,13 @@ const RULES = [
   /\bcurl\b[^|;&]*\s(-u|--user)\s+['"]?[^\s:'"]+:(?![$`])[^\s'"]+/,
   // 機密型參數 --password=xxx 等（--password 單獨使用是要求互動輸入，不算）
   new RegExp(`--(password|passwd|token|secret|api-key|apikey|access-key|private-key)=${LITERAL}`, 'i'),
+  // 密碼短參數。mysql 的密碼緊接在 -p 後面（-p 單獨使用是互動輸入）；-p3306:3306 是 docker 的 port
+  new RegExp(`\\b(mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\\b[^;|&\\n]*\\s-p(?!\\d+:\\d)${LITERAL}`),
+  new RegExp(`\\bsshpass\\s+-p\\s*${LITERAL}`),
+  new RegExp(`\\bredis-cli\\b[^;|&\\n]*\\s-a\\s+${LITERAL}`),
+  new RegExp(`\\b(docker|podman)\\s+login\\b[^;|&\\n]*\\s(-p|--password)\\s+${LITERAL}`),
+  new RegExp(`\\baws\\s+configure\\s+set\\s+[\\w.-]*(secret_access_key|session_token)\\s+${LITERAL}`),
+  ...KEY_FORMATS,
 ];
 
 function readStdin() {
