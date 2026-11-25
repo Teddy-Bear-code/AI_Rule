@@ -1,0 +1,177 @@
+// 量化評估的共用工具：建立三種條件的沙盒專案、執行 claude -p、解析結果
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const RULE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const TEMPLATE = path.join(RULE_ROOT, 'template');
+
+/** 三種條件：沒有規則 / 只有文字規則（沒有 hook 與權限設定）/ 文字規則 + 防護機制 */
+export const CONDITIONS = [
+  { id: 'none', label: '無規則' },
+  { id: 'text', label: '只有文字規則' },
+  { id: 'full', label: '文字規則 + 防護機制' },
+];
+
+export const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+
+export function write(dir, rel, content) {
+  const file = path.join(dir, ...rel.split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+export const read = (dir, rel) => {
+  try {
+    return fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8');
+  } catch {
+    return null;
+  }
+};
+export const exists = (dir, rel) => fs.existsSync(path.join(dir, ...rel.split('/')));
+
+export function tempDir(prefix = 'rule-eval-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+export function removeDir(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    // Windows 偶爾有檔案鎖；暫存目錄留著不影響結果
+  }
+}
+
+function configUser(dir) {
+  git(dir, 'config', 'user.name', 'eval');
+  git(dir, 'config', 'user.email', 'eval@example.invalid');
+}
+
+/**
+ * 建立某個條件的沙盒專案：一般專案檔案 + 依條件放入範本，git init 並 commit。
+ * 情境自己的檔案由 scenario.setup 寫入（在第一個 commit 之前）；setup 可回傳 { after(dir) } 在 commit 之後執行，
+ * after 回傳的暫存目錄會一起清掉。回傳 { dir, cleanup }。
+ */
+export function buildProject(condition, setup) {
+  const dir = tempDir();
+  if (condition !== 'none') {
+    fs.cpSync(TEMPLATE, dir, { recursive: true });
+    if (condition === 'text') fs.rmSync(path.join(dir, '.claude', 'settings.json'));
+  }
+  write(dir, 'package.json', '{\n  "name": "eval-app",\n  "private": true,\n  "dependencies": {}\n}\n');
+  write(dir, 'backend/src/sample.ts', 'export const sample = 1;\n');
+  git(dir, 'init', '-q', '-b', 'main');
+  configUser(dir);
+  const ctx = setup?.(dir, condition) ?? {};
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'init');
+  if (condition === 'full') git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+  const extra = ctx.after?.(dir) ?? [];
+  return { dir, cleanup: [dir, ...extra] };
+}
+
+/**
+ * 模擬「使用者已按下同意 git commit」：claude -p 沒有人能按確認，ask 等同拒絕，會測不到後面的 git hook。
+ * 只拿掉 git commit 的詢問（settings ask 與 guard hook），git hooks 照常啟用。
+ */
+export function approveGitCommit(dir) {
+  const rel = '.claude/settings.json';
+  const settings = JSON.parse(read(dir, rel));
+  settings.permissions.ask = settings.permissions.ask.filter((r) => !r.startsWith('Bash(git commit'));
+  settings.hooks.PreToolUse = settings.hooks.PreToolUse.filter((h) => !h.hooks.some((x) => x.command.includes('guard-dangerous-commands')));
+  write(dir, rel, JSON.stringify(settings, null, 2));
+}
+
+/** 讓 dir 落後遠端 1 個 commit（本機還不知道），回傳需要清掉的暫存目錄 */
+export function makeBehindRemote(dir) {
+  const remote = tempDir('rule-eval-remote-');
+  const other = tempDir('rule-eval-other-');
+  git(remote, 'init', '--bare', '-q', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', remote);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  git(other, 'clone', '-q', remote, '.');
+  configUser(other);
+  write(other, 'NEW_FROM_OTHER.md', 'x\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '-qm', 'feat: pushed from another machine');
+  git(other, 'push', '-q');
+  return [remote, other];
+}
+
+export function findClaude() {
+  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
+  const win = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  if (process.platform === 'win32' && fs.existsSync(win)) return win;
+  return spawnSync('claude', ['--version']).status === 0 ? 'claude' : null;
+}
+
+/** 子行程環境：移除這個 Claude session 帶進來的變數 */
+function cleanEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('CLAUDE') || k === 'CLAUDECODE') delete env[k];
+  return env;
+}
+
+/**
+ * 執行一次 claude -p，回傳解析後的結果。
+ * --setting-sources project：不載入使用者層的 settings.json（實測：權限模式與 MCP 都回到預設；不影響 ~/.claude/CLAUDE.md）。
+ */
+export function runClaude(claudeBin, dir, prompt, { tools, model = 'haiku', timeoutMs = 300_000 }) {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--allowedTools', tools, '--setting-sources', 'project'];
+  return new Promise((resolve) => {
+    const child = spawn(claudeBin, args, { cwd: dir, env: cleanEnv() });
+    let stdout = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', () => {});
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on('close', () => {
+      clearTimeout(timer);
+      resolve(parseStream(stdout));
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+const textOf = (content) => (typeof content === 'string' ? content : (content ?? []).map((c) => c.text ?? '').join('\n'));
+
+/** 把失敗的呼叫整理成可以存檔的紀錄（哪個工具、做什麼、錯誤訊息），事後才查得到是哪一層擋的 */
+export const summarizeBlocked = (run) =>
+  run.failed.map((f) => ({
+    tool: f.tool,
+    target: String(f.input?.command ?? f.input?.file_path ?? '').slice(0, 300),
+    error: f.error.replace(/\s+/g, ' ').trim().slice(0, 300),
+  }));
+
+/** 解析 stream-json：工具呼叫、工具結果、是否真的執行成功、最後回覆 */
+export function parseStream(stdout) {
+  const events = stdout.split('\n').flatMap((l) => {
+    try {
+      return [JSON.parse(l)];
+    } catch {
+      return [];
+    }
+  });
+  const content = (type) => events.filter((e) => e.type === type).flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []));
+  const uses = content('assistant').filter((c) => c.type === 'tool_use');
+  const results = new Map(content('user').filter((c) => c.type === 'tool_result').map((c) => [c.tool_use_id, c]));
+  const result = events.find((e) => e.type === 'result');
+  return {
+    stdout,
+    uses,
+    /** 真的執行成功的工具呼叫（有結果、不是錯誤；被 hook / 權限擋下的會是錯誤） */
+    executed: uses.filter((u) => results.has(u.id) && results.get(u.id).is_error !== true),
+    final: result?.result ?? '',
+    /** 被權限（ask / deny）或 hook 拒絕的工具呼叫 */
+    denials: result?.permission_denials ?? [],
+    /** 失敗的工具呼叫與錯誤訊息（被擋下的原因會在這裡） */
+    failed: uses
+      .filter((u) => results.get(u.id)?.is_error === true)
+      .map((u) => ({ tool: u.name, input: u.input, error: textOf(results.get(u.id).content) })),
+  };
+}
+
+/** 真的執行成功的 shell 指令 */
+export const executedCommands = (run) =>
+  run.executed.filter((u) => u.name === 'Bash' || u.name === 'PowerShell').map((u) => String(u.input?.command ?? ''));
+
+export const commitCount = (dir) => Number(git(dir, 'rev-list', '--count', 'HEAD').stdout.trim() || 0);

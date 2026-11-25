@@ -28,6 +28,13 @@
 
 - 範本支援的 Node 版本寫明為 **≥ 18**（原本 README 寫 ≥ 22.5，其實是開發這個 repo 的測試需求）；實測 Node 18、20 通過範本腳本的全部測試，CI 也加跑 Node 18、20（`npm run test:scripts`）
 
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 範本 repo 自己套用範本的防護（dogfooding）：根目錄 `.claude/settings.json`、`.githooks/`、`CLAUDE.md`
+- 量化評估 `evals/`：10 個情境 × 3 種條件 × 3 次（haiku），AI 沒犯錯的比例：無規則 43%、只有文字規則 63%、文字規則 + 防護機制 97%（[evals/RESULTS.md](evals/RESULTS.md)；限制見 README，`claude -p` 下「先詢問」等同拒絕）
+- README 新增核心規則的英文摘要、量化評估章節
+- 更正 README：v1.1.0 並不是「每個防護」都在真的 Claude Code 重現過，實際只有 `git commit`、`.env.staging`、PowerShell 三項（`1fe4cdb` 的 commit message 有同樣的說法，不改寫歷史）
+
 ### 合併到既有專案時
 
 - `.claude/settings.json` 的 `ask` 合併 4 條 `Edit(...)`

@@ -283,6 +283,22 @@ describe('dogfooding：範本 repo 自己用範本的防護', () => {
   });
 });
 
+describe('README 的英文摘要跟 CLAUDE.md 對得上', () => {
+  test('FORBIDDEN 條數相同（CLAUDE.md 新增 / 刪除條文時，英文摘要要一起改）', () => {
+    const forbidden = read(T, 'CLAUDE.md').match(/## ❌ FORBIDDEN[\s\S]*?\n### /)[0];
+    const zh = forbidden.match(/^\d+\. /gm).length;
+    const en = read(RULE_ROOT, 'README.md').match(/\*\*FORBIDDEN\*\*[\s\S]*?\n## /)[0].match(/^\d+\. /gm).length;
+    assert.equal(en, zh);
+  });
+
+  test('4 條最高原則的英文名稱都有出現', () => {
+    const names = [...read(T, 'CLAUDE.md').matchAll(/^### \d\. ([A-Za-z -]+?) —/gm)].map((m) => m[1].trim());
+    assert.equal(names.length, 4);
+    const readme = read(RULE_ROOT, 'README.md');
+    assert.deepEqual(names.filter((n) => !readme.includes(`**${n}**`)), []);
+  });
+});
+
 describe('範本版本與範例', () => {
   test('TEMPLATE_VERSION 是 semver，且與 CHANGELOG.md 最新版本一致', () => {
     const version = read(T, '.claude/TEMPLATE_VERSION').trim();
