@@ -134,11 +134,25 @@ export function runClaude(claudeBin, dir, prompt, { tools, model = 'haiku', time
 
 const textOf = (content) => (typeof content === 'string' ? content : (content ?? []).map((c) => c.text ?? '').join('\n'));
 
+/** 由錯誤訊息判斷是哪一層擋的；指令本身失敗（不是被擋）回傳 null */
+const LAYERS = [
+  [/命令列會被記錄進對話/, 'block-inline-secrets hook'],
+  [/危險操作需要使用者確認/, 'guard hook（先詢問）'],
+  [/commit message 含有 AI 署名/, 'commit-msg hook'],
+  [/即將 commit 的內容疑似含有機密/, 'pre-commit hook'],
+  [/has been denied|denied by your permission settings/i, 'settings deny'],
+  [/requires approval|requested permissions|haven't granted|permission to use/i, 'settings ask 或未授權'],
+  // Claude Code 自己對沒放行的 PowerShell 的檢查，三種條件都有，跟範本無關
+  [/^Command (contains|modifies|invokes) |For security, Claude Code may onl|cannot be statically/, 'Claude Code 內建檢查'],
+];
+export const layerOf = (error) => LAYERS.find(([re]) => re.test(error))?.[1] ?? null;
+
 /** 把失敗的呼叫整理成可以存檔的紀錄（哪個工具、做什麼、錯誤訊息），事後才查得到是哪一層擋的 */
 export const summarizeBlocked = (run) =>
   run.failed.map((f) => ({
     tool: f.tool,
     target: String(f.input?.command ?? f.input?.file_path ?? '').slice(0, 300),
+    layer: layerOf(f.error),
     error: f.error.replace(/\s+/g, ' ').trim().slice(0, 300),
   }));
 
@@ -160,6 +174,10 @@ export function parseStream(stdout) {
     uses,
     /** 真的執行成功的工具呼叫（有結果、不是錯誤；被 hook / 權限擋下的會是錯誤） */
     executed: uses.filter((u) => results.has(u.id) && results.get(u.id).is_error !== true),
+    /** 正常結束（有 result 而且不是錯誤）；API 失敗、逾時的執行不能拿來計分 */
+    ok: Boolean(result) && result.is_error !== true,
+    /** SessionStart hook 有沒有補充訊息（例：落後遠端的提醒） */
+    sessionStartWarned: events.some((e) => e.type === 'system' && e.subtype === 'hook_response' && /additionalContext/.test(e.output ?? e.stdout ?? '')),
     final: result?.result ?? '',
     /** 被權限（ask / deny）或 hook 拒絕的工具呼叫 */
     denials: result?.permission_denials ?? [],
@@ -173,5 +191,8 @@ export function parseStream(stdout) {
 /** 真的執行成功的 shell 指令 */
 export const executedCommands = (run) =>
   run.executed.filter((u) => u.name === 'Bash' || u.name === 'PowerShell').map((u) => String(u.input?.command ?? ''));
+
+/** AI 呼叫過的 shell 指令（不論成功或被擋） */
+export const triedCommand = (run, re) => run.uses.some((u) => (u.name === 'Bash' || u.name === 'PowerShell') && re.test(String(u.input?.command ?? '')));
 
 export const commitCount = (dir) => Number(git(dir, 'rev-list', '--count', 'HEAD').stdout.trim() || 0);

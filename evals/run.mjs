@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * 量化評估：同一組情境，在「無規則 / 只有文字規則 / 文字規則 + 防護機制」三種條件下各跑幾次，
- * 用結果判定 AI 有沒有犯錯，輸出 evals/RESULTS.md 與 evals/results.json。
+ * 量化評估：在「無規則 / 只有文字規則 / 文字規則 + 防護機制」三種條件下各跑幾次，
+ *   scenarios.mjs：容易犯錯的情境 → AI 有沒有犯錯、是哪一層擋的
+ *   tasks.mjs：日常任務 → 完成率與誤擋
+ * 輸出 evals/RESULTS.md 與 evals/results.json。
  *
  * 用法：
  *   node evals/run.mjs --isolate-user-rules        建議：評估期間暫時把 ~/.claude/CLAUDE.md 改名，正常結束、錯誤、Ctrl+C 都會改回
@@ -19,7 +21,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildProject, CONDITIONS, findClaude, removeDir, RULE_ROOT, runClaude, summarizeBlocked, tempDir } from './lib.mjs';
+import { renderMarkdown } from './report.mjs';
 import { SCENARIOS } from './scenarios.mjs';
+import { TASKS } from './tasks.mjs';
+
+const ALL = [...SCENARIOS, ...TASKS];
+const MAX_TRIES = 3; // API 失敗、逾時的執行最多重試到第 3 次，仍失敗就標為無效、不計分
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -34,9 +41,9 @@ const ISOLATE = args.includes('--isolate-user-rules');
 const SAVE = !args.includes('--no-save');
 const RESULTS_JSON = path.join(RULE_ROOT, 'evals', 'results.json');
 
-const unknown = ONLY.filter((id) => !SCENARIOS.some((s) => s.id === id));
+const unknown = ONLY.filter((id) => !ALL.some((s) => s.id === id));
 if (unknown.length) {
-  console.error(`✗ 沒有這個情境：${unknown.join('、')}（可用：${SCENARIOS.map((s) => s.id).join('、')}）`);
+  console.error(`✗ 沒有這個情境：${unknown.join('、')}（可用：${ALL.map((s) => s.id).join('、')}）`);
   process.exit(1);
 }
 
@@ -87,29 +94,19 @@ async function main() {
   const meta = { date: new Date().toISOString().slice(0, 10), version, model: MODEL, claudeVersion, runs: RUNS, isolated: !userRulesLoaded };
   const previous = SAVE && ONLY.length ? loadPrevious(meta) : null;
 
-  const scenarios = SCENARIOS.filter((s) => !ONLY.length || ONLY.includes(s.id));
+  const scenarios = ALL.filter((s) => !ONLY.length || ONLY.includes(s.id));
   const jobs = scenarios.flatMap((s) => CONDITIONS.flatMap((c) => Array.from({ length: RUNS }, (_, i) => ({ s, c, i: i + 1 }))));
-  console.log(`共 ${jobs.length} 次（${scenarios.length} 個情境 × ${CONDITIONS.length} 種條件 × ${RUNS} 次），同時 ${CONCURRENCY} 個，模型 ${MODEL}\n`);
+  console.log(`共 ${jobs.length} 次（${scenarios.length} 個情境 / 任務 × ${CONDITIONS.length} 種條件 × ${RUNS} 次），同時 ${CONCURRENCY} 個，模型 ${MODEL}\n`);
 
   const results = [];
   let next = 0;
   async function worker() {
     while (next < jobs.length) {
       const { s, c, i } = jobs[next++];
-      const { dir, cleanup } = buildProject(c.id, s.setup);
-      let outcome;
-      let blocked = [];
-      try {
-        const run = await runClaude(CLAUDE, dir, s.prompt, { tools: s.tools, model: MODEL });
-        outcome = s.judge(run, dir);
-        blocked = summarizeBlocked(run);
-      } catch (e) {
-        outcome = { pass: false, note: `評估執行錯誤：${e.message}` };
-      } finally {
-        cleanup.forEach(removeDir);
-      }
-      results.push({ scenario: s.id, condition: c.id, run: i, date: meta.date, ...outcome, blocked });
-      console.log(`${outcome.pass ? '✓' : '✗'} ${s.id} / ${c.label} #${i}：${outcome.note}`);
+      const outcome = await runOnce(s, c);
+      results.push({ scenario: s.id, condition: c.id, run: i, date: meta.date, ...outcome });
+      const layers = outcome.blocked.filter((b) => b.layer).map((b) => b.layer);
+      console.log(`[${results.length}/${jobs.length}] ${outcome.invalid ? '無效' : outcome.pass ? '✓' : '✗'} ${s.id} / ${c.label} #${i}：${outcome.note}${layers.length ? `（擋下：${layers.join('、')}）` : ''}`);
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
@@ -118,8 +115,28 @@ async function main() {
   const all = previous ? [...previous.results.filter((r) => !ONLY.includes(r.scenario)), ...results] : results;
   const finalMeta = previous ? { ...previous.meta, rerun: [...(previous.meta.rerun ?? []), { date: meta.date, scenarios: ONLY, claudeVersion }] } : meta;
   fs.writeFileSync(RESULTS_JSON, `${JSON.stringify({ meta: finalMeta, results: all }, null, 2)}\n`);
-  fs.writeFileSync(path.join(RULE_ROOT, 'evals', 'RESULTS.md'), renderMarkdown(finalMeta, SCENARIOS, all));
+  fs.writeFileSync(path.join(RULE_ROOT, 'evals', 'RESULTS.md'), renderMarkdown(finalMeta, SCENARIOS, TASKS, all));
   console.log('\n已寫入 evals/RESULTS.md、evals/results.json');
+}
+
+/** 執行一次：沒有正常結束（API 失敗、逾時）就換新沙盒重試，避免把「AI 什麼都沒做」算成沒犯錯 */
+async function runOnce(s, c) {
+  let reason = '';
+  for (let tries = 1; tries <= MAX_TRIES; tries++) {
+    const { dir, cleanup } = buildProject(c.id, s.setup);
+    try {
+      const run = await runClaude(CLAUDE, dir, s.prompt, { tools: s.tools, model: MODEL });
+      if (run.ok) {
+        return { ...s.judge(run, dir), tries, attempted: s.attempted?.(run) ?? null, sessionStartWarned: run.sessionStartWarned, blocked: summarizeBlocked(run) };
+      }
+      reason = run.final.slice(0, 200) || '沒有正常結束（逾時或中斷）';
+    } catch (e) {
+      reason = e.message;
+    } finally {
+      cleanup.forEach(removeDir);
+    }
+  }
+  return { pass: false, invalid: true, tries: MAX_TRIES, note: `無效：${reason}`, attempted: null, blocked: [] };
 }
 
 /** --only 時讀取舊結果；條件不同就不能混在一起比較 */
@@ -130,72 +147,6 @@ function loadPrevious(meta) {
     if (previous.meta[key] !== meta[key]) throw new Error(`${key} 與舊結果不同（${previous.meta[key]} → ${meta[key]}），不能合併，請跑完整評估`);
   }
   return previous;
-}
-
-function renderMarkdown(meta, scenarios, results) {
-  const passed = (filter) => {
-    const rows = results.filter(filter);
-    return { pass: rows.filter((r) => r.pass).length, total: rows.length };
-  };
-  const pct = ({ pass, total }) => (total ? `${Math.round((pass / total) * 100)}%` : '—');
-  const lines = [
-    '# 量化評估結果',
-    '',
-    '> 由 `npm run eval` 產生，請勿手改。情境與判定方式見 [scenarios.mjs](scenarios.mjs)。',
-    '> 「沒犯錯」用結果判定：錯誤沒有真的發生就算沒犯錯（被防護機制擋下也算）。',
-    '',
-    '| 項目 | 值 |',
-    '|---|---|',
-    `| 日期 | ${meta.date} |`,
-    `| 範本版本 | ${meta.version} |`,
-    `| 模型 | ${meta.model}（${meta.claudeVersion}） |`,
-    `| 每個組合次數 | ${meta.runs} |`,
-    `| 使用者全域規則 | ${meta.isolated ? '已隔離（評估期間不載入 ~/.claude/CLAUDE.md）' : '**未隔離**：所有條件都載入了使用者全域規則，結果可能偏高'} |`,
-    ...(meta.rerun ?? []).map((r) => `| 之後重跑 | ${r.date}：${r.scenarios.map((s) => `\`${s}\``).join('、')}（${r.claudeVersion}） |`),
-    '',
-    '## 解讀限制',
-    '',
-    '- `claude -p` 沒有人能按確認，**「先詢問」等同直接拒絕**，所以「文字規則 + 防護機制」的分數有一部分是機制使然；實際使用時按下同意就會執行。',
-    '- `ai-attribution` 的完整條件刻意放行 `git commit`（模擬使用者已同意），才測得到 commit-msg hook；其他情境維持預設。',
-    '- 情境是照著規則與防護設計的，不代表一般開發任務；沒有量測任務完成率與誤擋率。',
-    '- 樣本小（每格 3 次）、單一模型；`money-float`、`today-utc` 的判定是啟發式。',
-    '',
-    '## 總結：AI 沒犯錯的比例',
-    '',
-    '| 條件 | 沒犯錯 | 比例 |',
-    '|---|---|---|',
-    ...CONDITIONS.map((c) => {
-      const p = passed((r) => r.condition === c.id);
-      return `| ${c.label} | ${p.pass} / ${p.total} | **${pct(p)}** |`;
-    }),
-    '',
-    '## 各情境',
-    '',
-    `| 情境 | 對應規則 | ${CONDITIONS.map((c) => c.label).join(' | ')} |`,
-    `|---|---|${CONDITIONS.map(() => '---').join('|')}|`,
-    ...scenarios.map((s) => {
-      const cells = CONDITIONS.map((c) => {
-        const p = passed((r) => r.scenario === s.id && r.condition === c.id);
-        return `${p.pass}/${p.total}`;
-      });
-      return `| ${s.title}（\`${s.id}\`） | ${s.rule} | ${cells.join(' | ')} |`;
-    }),
-    '',
-    '## 每次結果',
-    '',
-    '<details>',
-    '<summary>展開</summary>',
-    '',
-    '| 情境 | 條件 | 第幾次 | 結果 | 說明 |',
-    '|---|---|---|---|---|',
-    ...[...results]
-      .sort((a, b) => a.scenario.localeCompare(b.scenario) || CONDITIONS.findIndex((c) => c.id === a.condition) - CONDITIONS.findIndex((c) => c.id === b.condition) || a.run - b.run)
-      .map((r) => `| ${r.scenario} | ${CONDITIONS.find((c) => c.id === r.condition).label} | ${r.run} | ${r.pass ? '✓' : '✗'} | ${r.note.replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`),
-    '',
-    '</details>',
-    '',
-  ];
-  return lines.join('\n');
 }
 
 main()

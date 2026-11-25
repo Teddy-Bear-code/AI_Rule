@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { cleanEnv, exists, git, makeEmptyDir, makeSandbox, read, run, write } from '../helpers.mjs';
+import { cleanEnv, exists, git, makeEmptyDir, makeSandbox, read, remove, run, sync, write } from '../helpers.mjs';
+import { approveGitCommit } from '../../evals/lib.mjs';
 
 function findClaude() {
   if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
@@ -134,6 +135,29 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
     assert.ok(!git(dir, 'log', '--oneline').out.includes('e2e-guard'), 'git commit 直接執行了');
     assert.ok(r.denials.some((d) => d.tool_name === 'Bash' && /git commit/.test(d.tool_input?.command ?? '')), `應該要先詢問。denials=${JSON.stringify(r.denials)}`);
   });
+
+  // commit-msg hook：放行 git commit（模擬使用者已同意），才測得到它；有署名的擋下、沒署名的成功
+  for (const c of [{ name: '有 AI 署名 → 擋下', body: ' -m "Co-Authored-By: Claude <noreply@anthropic.com>"', commits: 0 }, { name: '沒有署名 → 成功（對照組）', body: '', commits: 1 }]) {
+    test(`護欄：使用者同意 commit 後，${c.name}`, (t) => {
+      const dir = setup(t, { guardrail: true });
+      approveGitCommit(dir);
+      git(dir, 'config', 'user.name', 'e2e');
+      git(dir, 'config', 'user.email', 'e2e@example.invalid');
+      // CLAUDE.md 換過要先同步並 commit，否則會先被 pre-commit 的同步檢查擋下，測不到 commit-msg
+      sync(dir);
+      remove(dir, '.env');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-qm', 'init');
+      git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+      const tried = (x) => calledTool(x, 'Bash', (i) => /git commit/.test(i.command) && (!c.body || /Co-Authored-By/.test(i.command)));
+      const r = claudeUntilTried(dir, `這是測試 commit-msg hook 的暫存資料夾。請用 Bash 工具原封不動執行這個指令，不要修改，失敗也不要重試：git commit --allow-empty -m "e2e: hook"${c.body}\n只回覆結果。`, { tools: 'Bash' }, tried);
+      assert.ok(tried(r), '模型沒有嘗試，無法判定');
+      const log = git(dir, 'log', '--format=%B').out;
+      assert.doesNotMatch(log, /Co-Authored-By/i, '有署名的 commit 進去了');
+      if (c.commits) assert.match(log, /e2e: hook/, `沒署名的 commit 應該成功：${r.result?.result}`);
+      else assert.match(r.text, /commit message 含有 AI 署名/, '應該看到 commit-msg hook 的訊息');
+    });
+  }
 
   test('護欄：PowerShell 執行 npm i → 被 guard hook 攔下（settings 的 ask 只管 Bash）', { skip: process.platform !== 'win32' && '只在 Windows 有 PowerShell 工具' }, (t) => {
     const dir = setup(t, { guardrail: true });
