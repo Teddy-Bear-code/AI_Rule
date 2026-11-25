@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+/**
+ * 防護機制自我檢查：實際把測試指令餵給 hook，確認該攔的會攔、該放行的會放行。
+ * 為什麼需要：hook 跑不起來時 Claude Code 會放行（fail-open），改壞了不會有任何錯誤訊息。
+ *
+ * 用法：node scripts/check-guardrails.mjs      （有問題 exit 1；由 scripts/git-hooks/pre-commit 呼叫）
+ *
+ * 檢查：
+ *   1) settings.json 是有效的 JSON，註冊的 hook 檔案都存在
+ *   2) 內建 hook 能執行，而且判斷正確
+ *   3) .claude/hooks/project-rules.json（專案自己的規則）格式正確，每條附的例子都真的被攔 / 放行
+ * 只看判斷結果，不會執行任何測試指令。
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HOOKS = path.join(ROOT, '.claude', 'hooks');
+const SETTINGS = path.join(ROOT, '.claude', 'settings.json');
+const PROJECT_RULES = path.join(HOOKS, 'project-rules.json');
+const GUARD = 'guard-dangerous-commands.mjs';
+const SECRETS = 'block-inline-secrets.mjs';
+const MAX_MS = 4000; // settings.json 的 hook timeout 是 5 秒，逾時等於沒有防護
+
+const BUILTIN = {
+  [GUARD]: { ask: ['git push', 'git commit -m x', 'rm -rf dist', 'npm install x'], allow: ['git status', 'npm test', 'ls'] },
+  [SECRETS]: { deny: ['DB_PASSWORD=example node x.mjs', '$env:API_KEY = "example"'], allow: ['git status', 'DB_PASSWORD=$DB_PASSWORD node x.mjs'] },
+};
+// 名字本身就是機密的變數，不可以列進 notSecret
+const OBVIOUS_SECRET = /(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)$/i;
+
+const problems = [];
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+
+/** 回傳 allow / ask / deny；hook 本身出錯回傳 { error } */
+function decide(hook, command) {
+  const started = Date.now();
+  const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT }),
+    timeout: MAX_MS,
+  });
+  if (r.error || Date.now() - started > MAX_MS) return { error: `執行超過 ${MAX_MS / 1000} 秒或無法執行` };
+  if (r.status !== 0 || r.stderr.trim()) return { error: r.stderr.split('\n').find((l) => /Error/.test(l)) ?? `結束碼 ${r.status}` };
+  if (!r.stdout.trim()) return { decision: 'allow' };
+  try {
+    return { decision: JSON.parse(r.stdout).hookSpecificOutput.permissionDecision };
+  } catch {
+    return { error: 'hook 的輸出不是有效的 JSON' };
+  }
+}
+
+const NAMES = { ask: '先詢問', deny: '擋下', allow: '放行' };
+
+/** 逐一檢查；hook 本身壞掉時只報一次 */
+function expectAll(hook, expected, commands, label) {
+  for (const command of commands) {
+    const { decision, error } = decide(hook, command);
+    if (error) {
+      problems.push(`${hook} 無法執行（這時所有指令都會被放行）：${error}`);
+      return false;
+    }
+    if (decision !== expected) problems.push(`${label}：「${command}」應該${NAMES[expected]}，實際是${NAMES[decision] ?? decision}`);
+  }
+  return true;
+}
+
+function checkSettings() {
+  let settings;
+  try {
+    settings = readJson(SETTINGS);
+  } catch (e) {
+    problems.push(`.claude/settings.json 讀不到或不是有效的 JSON：${e.message}`);
+    return;
+  }
+  const commands = Object.values(settings.hooks ?? {}).flat().flatMap((h) => (h.hooks ?? []).map((x) => String(x.command ?? '')));
+  for (const c of commands) {
+    const file = c.match(/\.claude\/hooks\/([\w-]+\.mjs)/)?.[1];
+    if (!file) continue;
+    if (!fs.existsSync(path.join(HOOKS, file))) problems.push(`settings.json 註冊了 ${file}，但檔案不存在`);
+    else if (spawnSync(process.execPath, ['--check', path.join(HOOKS, file)]).status !== 0) problems.push(`${file} 有語法錯誤（這支 hook 不會有作用）`);
+  }
+  for (const hook of Object.keys(BUILTIN)) {
+    if (!commands.some((c) => c.includes(hook))) console.warn(`ℹ ${hook} 沒有註冊在 settings.json，這項防護沒有啟用`);
+  }
+}
+
+function checkBuiltin() {
+  let ok = true;
+  for (const [hook, cases] of Object.entries(BUILTIN)) {
+    if (!fs.existsSync(path.join(HOOKS, hook))) continue; // 沒有註冊時上面已提醒；有註冊但不存在時上面已報錯
+    for (const expected of ['ask', 'deny', 'allow']) ok = expectAll(hook, expected, cases[expected] ?? [], hook) && ok;
+  }
+  return ok;
+}
+
+/** 專案規則：pattern 要能編譯，而且附的例子真的符合 */
+function checkPatternRules(list, key, hook, expected) {
+  list.forEach((rule, i) => {
+    const label = `project-rules.json 的 ${key}[${i}]`;
+    if (typeof rule?.pattern !== 'string' || !rule.pattern || typeof rule.reason !== 'string' || !rule.reason) {
+      problems.push(`${label} 缺少 pattern 或 reason`);
+      return;
+    }
+    try {
+      new RegExp(rule.pattern, 'i');
+    } catch (e) {
+      problems.push(`${label} 的 pattern 不是有效的正規表示式：${e.message}`);
+      return;
+    }
+    for (const field of [expected, 'allow']) {
+      if (!Array.isArray(rule[field]) || !rule[field].length) problems.push(`${label} 缺少 ${field} 例子（至少 1 個${field === 'allow' ? '相近但不該攔的日常指令' : '該攔的指令'}）`);
+      else if (!expectAll(hook, field, rule[field], label)) return;
+    }
+    // 例子要是被這一條攔到的，而不是剛好被內建規則攔到
+    for (const c of rule[expected] ?? []) if (!new RegExp(rule.pattern, 'i').test(c)) problems.push(`${label} 的 pattern 沒有符合自己的例子「${c}」（常見原因：JSON 裡的 \\b 要寫成 \\\\b）`);
+    const long = decide(hook, `${(rule[expected] ?? []).join(' ')} x `.repeat(1500));
+    if (long.error) problems.push(`${label} 遇到很長的指令會逾時（逾時等於沒有防護），請簡化 pattern`);
+  });
+}
+
+function checkProjectRules() {
+  if (!fs.existsSync(PROJECT_RULES)) return;
+  let rules;
+  try {
+    rules = readJson(PROJECT_RULES);
+  } catch (e) {
+    problems.push(`project-rules.json 不是有效的 JSON（專案自己的規則全部沒有作用）：${e.message}`);
+    return;
+  }
+  for (const key of ['guard', 'secret', 'notSecret']) {
+    if (rules[key] !== undefined && !Array.isArray(rules[key])) {
+      problems.push(`project-rules.json 的 ${key} 必須是陣列`);
+      return;
+    }
+  }
+  checkPatternRules(rules.guard ?? [], 'guard', GUARD, 'ask');
+  checkPatternRules(rules.secret ?? [], 'secret', SECRETS, 'deny');
+  (rules.notSecret ?? []).forEach((rule, i) => {
+    const label = `project-rules.json 的 notSecret[${i}]`;
+    if (typeof rule?.name !== 'string' || !/^[A-Z0-9_]+$/i.test(rule.name) || !rule.reason) problems.push(`${label} 要有 name（完整的變數名）與 reason，例：{ "name": "MY_FEATURE_KEY", "reason": "原因" }`);
+    else if (OBVIOUS_SECRET.test(rule.name)) problems.push(`${label}：${rule.name} 看起來就是機密，不可以排除`);
+    else expectAll(SECRETS, 'allow', [`${rule.name}=example node x.mjs`], label);
+  });
+}
+
+if (!fs.existsSync(SETTINGS) && !fs.existsSync(HOOKS)) {
+  console.log('ℹ 沒有 .claude/settings.json 與 .claude/hooks，略過防護機制檢查');
+  process.exit(0);
+}
+checkSettings();
+if (checkBuiltin()) checkProjectRules();
+
+if (problems.length) {
+  console.error('✗ 防護機制自我檢查未通過（修好之前，防護可能沒有作用）：');
+  [...new Set(problems)].forEach((p) => console.error(`  - ${p}`));
+  console.error('  project-rules.json 的格式照檔案裡的 _範例；流程見 .claude/docs/shared/ai-agent-security.md 第 7 節。');
+  process.exit(1);
+}
+console.log('✓ 防護機制自我檢查通過');

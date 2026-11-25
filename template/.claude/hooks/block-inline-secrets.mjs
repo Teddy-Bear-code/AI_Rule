@@ -31,7 +31,7 @@ const KEY_FORMATS = [
 ];
 
 // 名字像機密、其實是一般設定的變數（這支 hook 是直接拒絕，誤擋時使用者按同意也過不了，所以要排除）。
-// 專案有其他會被誤擋的變數名，就加在這裡。不排除 _ID：有些 ID 就是機密（例：SECRET_ID）
+// 專案自己的變數名加進 project-rules.json 的 notSecret。這裡不排除 _ID：有些 ID 就是機密（例：SECRET_ID）
 const NOT_SECRET = new RegExp(
   '^(' +
     '([A-Z0-9_]*_)?(SORT|CACHE|PRIMARY|FOREIGN|PARTITION|GROUP|ROUTING|INDEX|UNIQUE|PUBLIC|TRANSLATION|IDEMPOTENCY|OBJECT|ROW|RANGE)_KEYS?' + // 各種「鍵」
@@ -43,12 +43,31 @@ const NOT_SECRET = new RegExp(
   'i',
 );
 
+// 專案自己的規則放在同目錄的 project-rules.json（範本升級時不會被蓋掉）。
+// 用 JSON 而不是 JS：檔案壞掉或某一條寫錯時只有那部分沒作用，不會拖垮內建規則；由 scripts/check-guardrails.mjs 檢查。
+function projectRules(key) {
+  try {
+    const list = JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function matchesRule(rule, cmd) {
+  try {
+    return typeof rule.pattern === 'string' && rule.pattern !== '' && new RegExp(rule.pattern, 'i').test(cmd);
+  } catch {
+    return false;
+  }
+}
+const ownNotSecret = new Set(projectRules('notSecret').map((r) => String(r?.name ?? '').toUpperCase()));
+
 // 機密型環境變數。bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）；PowerShell：$env:NAME = value（不分大小寫）
 const ASSIGNMENTS = [
   new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=${LITERAL}`, 'g'),
   new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*${LITERAL}`, 'gi'),
 ];
-const assignsSecret = (cmd) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1])));
+const assignsSecret = (cmd) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1]) && !ownNotSecret.has(m[1].toUpperCase())));
 
 const RULES = [
   // URL 內嵌帳密（密碼是 $VAR 時放行）
@@ -85,7 +104,7 @@ try {
 }
 if (!cmd) process.exit(0);
 
-if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd))) {
+if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd)) || projectRules('secret').some((r) => matchesRule(r, cmd))) {
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
@@ -94,7 +113,7 @@ if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd))) {
         permissionDecisionReason:
           '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
           '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
-          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進這支 hook 的 NOT_SECRET。',
+          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。',
       },
     }),
   );

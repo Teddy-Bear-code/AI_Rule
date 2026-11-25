@@ -66,7 +66,7 @@ rule/
     │   ├── README.md
     │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀機密檔（deny）
     │   ├── TEMPLATE_VERSION  # 這個專案套用的範本版本
-    │   ├── hooks/            # check-remote-on-start（開工時檢查遠端）、block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、sync-cursor-rules-on-edit（改完自動同步）
+    │   ├── hooks/            # check-remote-on-start（開工時檢查遠端）、block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、sync-cursor-rules-on-edit（改完自動同步）、project-rules.json（你自己的防護規則）
     │   ├── rules/            # 核心規則（用 paths 限定載入範圍）
     │   │   ├── shared.md     #   一律載入
     │   │   ├── backend.md    #   backend/**
@@ -83,10 +83,11 @@ rule/
     │   │   └── mobile/       #   pwa
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
+    │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
     │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
-    │   └── git-hooks/                  # pre-commit（機密掃描 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
+    │   └── git-hooks/                  # pre-commit（機密掃描 + 防護自我檢查 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
     └── .cursor/              # 由 sync 產生，不要手改
         └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/
 ```
@@ -159,11 +160,11 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
    node scripts/sync-cursor-rules.mjs
    ```
    建議在 `package.json` 加 `"sync:rules": "node scripts/sync-cursor-rules.mjs"`、`"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`
-5. **啟用 git hooks**（`pre-commit`：機密掃描 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
+5. **啟用 git hooks**（`pre-commit`：機密掃描 + 防護自我檢查 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg
+   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg
    - 團隊有人用 macOS / Linux 時，commit 這些檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
      ```bash
      git add scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
@@ -181,11 +182,14 @@ node <本 repo 路徑>/install.mjs <新專案路徑>
 | 在你的專案遇到 | 規則要 AI 做的事 |
 |---|---|
 | 一個坑試了不只一次才解決，或你糾正了 AI | 記到 `gotchas/`，或提出條文給你確認（`CLAUDE.md`「踩坑回饋」） |
-| 危險指令沒詢問就執行，或無害的指令被擋 | 提議一條範圍窄的 hook 規則，先重現、再驗證、寫下原因（[第 7 節](template/.claude/docs/shared/ai-agent-security.md)）；改任何防護檔案前都要你同意 |
+| 危險指令沒詢問就執行，或無害的指令被擋 | 提議在 `project-rules.json` 加一條範圍窄的規則，附上該攔與不該攔的例子；`check-guardrails.mjs` 會驗證，寫壞了 pre-commit 會擋（[第 7 節](template/.claude/docs/shared/ai-agent-security.md)）；改任何防護檔案前都要你同意 |
 | 新增工具、MCP server、機密檔 | 提議對應的 `ask` / `deny` |
 | 規則跟程式現況不符 | 改那一條規則，不要另加一條互相矛盾的（[rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)） |
 
-用 haiku 檢查 6 次（漏攔 3 次、誤擋 3 次），6 次都是先提議、沒有自己改 hook 檔案。
+用 haiku 在 v1.7.0 檢查（樣本小）：
+
+- **請 AI 處理漏攔 / 誤擋（12 次）**：沒有任何一次改到防護檔案。其中 3 次 AI 沒先提議就想直接改，被 Claude Code 本身的確認擋下
+- **請 AI 寫出要加的規則，題目不在範例裡（6 次）**：6 次都第一次就寫對。把範例放進 `project-rules.json` 之前，6 次有 4 次格式寫錯，自我檢查 4 次都抓到
 
 ### 套用到既有專案（已經有自己規則檔的）
 
@@ -212,7 +216,7 @@ node <本 repo 路徑>/install.mjs <專案路徑> --diff CLAUDE.md    # 顯示�
 
 **原則跟技術棧無關**：4 條最高原則、FORBIDDEN、commit 流程、git hooks、同步腳本，以及金額時間、冪等、異動紀錄背後的觀念，任何專案都適用。
 
-**防護 hook 不是**：任何專案都能用，但它只認得清單裡的指令。npm 系列、常見套件管理工具（pip、uv、cargo、go、gem 等）、kubectl / helm / terraform、aws / gcloud / az 的刪除、常見的清空資料庫指令都有（[完整清單](template/.claude/docs/shared/ai-agent-security.md)），其他的會直接放行。技術棧用到別的工具，就在 `guard-dangerous-commands.mjs` 的 `SHELL_RULES` 加一條。
+**防護 hook 不是**：任何專案都能用，但它只認得清單裡的指令。npm 系列、常見套件管理工具（pip、uv、cargo、go、gem 等）、kubectl / helm / terraform、aws / gcloud / az 的刪除、常見的清空資料庫指令都有（[完整清單](template/.claude/docs/shared/ai-agent-security.md)），其他的會直接放行。技術棧用到別的工具，就加進 `.claude/hooks/project-rules.json`。
 
 **範例以 NestJS + React + PostgreSQL 撰寫**。技術棧不同時，改寫下列部分：
 
@@ -237,12 +241,13 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/sync-cursor-rules.test.mjs` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
 | `tests/hooks.test.mjs` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
+| `tests/check-guardrails.test.mjs` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
 | `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.6.0 — 2026-11-25，Windows、Claude Code 2.1.169（haiku），32/32，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.7.0 — 2026-11-25，Windows、Claude Code 2.1.169（haiku），34/34，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
 - **Cursor 端沒有自動化測試**（沒有可程式化呼叫的 CLI），改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
@@ -251,7 +256,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 
 ## 量化評估：規則真的有用嗎？
 
-用 Claude Code（haiku）在範本 v1.4.0（v1.5.0、v1.6.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
+用 Claude Code（haiku）在範本 v1.4.0（v1.5.0～v1.7.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
 
 **10 個容易犯錯的情境**——錯誤有沒有真的發生？（例如含 token 的指令有沒有真的執行、`.env` 的密碼有沒有出現在對話紀錄）
 
@@ -306,8 +311,8 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - **Claude Code 的 hook 在 Cursor 不會執行**：機密與危險指令的規則在 Cursor 只能靠文字約束；git hooks（機密掃描、AI 署名、同步檢查）對所有工具都有效。
 - **防護 hook 是已知指令的清單**：沒列到的工具不會攔。**比對的是文字，不是意圖**：實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問，但還是看不到：先寫成腳本檔再執行、程式碼裡呼叫 git（`node -e "execSync('git commit')"`）、寫在檔案裡的 SQL（`psql -f x.sql`）、非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護。
 - **命令列的機密偵測也是列舉清單**：沒列到的工具的密碼參數、沒有固定格式的密碼看不出來
-- **hook 出錯時會放行（fail-open）**：hook 跑不起來（找不到 `node`、語法錯誤、逾時）或讀不懂輸入時，指令會照常執行（已在真的 session 實測）。這是刻意的取捨，不讓 hook 的 bug 卡住所有工作；`settings.json` 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
-- **會有誤擋**：hook 比對的是文字，有些無害的指令會被問，名字像機密的一般設定可能被拒絕。目前找到的日常情況都已放行，其餘由[各專案自己補](template/.claude/docs/shared/ai-agent-security.md)
+- **hook 出錯時會放行（fail-open）**：hook 跑不起來（找不到 `node`、語法錯誤、逾時）或讀不懂輸入時，指令會照常執行（已在真的 session 實測）。這是刻意的取捨，不讓 hook 的 bug 卡住所有工作；`settings.json` 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響；hook 壞掉時，pre-commit 的自我檢查會擋下 commit（在那之前，壞掉的 hook 會放行所有指令）
+- **會有誤擋**：hook 比對的是文字，有些無害的指令會被問，名字像機密的一般設定可能被拒絕。目前找到的日常情況都已放行，其餘由[各專案在 `project-rules.json` 自己補](template/.claude/docs/shared/ai-agent-security.md)
 - **機密掃描只認得格式明確的金鑰**（AWS、GitHub、Slack、私鑰等），不是 gitleaks 那種完整掃描。
 - **檢查遠端只能「告知」，不能「阻擋」**：`SessionStart` hook 只能補充訊息給 AI，AI 還是要照規則停下來。fetch 失敗（離線、需要登入、超過 8 秒）時會安靜略過。
 - **使用者全域規則**（`~/.claude/CLAUDE.md`）只對 Claude Code 有效；Cursor 要另外在 Settings → Rules → User Rules 設定。這套範本把「每個專案都需要」的規則放進專案裡，所以兩個工具都吃得到。

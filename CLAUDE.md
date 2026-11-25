@@ -8,7 +8,7 @@
 |---|---|---|
 | Claude Code hooks | [.claude/settings.json](.claude/settings.json) | 直接引用 `template/.claude/hooks/`：危險操作先詢問、擋命令列機密、開工時檢查遠端 |
 | 權限 | 同上 | 與範本相同的 `ask` / `deny`（🛡️ `tests/rules-consistency.test.mjs` 檢查兩邊一致） |
-| git hooks | [.githooks/](.githooks/) | pre-commit：機密掃描 + `template/.cursor` 同步檢查；commit-msg：AI 署名 |
+| git hooks | [.githooks/](.githooks/) | pre-commit：機密掃描 + 防護自我檢查 + `template/.cursor` 同步檢查；commit-msg：AI 署名 |
 
 每個 clone 設一次：`git config core.hooksPath .githooks`
 

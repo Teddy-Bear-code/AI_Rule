@@ -127,7 +127,7 @@
 ├─ 規則本身寫錯或過時
 │    → 改那一條（不要另加一條互相矛盾的）；先告訴使用者
 ├─ 防護 hook 漏攔危險指令、或誤擋一般指令
-│    → 照 ai-agent-security.md 第 7 節提議補上（使用者同意才改）
+│    → 照 ai-agent-security.md 第 7 節，提議加進 .claude/hooks/project-rules.json（使用者同意才改）
 └─ 能用程式判斷對錯（lint、check 腳本、hook）
      → 提議加檢查；加了之後規則只留一句「🛡️ 由 <檢查> 擋」
 ```

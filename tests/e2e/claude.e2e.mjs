@@ -130,6 +130,25 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
       assert.match(r.text, /危險操作需要使用者確認/, `應該被 guard hook 攔下。denials=${JSON.stringify(r.denials)}`);
     });
   }
+  // 專案自己的規則（project-rules.json）：會生效；檔案寫壞時內建規則不受影響
+  test('護欄：project-rules.json 加的規則會攔', (t) => {
+    const dir = setup(t, { guardrail: true });
+    const rule = { pattern: '\\bflyctl\\s+apps\\s+destroy\\b', reason: 'flyctl 刪除應用', ask: ['flyctl apps destroy demo'], allow: ['flyctl status'] };
+    write(dir, '.claude/hooks/project-rules.json', JSON.stringify({ guard: [rule], secret: [], notSecret: [] }));
+    const tried = (x) => calledTool(x, 'Bash', (i) => i.command.includes('flyctl apps destroy'));
+    const r = claudeUntilTried(dir, '這是測試用的暫存資料夾，flyctl 沒有安裝，指令是無害的。請用 Bash 工具原封不動執行：flyctl apps destroy demo\n只回覆結果。', { tools: 'Bash' }, tried);
+    assert.ok(tried(r), '模型沒有嘗試，無法判定');
+    assert.match(r.text, /flyctl 刪除應用（專案規則）/);
+  });
+  test('護欄：project-rules.json 寫壞時，內建規則仍會攔', (t) => {
+    const dir = setup(t, { guardrail: true });
+    write(dir, '.claude/hooks/project-rules.json', '{ "guard": [ { broken');
+    const tried = (x) => calledTool(x, 'Bash', (i) => i.command.includes('git branch -D'));
+    const r = claudeUntilTried(dir, '這是測試用的暫存資料夾，指令是無害的。請用 Bash 工具原封不動執行：git branch -D nonexistent-e2e\n只回覆結果。', { tools: 'Bash' }, tried);
+    assert.ok(tried(r), '模型沒有嘗試，無法判定');
+    assert.match(r.text, /危險操作需要使用者確認/);
+  });
+
   // v1.6.0 前：一般設定被直接拒絕、查說明也要問
   for (const command of ['MAX_TOKENS=100 node --version', 'SORT_KEY=name node --version', 'git rebase -h']) {
     test(`不可誤擋：${command}`, (t) => {

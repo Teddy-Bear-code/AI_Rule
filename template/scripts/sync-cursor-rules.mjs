@@ -295,6 +295,16 @@ function lintSources() {
   return problems;
 }
 
+/** 還沒填寫的【填寫】處數（只提醒、不擋：專案可以先用，之後再填） */
+function remindUnfilled() {
+  const files = [CLAUDE_MD, ...walk(CLAUDE_DIR, (n) => n.endsWith('.md'))];
+  const counts = files.map((f) => [f, (readIfExists(f) ?? '').split('\n').filter((l) => l.includes('【填寫')).length]).filter(([, n]) => n > 0);
+  if (!counts.length) return;
+  const total = counts.reduce((sum, [, n]) => sum + n, 0);
+  const top = counts.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${toPosix(path.relative(ROOT, f))}（${n}）`);
+  console.log(`ℹ 還有 ${total} 處【填寫】沒填（${counts.length} 個檔案，最多的：${top.join('、')}）。沒填的地方 AI 會讀到佔位文字`);
+}
+
 // ---------- 主流程 ----------
 
 const problems = lintSources();
@@ -337,6 +347,7 @@ function reportConflicts(log) {
 
 if (CHECK_ONLY) {
   if (changed.length === 0 && stale.length === 0 && conflicts.length === 0) {
+    remindUnfilled();
     console.log(`✓ .cursor 規則已與 .claude 同步（${out.size} 個檔案）`);
     process.exit(problems.length ? 1 : 0);
   }
@@ -361,6 +372,7 @@ for (const f of stale) {
   if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
   console.log(`✓ 移除  ${rel(f)}（來源已不存在，或設定為不再產生）`);
 }
+remindUnfilled();
 console.log(
   `完成：共 ${out.size} 個檔案，更新 ${changed.length}、移除 ${stale.length}` +
     (conflicts.length ? `、${conflicts.length} 個因手動修改未覆蓋。` : '。'),

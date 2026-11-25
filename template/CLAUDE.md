@@ -92,7 +92,7 @@
 - 錯誤原因是規則沒寫、寫錯、或與程式現況不符
 - 使用者糾正了做法（「不要這樣做」「之前說過」）
 
-記錄方式：工具 / 環境的怪行為 → [gotchas/](.claude/docs/gotchas/README.md) 對應主題檔；做法錯誤或規則缺漏 → 對應的 `.claude/rules/*.md`（先提出條文給使用者確認）；能用程式擋 → 提議加檢查；防護 hook 漏攔 / 誤擋 → 照 [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md) 第 7 節提議補上，不可自行改或繞過。
+記錄方式：工具 / 環境的怪行為 → [gotchas/](.claude/docs/gotchas/README.md) 對應主題檔；做法錯誤或規則缺漏 → 對應的 `.claude/rules/*.md`（先提出條文給使用者確認）；能用程式擋 → 提議加檢查；防護 hook 漏攔 / 誤擋 → 先讀 [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md) 第 7 節，**提議**在 [project-rules.json](.claude/hooks/project-rules.json) 加一條，使用者同意才改；不可改 hook 本身或換寫法繞過。
 記在 repo 裡（Cursor 與其他電腦才看得到），不要只記在 AI 的個人 memory。回報時說明「記到哪裡」。流程：[rules-maintenance.md](.claude/docs/shared/rules-maintenance.md)「踩坑後更新規則」
 
 ---

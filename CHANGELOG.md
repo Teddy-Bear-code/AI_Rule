@@ -9,6 +9,25 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.7.0] - 2026-11-25
+
+### Added
+
+- **`scripts/check-guardrails.mjs`（防護自我檢查，pre-commit 會跑）**：實際餵測試指令給 hook，確認能執行、判斷正確。起因：hook 出錯時 Claude Code 會放行，實測少打一個 `}` 就連 `git push` 都放行，而且沒有任何錯誤訊息
+- **`.claude/hooks/project-rules.json`（專案自己的防護規則）**：跟範本的 hook 分開，升級時不必手動合併；檔案壞掉或某一條寫錯，內建規則不受影響。每條必須附該攔與不該攔的例子，由自我檢查驗證
+- 同步腳本列出還有幾處【填寫】沒填（只提醒，不擋）
+
+### Changed
+
+- ai-agent-security.md 第 7 節改成加進 `project-rules.json`，不再改 hook 本身
+- settings.json `ask` 加入 `Edit(./scripts/check-guardrails.mjs)`
+
+### 合併到既有專案時
+
+- 複製 `scripts/check-guardrails.mjs`、`.claude/hooks/project-rules.json`，換成新版的兩支 hook
+- 已經在 hook 裡自己加過規則的：搬到 `project-rules.json`
+- `scripts/git-hooks/pre-commit`（或 husky）加上 `node scripts/check-guardrails.mjs`；`.claude/settings.json` 的 `ask` 合併新的 `Edit(...)`
+
 ## [1.6.0] - 2026-11-25
 
 ### Fixed

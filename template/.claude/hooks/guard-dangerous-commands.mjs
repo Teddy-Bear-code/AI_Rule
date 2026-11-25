@@ -18,13 +18,13 @@
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
 //   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
 //   8) 看不出實際內容的指令：base64 解碼後執行、下載後直接執行、PowerShell -EncodedCommand、eval / iex、git alias
-// 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就在 SHELL_RULES 加一條。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
+// 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import fs from 'node:fs';
 import path from 'node:path';
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-commit-msg|sync-cursor-rules)\.mjs|\.claude[\\/](settings(\.local)?\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-commit-msg|check-guardrails|sync-cursor-rules)\.mjs|\.claude[\\/](settings(\.local)?\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -207,6 +207,24 @@ function runsUninstalledPackage(cmd, cwd) {
   return false;
 }
 
+// 專案自己的規則放在同目錄的 project-rules.json（範本升級時不會被蓋掉）。
+// 用 JSON 而不是 JS：檔案壞掉或某一條寫錯時只有那部分沒作用，不會拖垮內建規則；由 scripts/check-guardrails.mjs 檢查。
+function projectRules(key) {
+  try {
+    const list = JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function matchesRule(rule, cmd) {
+  try {
+    return typeof rule.pattern === 'string' && rule.pattern !== '' && new RegExp(rule.pattern, 'i').test(cmd);
+  } catch {
+    return false;
+  }
+}
+
 function checkShell(cmd, cwd) {
   if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
   const hit = SHELL_RULES.find((r) => r.re.test(cmd));
@@ -215,7 +233,8 @@ function checkShell(cmd, cwd) {
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
     return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4）';
   }
-  return null;
+  const own = projectRules('guard').find((r) => matchesRule(r, cmd));
+  return own ? `${own.reason}（專案規則）` : null;
 }
 
 function checkMcp(toolInput) {

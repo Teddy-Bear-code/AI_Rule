@@ -224,13 +224,17 @@ describe('規則與 settings.json 一致', () => {
     assert.deepEqual(inHook, inScan);
   });
 
-  test('補充防護清單的流程提到的 hook 變數名都真的存在', () => {
+  test('補充防護清單的流程：第 7 節的範例 JSON 有效，key 與 project-rules.json、hook 讀取的一致', () => {
     const doc = read(T, '.claude/docs/shared/ai-agent-security.md').match(/## 7\. [\s\S]*$/)[0];
-    const hooks = { SHELL_RULES: 'guard-dangerous-commands.mjs', NOT_SECRET: 'block-inline-secrets.mjs', RULES: 'block-inline-secrets.mjs' };
-    for (const [name, file] of Object.entries(hooks)) {
-      assert.ok(doc.includes(`\`${name}\``), `第 7 節沒有提到 ${name}`);
-      assert.match(read(T, `.claude/hooks/${file}`), new RegExp(`const ${name} = `), `${file} 沒有 ${name}`);
-    }
+    const example = JSON.parse(doc.match(/```json\n([\s\S]*?)```/)[1]);
+    const shipped = JSON.parse(read(T, '.claude/hooks/project-rules.json'));
+    const keys = ['guard', 'secret', 'notSecret'];
+    assert.deepEqual(Object.keys(example), keys);
+    assert.deepEqual(Object.keys(shipped).filter((k) => !k.startsWith('_')), keys);
+    for (const k of keys) assert.deepEqual(shipped[k], [], '範本出貨時是空的');
+    assert.deepEqual(Object.keys(shipped['_範例']), keys);
+    const readBy = { guard: 'guard-dangerous-commands.mjs', secret: 'block-inline-secrets.mjs', notSecret: 'block-inline-secrets.mjs' };
+    for (const [k, f] of Object.entries(readBy)) assert.ok(read(T, `.claude/hooks/${f}`).includes(`projectRules('${k}')`), `${f} 沒有讀 ${k}`);
   });
 
   test('「與遠端同步」規則標註的 SessionStart hook 有註冊', () => {

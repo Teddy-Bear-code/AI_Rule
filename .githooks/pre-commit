@@ -1,11 +1,14 @@
 #!/bin/sh
 # 範本 repo 自己的 git pre-commit hook（dogfooding）：沿用 template/ 的檢查腳本，不另外維護一份。
 # 1. 即將 commit 的內容有沒有機密
-# 2. template/.claude 與 template/.cursor 是否同步、規則檔大小、手動修改
+# 2. 防護 hook 是否還能執行、判斷正確
+# 3. template/.claude 與 template/.cursor 是否同步、規則檔大小、手動修改
 #
 # 啟用（每個 clone 設一次）：git config core.hooksPath .githooks
 
 node template/scripts/check-staged-secrets.mjs || exit 1
+
+node template/scripts/check-guardrails.mjs || exit 1
 
 (cd template && node scripts/sync-cursor-rules.mjs --check) || {
   echo "" >&2

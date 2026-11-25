@@ -27,6 +27,7 @@
       "Edit(./scripts/git-hooks/**)",
       "Edit(./scripts/check-staged-secrets.mjs)",
       "Edit(./scripts/check-commit-msg.mjs)",
+      "Edit(./scripts/check-guardrails.mjs)",
       "Edit(./scripts/sync-cursor-rules.mjs)"
     ],
     "deny": [
