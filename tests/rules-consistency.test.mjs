@@ -21,7 +21,7 @@ describe('連結與檔案', () => {
   });
 
   test('根目錄 README（中英）與 CLAUDE.md 的連結都指得到檔案', () => {
-    assert.deepEqual(brokenLinks(RULE_ROOT, ['README.md', 'README.zh-TW.md', 'CLAUDE.md']), []);
+    assert.deepEqual(brokenLinks(RULE_ROOT, ['README.md', 'README.zh-TW.md', 'CLAUDE.md', 'SECURITY.md']), []);
   });
 
   test('範本內沒有控制字元（會讓 grep 把檔案當 binary）', () => {
@@ -222,6 +222,15 @@ describe('規則與 settings.json 一致', () => {
     const inHook = [...hook.matchAll(/^ {2}(\/.*\/),$/gm)].map((m) => m[1]);
     assert.ok(inScan.length >= 8);
     assert.deepEqual(inHook, inScan);
+  });
+
+  test('補充防護清單的流程提到的 hook 變數名都真的存在', () => {
+    const doc = read(T, '.claude/docs/shared/ai-agent-security.md').match(/## 7\. [\s\S]*$/)[0];
+    const hooks = { SHELL_RULES: 'guard-dangerous-commands.mjs', NOT_SECRET: 'block-inline-secrets.mjs', RULES: 'block-inline-secrets.mjs' };
+    for (const [name, file] of Object.entries(hooks)) {
+      assert.ok(doc.includes(`\`${name}\``), `第 7 節沒有提到 ${name}`);
+      assert.match(read(T, `.claude/hooks/${file}`), new RegExp(`const ${name} = `), `${file} 沒有 ${name}`);
+    }
   });
 
   test('「與遠端同步」規則標註的 SessionStart hook 有註冊', () => {

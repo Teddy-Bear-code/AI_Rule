@@ -3,7 +3,7 @@ description: "詳細指南：規則維護（Context Engineering）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:586cb2d7a9ec -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:8be70d503576 -->
 
 # 規則維護（Context Engineering）
 
@@ -133,6 +133,8 @@ alwaysApply: false
 │      （先把擬新增的條文給使用者看，同意後再寫）
 ├─ 規則本身寫錯或過時
 │    → 改那一條（不要另加一條互相矛盾的）；先告訴使用者
+├─ 防護 hook 漏攔危險指令、或誤擋一般指令
+│    → 照 ai-agent-security.md 第 7 節提議補上（使用者同意才改）
 └─ 能用程式判斷對錯（lint、check 腳本、hook）
      → 提議加檢查；加了之後規則只留一句「🛡️ 由 <檢查> 擋」
 ```

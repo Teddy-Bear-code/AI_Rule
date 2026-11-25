@@ -1,0 +1,19 @@
+# Security Policy
+
+## What this project does and doesn't promise
+
+The hooks are **best-effort guardrails, not a sandbox**. They match known commands as text, can be bypassed on purpose, and let commands through when a hook itself fails to run. See [Known Limitations](README.md#known-limitations). Real protection comes from permissions: read-only database accounts, no production keys on development machines, branch protection.
+
+Commands that simply aren't on the list are expected: add them in your own project ([section 7 of ai-agent-security.md](template/.claude/docs/shared/ai-agent-security.md)).
+
+## Reporting a vulnerability
+
+Please report privately if you find something that could harm people using the template, for example:
+
+- a hook or script that executes attacker-controlled input
+- the secret scan or a hook printing a secret it was supposed to hide
+- the installer overwriting or deleting existing files
+
+Use **Security → Report a vulnerability** on this GitHub repository. If that button isn't available, open an issue that says you have a security report **without any details**, and wait to be contacted.
+
+Never include real secrets in a report. Only the latest version is supported.

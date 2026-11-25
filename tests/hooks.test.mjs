@@ -25,6 +25,27 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'curl -u admin:S3cret http://localhost:3000/api',
     'curl -H "Authorization: Basic YWRtaW46c2VjcmV0MTIz" http://localhost:3000',
     '$env:api_key = "lowercase-too"',
+    // v1.6.0 放寬後，這些仍要擋
+    'API_KEY=abc123 node x.mjs',
+    'SECRET_KEY=abc123 node x.mjs',
+    'ENCRYPTION_KEY=abc123 node x.mjs',
+    'SIGNING_KEY=abc123 node x.mjs',
+    'VAULT_SECRET_ID=abc123 node x.mjs',
+    // 名字裡剛好含有放行字樣的機密（ADMIN 含 MIN、RESORT 含 SORT…）
+    'ADMIN_TOKEN=abc123 node x.mjs',
+    'ADMIN_API_TOKEN=abc123 node x.mjs',
+    'ADMIN_TOKENS=abc123 node x.mjs',
+    'TERMINAL_TOKEN=abc123 node x.mjs',
+    'RESORT_KEY=abc123 node x.mjs',
+    'AZURE_STORAGE_KEY=abc123 node x.mjs',
+    'HASH_KEY=abc123 node x.mjs',
+    'ACCESS_TOKEN=abc123 node x.mjs',
+    'AUTH_TOKENS=abc123 node x.mjs',
+    'SORT_KEY=name API_TOKEN=abc123 node x.mjs',
+    'MAX_TOKENS=100 DB_PASSWORD=abc123 node x.mjs',
+    '$env:SORT_KEY = "name"; $env:API_KEY = "abc123"',
+    'TOKEN_URL=https://user:pw123@idp.example.com npm test',
+    `CACHE_KEY=ghp_${'a'.repeat(36)} npm test`,
     // v1.5.0 實測：以下原本會直接執行
     'mysql -uroot -pFakePass1 app',
     "mysqldump -h db -p'FakePass1' app",
@@ -67,6 +88,21 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'some-cli --token=$(cat .tmp-token) login',
     'grep -rn "Bearer" src/',
     'SORT_ORDER=asc pnpm test',
+    // v1.6.0 實測：以下一般設定原本被直接拒絕
+    'MAX_TOKENS=100 node x.mjs',
+    'OPENAI_MAX_OUTPUT_TOKENS=4096 node x.mjs',
+    'SORT_KEY=name npm test',
+    'CACHE_KEY=v1 npm run build',
+    'PRIMARY_KEY=id node gen.mjs',
+    'S3_OBJECT_KEY=a/b.txt node x.mjs',
+    'PASSWORD_MIN_LENGTH=8 npm test',
+    'JWT_SECRET_ALGORITHM=HS256 npm test',
+    'CI_TOKEN_TYPE=bearer npm test',
+    'ACCESS_TOKEN_TTL=3600 npm test',
+    'TOKEN_URL=https://idp.example.com/oauth/token npm test',
+    'POSTGRES_PASSWORD_FILE=/run/secrets/pg docker compose up',
+    '$env:MAX_TOKENS = 100',
+    '$env:SORT_KEY = "name"; npm test',
     // v1.5.0：新規則不可誤擋
     'mysql -u root -p app',
     'mysql -u root -p',
@@ -143,6 +179,22 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'rm -fr node_modules',
     'rm -r -f build',
     'rm --recursive --force tmp',
+    // v1.6.0：查說明放行，但不可被拿來夾帶
+    'git push --help && git push',
+    'git push --help; git push origin main',
+    'npm install evil --help',
+    'npm install --help\nnpm install evil',
+    'git -c core.pager=evil push --help',
+    'git push origin main --dry-run',
+    'git commit -n',
+    'git push --dry-run || git push',
+    'npx zz-not-installed-pkg --help',
+    'pnpm dlx zz --help',
+    'go get x -h',
+    'kubectl delete pod x --help',
+    'npm publish --dry-run',
+    'git push --help > x',
+    'git push --help $(git push)',
     // v1.5.0 實測：以下原本都不經詢問就執行
     'git checkout -f main',
     'git checkout main --force',
@@ -333,6 +385,20 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'echo aGVsbG8= | base64 -d',
     'powershell -ExecutionPolicy Bypass -File build.ps1',
     'node scripts/check-staged-secrets.mjs 2>&1 | tee tmp/scan.log',
+    // v1.6.0：只查說明、git 試跑不問
+    'npm install --help',
+    'npm publish -h',
+    'git rebase --help',
+    'git rebase -h',
+    'git push --dry-run',
+    'git commit --dry-run',
+    'pip install --help',
+    'docker push --help',
+    'docker volume rm --help',
+    'gh pr merge --help',
+    'kubectl delete --help',
+    'helm uninstall --help',
+    'terraform apply -help',
     // v1.5.0：新規則不可誤判日常指令
     'git checkout feat/force',
     'git checkout -b fix-f',
@@ -436,6 +502,15 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
       });
     }
   }
+
+  // 刻意的取捨：hook 出錯時放行，不讓 hook 的 bug 卡住所有工作（README「已知限制」有寫）。改變這個行為要先更新文件
+  test('輸入讀不懂時放行（fail-open）', () => {
+    for (const input of ['{"tool_name":"Bash","tool_input":{"command":"git push"', '', '{}']) {
+      const r = runHook(GUARD_HOOK, input);
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout.trim(), '');
+    }
+  });
 
   test('超長指令不會讓正則卡住（hook 的 timeout 是 5 秒，逾時等於沒有防護）', () => {
     const long = [

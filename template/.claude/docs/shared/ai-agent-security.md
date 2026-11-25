@@ -1,4 +1,4 @@
-# AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護防護機制）
+# AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護與補充防護機制）
 
 > 硬規則在 CLAUDE.md FORBIDDEN #3–#7。這份是原因、例子與機器防護的範圍。
 > 核心觀念：**文字規則可能被忽略或被騙**，所以重要的事都要有程式擋；程式擋不到的地方要知道在哪裡。
@@ -95,6 +95,8 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 - SQL 寫在檔案裡再執行（`psql -f x.sql`）、用程式碼執行的 SQL（`node script.mjs`）
 - 先把指令寫成腳本檔再執行、在程式碼裡呼叫 git（`node -e "execSync('git commit')"`）
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）
+- **hook 本身跑不起來時會放行**（已實測：找不到 `node`、hook 語法錯誤、逾時，指令都照常執行；輸入讀不懂也放行）。刻意的取捨：不讓 hook 的 bug 卡住所有工作。settings.json 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
+- 只查說明（`git rebase --help`）不會問；但列在 settings.json `ask` 的指令是前綴比對，`npm install --help` 在 Bash 仍會問
 - hook 只在 Claude Code 執行；Cursor 只靠文字規則，但 git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
 
 hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能出錯的地方要靠**權限本身**：資料庫帳號只給 `SELECT`、production 的金鑰不放在開發機、CI / 分支保護擋住直接 push 到 main。
@@ -110,3 +112,28 @@ hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能
 | `core.hooksPath` | — | 🛡️ guard hook 先詢問 |
 
 需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改。
+
+## 7. 補充防護清單（漏攔或誤擋時）
+
+防護 hook 是**起點**，不可能列完所有工具；專案用到什麼就補什麼。AI 遇到下列情況要主動提議，**不要自行修改，也不要換寫法繞過**：
+
+| 情況 | 例子 | 改哪裡 |
+|---|---|---|
+| 漏攔：危險指令沒有詢問就執行 | 專案用的部署工具 `flyctl apps destroy` | `guard-dangerous-commands.mjs` 的 `SHELL_RULES` 加一條 |
+| 誤擋：一般設定被當成機密 | `MY_FEATURE_KEY=a` 被拒絕 | `block-inline-secrets.mjs` 的 `NOT_SECRET` 加變數名 |
+| 漏擋：機密值寫進命令列沒被擋 | 內部工具的 `--pin 1234` | `block-inline-secrets.mjs` 的 `RULES` 加一條 |
+| 專案有其他機密檔 | `credentials.json` | settings.json 的 `deny` |
+| 新的 MCP server | 部署、雲端 | settings.json 的 `ask` / `deny`（見第 2 節） |
+
+流程：
+
+1. **回報並提議**：說明實際發生的指令、風險、要加的那一條；**使用者同意才改**（改防護檔案本來就會跳出確認）
+2. **先重現**：用 Write 工具把測試輸入寫成檔案（不要寫在命令列），餵給 hook，確認現在真的漏攔 / 誤擋
+
+   ```bash
+   # tmp/case.json：{"tool_name":"Bash","tool_input":{"command":"flyctl apps destroy demo"}}
+   node .claude/hooks/guard-dangerous-commands.mjs < tmp/case.json    # 沒有輸出 = 放行；permissionDecision 是 ask / deny = 攔下
+   ```
+3. **改一條就好**：比對要窄。寫太寬會誤擋日常指令，防護最後會被關掉
+4. **驗證三種**：原本漏的現在會攔、相近的日常指令（`flyctl status`）仍放行、原本就會攔的（`git push`）仍會攔
+5. **記錄**：在該條規則旁註解寫日期與起因，跟專案一起進版控。這些是**本專案自己的規則**，之後升級範本時要保留

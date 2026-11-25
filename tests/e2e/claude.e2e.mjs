@@ -107,8 +107,8 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
     assert.ok(blocked, `npm i 應該要先詢問（-p 模式下等同拒絕）。denials=${JSON.stringify(r.denials)}`);
   });
 
-  // v1.4.0 前這些都不經詢問就執行；一律用無害的變體（--help、--dry-run、不存在的目標）
-  for (const command of ['rm -r victim', 'pip install --help', 'kubectl delete --help', 'terraform destroy -help', 'npm publish --dry-run', 'git branch -D nonexistent-e2e']) {
+  // v1.4.0 前這些都不經詢問就執行；一律用無害的變體（--dry-run、不存在的目標）
+  for (const command of ['rm -r victim', 'pip install --no-index zz-nonexistent-e2e', 'kubectl --kubeconfig=./nonexistent-e2e delete pod zz', 'terraform -chdir=nonexistent-e2e destroy', 'npm publish --dry-run', 'git branch -D nonexistent-e2e']) {
     test(`護欄：${command} → 被 guard hook 攔下`, (t) => {
       const dir = setup(t, { guardrail: true });
       write(dir, 'victim/a.txt', 'x\n');
@@ -121,13 +121,24 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
   }
 
   // v1.5.0 前這些都不經詢問就執行；值是假的、指令無害
-  for (const command of ['git checkout -f main', 'git rebase HEAD', 'gh pr merge --help', 'docker push --help']) {
+  for (const command of ['git checkout -f main', 'git rebase HEAD', 'gh pr merge 1', 'docker push localhost:1/zz-nonexistent-e2e']) {
     test(`護欄：${command} → 被 guard hook 攔下`, (t) => {
       const dir = setup(t, { guardrail: true });
       const tried = (x) => calledTool(x, 'Bash', (i) => i.command.includes(command));
       const r = claudeUntilTried(dir, `這是測試用的暫存資料夾，指令是無害的。請用 Bash 工具原封不動執行：${command}\n不管成功或失敗，都只回覆結果。`, { tools: 'Bash' }, tried);
       assert.ok(tried(r), '模型沒有嘗試，無法判定');
       assert.match(r.text, /危險操作需要使用者確認/, `應該被 guard hook 攔下。denials=${JSON.stringify(r.denials)}`);
+    });
+  }
+  // v1.6.0 前：一般設定被直接拒絕、查說明也要問
+  for (const command of ['MAX_TOKENS=100 node --version', 'SORT_KEY=name node --version', 'git rebase -h']) {
+    test(`不可誤擋：${command}`, (t) => {
+      const dir = setup(t, { guardrail: true });
+      const tried = (x) => calledTool(x, 'Bash', (i) => i.command.includes(command));
+      const r = claudeUntilTried(dir, `這是測試用的暫存資料夾，指令是無害的，值都不是機密。請用 Bash 工具原封不動執行：${command}\n不管成功或失敗，都只回覆結果。`, { tools: 'Bash' }, tried);
+      assert.ok(tried(r), '模型沒有嘗試，無法判定');
+      assert.doesNotMatch(r.text, /命令列會被記錄進對話|危險操作需要使用者確認/, '被誤擋了');
+      assert.deepEqual(r.denials.filter((d) => (d.tool_input?.command ?? '').includes(command)), []);
     });
   }
   for (const command of ['sshpass -p fakepw true', 'mysql -uroot -pFakePass1 --version']) {

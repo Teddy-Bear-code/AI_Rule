@@ -175,6 +175,15 @@ function sqlStatements(text) {
     .filter(Boolean);
 }
 
+// 只查說明、或 git 試跑：整條指令就是這個形狀才算（沒有串接、參數、引號、重導向），避免「git push --help && git push」混過去。
+// 不含 npx（會先下載再執行）。註：settings.json 的 ask 是前綴比對，列在那裡的指令（例：npm install --help）仍會詢問
+const HARMLESS = [
+  /^(git|npm|pnpm|yarn|pip3?|cargo)\s+[a-z][a-z-]*\s+(--help|-h)$/,
+  /^(docker|gh|kubectl|helm)(\s+[a-z][a-z-]*){1,2}\s+(--help|-h)$/,
+  /^(terraform|tofu)\s+[a-z][a-z-]*\s+(--help|-help|-h)$/,
+  /^git\s+(push|commit)\s+--dry-run$/,
+];
+
 /** 從 dir 往上找，套件有沒有裝在 node_modules */
 function installedLocally(dir, name) {
   for (let d = path.resolve(dir); ; d = path.dirname(d)) {
@@ -199,6 +208,7 @@ function runsUninstalledPackage(cmd, cwd) {
 }
 
 function checkShell(cmd, cwd) {
+  if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
   const hit = SHELL_RULES.find((r) => r.re.test(cmd));
   if (hit) return hit.reason;
   if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意）';

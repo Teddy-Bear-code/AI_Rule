@@ -30,11 +30,27 @@ const KEY_FORMATS = [
   /\bsk-(proj-)?[A-Za-z0-9_-]{32,}/,
 ];
 
+// 名字像機密、其實是一般設定的變數（這支 hook 是直接拒絕，誤擋時使用者按同意也過不了，所以要排除）。
+// 專案有其他會被誤擋的變數名，就加在這裡。不排除 _ID：有些 ID 就是機密（例：SECRET_ID）
+const NOT_SECRET = new RegExp(
+  '^(' +
+    '([A-Z0-9_]*_)?(SORT|CACHE|PRIMARY|FOREIGN|PARTITION|GROUP|ROUTING|INDEX|UNIQUE|PUBLIC|TRANSLATION|IDEMPOTENCY|OBJECT|ROW|RANGE)_KEYS?' + // 各種「鍵」
+    '|([A-Z0-9_]*_)?(MAX|MIN|TOTAL|NUM)_([A-Z0-9_]+_)?TOKENS' + // LLM token 數量（要是完整單字，ADMIN_TOKENS 不算；只收複數）
+    '|([A-Z0-9_]*_)?TOKENS_(MAX|MIN|LIMIT|COUNT|PER_[A-Z]+)' +
+    '|[A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|KEY|CREDENTIALS?)_(MIN|MAX|LENGTH|LEN|MIN_LENGTH|MAX_LENGTH|COUNT|LIMIT|TTL|EXPIRY|EXPIRES|EXPIRES_IN|TIMEOUT|TYPE|ENABLED|REQUIRED|POLICY|ALGORITHM|ALG|FORMAT|HEADER|ISSUER|AUDIENCE|ROUNDS|ROTATION_DAYS|FILE|PATH|DIR)' +
+    '|[A-Z0-9_]*TOKEN_(URL|URI|ENDPOINT)' +
+    ')$',
+  'i',
+);
+
+// 機密型環境變數。bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）；PowerShell：$env:NAME = value（不分大小寫）
+const ASSIGNMENTS = [
+  new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=${LITERAL}`, 'g'),
+  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*${LITERAL}`, 'gi'),
+];
+const assignsSecret = (cmd) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1])));
+
 const RULES = [
-  // bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）
-  new RegExp(`(^|[\\s;&|(])[A-Z0-9_]*(${WORDS})[A-Z0-9_]*=${LITERAL}`),
-  // PowerShell：$env:NAME = value（不分大小寫）
-  new RegExp(`\\$env:[A-Z0-9_]*(${WORDS})[A-Z0-9_]*\\s*=\\s*${LITERAL}`, 'i'),
   // URL 內嵌帳密（密碼是 $VAR 時放行）
   /:\/\/[^/\s:@'"]+:(?![$`])[^/\s@'"]+@/,
   // Authorization 標頭寫死值
@@ -69,7 +85,7 @@ try {
 }
 if (!cmd) process.exit(0);
 
-if (RULES.some((re) => re.test(cmd))) {
+if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd))) {
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
@@ -77,7 +93,8 @@ if (RULES.some((re) => re.test(cmd))) {
         permissionDecision: 'deny',
         permissionDecisionReason:
           '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
-          '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。',
+          '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
+          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進這支 hook 的 NOT_SECRET。',
       },
     }),
   );

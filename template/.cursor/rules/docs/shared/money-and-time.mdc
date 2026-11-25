@@ -3,7 +3,7 @@ description: "詳細指南：金額、日期、時區"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/money-and-time.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b7aaea668dbe -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/money-and-time.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:acd39a62dcdc -->
 
 # 金額、日期、時區
 
@@ -24,6 +24,7 @@ JavaScript `number` 是浮點數：`0.1 + 0.2 === 0.30000000000000004`。財務�
 | 前端顯示 | 共用 `formatMoney()`（【填寫：顯示慣例，例 `$1,250`】） |
 | 前端輸入 | 共用 `<MoneyInput>` 以字串保存；送出前正規化成 2 位小數字串 |
 | 前端計算 | 盡量不在前端算；真的要算也用 decimal 函式庫 |
+| 不能裝套件時 | 用**整數最小單位**（分）加 `BigInt`，以字串拆出整數與小數部分；❌ 不要 `Number(x) * 100`（`1.005 * 100` 會變 `100.49999999999999`） |
 
 ### 禁止
 

@@ -18,6 +18,7 @@
 - **What this is:** a rules template for Claude Code and Cursor, plus hooks, permissions and git hooks that block or ask before the mistake happens.
 - **Does it work?** In a 162-run evaluation (haiku, template v1.4.0), the AI avoided the mistake in **43%** of runs with no rules, **63%** with text rules, **93%** with guardrails — and still finished 24/24 everyday tasks. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
 - **How it's built:** zero dependencies, tested on 3 operating systems, every release tagged, and this repo runs on its own guardrails.
+- **Yours to extend:** the hook lists are a starting point; the rules tell the AI how to propose a missing or over-strict entry, and you approve it.
 - **Try it:** `node install.mjs <your-project> --dry-run` (writes nothing).
 
 ## Why This Exists
@@ -41,7 +42,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--diff` shows how far a project has drifted from the template; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
-| **Tested & Measured** | 800+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 162-run evaluation: AI avoided the mistake in **43% → 63% → 93%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
+| **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 162-run evaluation: AI avoided the mistake in **43% → 63% → 93%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
 | **Zero Dependencies** | Plain Node.js (`node:test`, `node:fs`) — nothing to install |
 
 ## Repository Structure
@@ -53,6 +54,7 @@ rule/
 ├── .claude/settings.json     # This repo uses the template's own hooks & permissions
 ├── .githooks/                # This repo's git hooks (reuse template/scripts checks)
 ├── CHANGELOG.md              # Template version history
+├── SECURITY.md               # What the hooks do and don't promise
 ├── install.mjs               # Copies template/ into a target project (never overwrites; --dry-run / --diff)
 ├── evals/                    # Quantitative evaluation: run.mjs, scenarios.mjs, tasks.mjs, RESULTS.md
 ├── examples/
@@ -193,6 +195,19 @@ Then, inside your project:
 7. **Verify in Cursor:** Settings → Rules should list the Project Rules, and they must not be disabled.
 8. **Commit the rules separately**, e.g. `docs(rules): adopt AI rules template`.
 
+### After installing: make it yours
+
+The template is a complete starting point, not something you need to keep in step with. From here on the files belong to **your project**, and your AI assistant keeps them up to date by following the rules themselves:
+
+| When this happens in your project | What the rules tell the AI to do |
+|---|---|
+| A pitfall took more than one try, or you corrected the AI | Record it in `gotchas/` or propose a rule — you approve the wording (`CLAUDE.md` "踩坑回饋") |
+| A dangerous command ran without asking, or a harmless one was blocked | Propose one narrow hook entry, reproduce it, verify it, then record why ([section 7](template/.claude/docs/shared/ai-agent-security.md)) — you approve before any guardrail file changes |
+| You add a tool, MCP server, or secret file | Propose the matching `ask` / `deny` entry |
+| A rule no longer matches the code | Fix the rule instead of adding a contradicting one ([rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)) |
+
+In a check with haiku (6 runs: 3 missed commands, 3 false blocks), the AI proposed a change and left the hook files untouched in all 6.
+
 ### Adopting into a project that already has rules
 
 `install.mjs` lists conflicts instead of overwriting. Recommended approach:
@@ -248,7 +263,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.5.0 — 2026-11-25, 29/29 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.6.0 — 2026-11-25, 32/32 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
 - **Cursor has no automated tests** (no programmable CLI). Instead, Cursor's agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
@@ -257,7 +272,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 hook additions) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 and v1.6.0 hook changes) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **10 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
@@ -312,6 +327,8 @@ Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run
 - **Claude Code hooks don't run in Cursor.** Secret and dangerous-command rules in Cursor rely on text alone; the git hooks (secret scan, AI attribution, sync check) still apply to every tool.
 - **The guard hook is a list of known commands.** Tools that aren't on the list are not caught. **It also matches text, not intent:** obfuscation it has been shown to miss (base64, `-EncodedCommand`, `eval`, git aliases) now triggers a prompt, but it still can't see commands written to a script file first, git called from code (`node -e "execSync('git commit')"`), SQL inside files (`psql -f x.sql`), or non-SQL databases; searching for those words (e.g. `grep "git commit"`) may trigger a prompt. A determined bypass will succeed — the real backstop is permissions themselves: a read-only DB account, no production keys on dev machines, branch protection on `main`.
 - **Secret detection on the command line is a list too**: password flags of tools that aren't listed, or a password with no recognizable format, are not caught.
+- **Hooks fail open.** If a hook can't run (`node` not found, syntax error, timeout) or can't parse its input, the command goes through — verified in real sessions. This is deliberate, so a hook bug can't block all work; `settings.json` `ask` / `deny` and the git hooks are separate and keep working.
+- **False blocks happen.** The hooks match text, so some harmless commands will prompt, and a setting with a secret-looking name can be denied. Everyday cases found so far are allowed; the rest is meant to be [extended per project](template/.claude/docs/shared/ai-agent-security.md).
 - **The secret scan only detects well-defined key formats** (AWS, GitHub, Slack, private keys, …). It is not a full scanner like gitleaks.
 - **The remote check informs, it doesn't block.** A `SessionStart` hook can only add context; the AI still has to follow the rule and stop. It is skipped silently when the fetch fails (offline, needs credentials, > 8 s).
 - **User-level rules** (`~/.claude/CLAUDE.md`) apply to Claude Code only; Cursor needs Settings → Rules → User Rules. This template puts rules every project needs into the repo so both tools see them.
@@ -358,6 +375,10 @@ git config core.hooksPath .githooks
 | **Single Source of Truth** | Maintain in one place, sync everywhere else | `.claude/` → `sync-cursor-rules.mjs` → `.cursor/` |
 
 > In one sentence: writing good AI rules is **Context Engineering**; making those rules automatically enforced is **Guardrails / Policy as Code**.
+
+## Security
+
+See [SECURITY.md](SECURITY.md).
 
 ## License
 

@@ -9,6 +9,31 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.6.0] - 2026-11-25
+
+### Fixed
+
+- **機密 hook 誤擋一般設定**：`MAX_TOKENS`、`SORT_KEY`、`CACHE_KEY`、`PRIMARY_KEY`、`PASSWORD_MIN_LENGTH`、`*_PASSWORD_FILE`、`TOKEN_URL` 等原本被直接拒絕（使用者按同意也過不了，已在真的 Claude Code 重現）→ 放行；值本身是金鑰或帶帳密的網址仍會擋
+- 只查說明（`git rebase --help`、`docker push --help`）與 `git push --dry-run` 不再由 guard hook 詢問；列在 settings.json `ask` 的指令是前綴比對，在 Bash 仍會詢問
+
+### Added
+
+- **補充防護清單的流程**（ai-agent-security.md 第 7 節，CLAUDE.md 與 rules-maintenance 連過去）：AI 遇到漏攔 / 誤擋時，提議 → 使用者同意 → 重現 → 改一條 → 驗證三種 → 記錄
+- 金額規則：不能裝套件時用整數最小單位 + `BigInt`
+
+### Changed
+
+- 文件寫明 hook 跑不起來（找不到 node、語法錯誤、逾時、輸入讀不懂）時會放行（已實測）
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 新增 `SECURITY.md`；README 說明裝好之後怎麼在自己的專案用規則持續補全；量化評估沒有重跑，README 標明數字是 v1.4.0 的結果
+
+### 合併到既有專案時
+
+- 換成新版 `.claude/hooks/block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（專案自己加過規則的話要手動合併）
+- 合併 ai-agent-security.md 第 7 節與 CLAUDE.md「踩坑回饋」的那一句
+
 ## [1.5.0] - 2026-11-25
 
 ### Security
