@@ -19,12 +19,15 @@ node scripts/sync-cursor-rules.mjs --check || {
   exit 1
 }
 
-# 規則來源已經 git add，但同步產生的 .cursor/ 沒有一起 add → commit 進去的內容兩邊會不一致
+# 規則來源已經 git add，但同步產生的檔案沒有一起 add → commit 進去的內容兩邊會不一致
+# 只看同步腳本產生的目錄；.cursor/ 底下專案自己手寫的檔案（例：plans/）不影響
+GENERATED=".cursor/rules"
+grep -q 'SKILLS_TO_COMMANDS = true' scripts/sync-cursor-rules.mjs && GENERATED="$GENERATED .cursor/commands"
 if git diff --cached --name-only | grep -qE '^(CLAUDE\.md|\.claude/(rules|docs|skills)/)'; then
-  if ! git diff --quiet -- .cursor || [ -n "$(git ls-files --others --exclude-standard -- .cursor)" ]; then
-    echo "✗ 規則來源已 git add，但同步產生的 .cursor/ 變更還沒 git add，commit 已取消： / Rule sources are staged but the generated .cursor/ changes are not. Commit cancelled:" >&2
-    git status --short -- .cursor >&2
-    echo "  請執行 git add .cursor 後再 commit。 / Run git add .cursor, then commit." >&2
+  if ! git diff --quiet -- $GENERATED || [ -n "$(git ls-files --others --exclude-standard -- $GENERATED)" ]; then
+    echo "✗ 規則來源已 git add，但同步產生的 $GENERATED 變更還沒 git add，commit 已取消： / Rule sources are staged but the generated $GENERATED changes are not. Commit cancelled:" >&2
+    git status --short -- $GENERATED >&2
+    echo "  請執行 git add $GENERATED 後再 commit。 / Run git add $GENERATED, then commit." >&2
     exit 1
   fi
 fi

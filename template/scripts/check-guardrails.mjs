@@ -122,6 +122,20 @@ function checkPatternRules(list, key, hook, expected) {
   });
 }
 
+/** 專案自訂的 core.hooksPath：shell 修改要先詢問；Edit 工具的保護在 settings.json，要自己改 */
+function checkCustomHooksPath() {
+  const r = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd: ROOT, encoding: 'utf8', timeout: 5000 });
+  const dir = r.status === 0 ? r.stdout.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '') : '';
+  if (!dir || /^(scripts\/git-hooks|\.githooks)$/.test(dir)) return;
+  const { decision, error } = decide(GUARD, `rm ${dir}/pre-commit`);
+  if (!error && decision !== 'ask') problems.push(`core.hooksPath（${dir}）的 hook 被刪除時不會詢問 / hooks in ${dir} are not protected`);
+  try {
+    if (!readJson(SETTINGS).permissions?.ask?.some((x) => x.includes(dir))) console.warn(`ℹ core.hooksPath 是 ${dir}：用 Edit 工具改這裡的 hook 不會詢問，請在 settings.json 的 ask 加 Edit(./${dir}/**) / add Edit(./${dir}/**) to ask in settings.json`);
+  } catch {
+    // settings.json 讀不到時，checkSettings 已經報錯
+  }
+}
+
 /** Claude Code 在 auto 模式時：只有一般的 git commit 放寬，其他危險操作照樣詢問 */
 function checkRelaxedMode(strict) {
   const expect = [['git push', 'ask'], ['git commit --no-verify -m x', 'ask'], ['git commit -m x && git push', 'ask'], ['rm -rf dist', 'ask'], ['npm install x', 'ask'], ['git commit -m x', strict ? 'ask' : 'allow']];
@@ -164,7 +178,10 @@ if (!fs.existsSync(SETTINGS) && !fs.existsSync(HOOKS)) {
   process.exit(0);
 }
 checkSettings();
-if (checkBuiltin()) checkProjectRules();
+if (checkBuiltin()) {
+  checkProjectRules();
+  checkCustomHooksPath();
+}
 
 if (problems.length) {
   console.error('✗ 防護機制自我檢查未通過（修好之前，防護可能沒有作用）：');

@@ -52,6 +52,21 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     assert.notEqual(commit(dir).code, 0);
   });
 
+  test('.cursor/ 底下手寫的檔案（不是同步產生的）沒 add → 不影響；.cursor/rules 沒 add → 擋下', (t) => {
+    const dir = setupRepo(t);
+    write(dir, '.cursor/plans/a.plan.md', 'v1\n');
+    git(dir, 'add', '-A');
+    assert.equal(commit(dir, 'chore: plan').code, 0);
+    write(dir, '.cursor/plans/a.plan.md', 'v2（沒有 add）\n');
+    append(dir, '.claude/rules/backend.md', '- 新規則\n');
+    sync(dir);
+    git(dir, 'add', '.claude/rules/backend.md');
+    assert.notEqual(commit(dir).code, 0, '.cursor/rules 沒 add 要擋');
+    git(dir, 'add', '.cursor/rules');
+    const r = commit(dir);
+    assert.equal(r.code, 0, r.out);
+  });
+
   test('同步並且一起 git add → 通過', (t) => {
     const dir = setupRepo(t);
     append(dir, '.claude/rules/backend.md', '- 新規則\n');

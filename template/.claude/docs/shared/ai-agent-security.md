@@ -111,7 +111,7 @@ hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能
 |---|---|---|
 | `.claude/settings.json`、`.claude/hooks/` | Claude Code 內建保護（修改要確認） | 🛡️ guard hook 先詢問 |
 | `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/check-guardrails.mjs`、`scripts/sync-cursor-rules.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具） | 🛡️ guard hook 先詢問 |
-| `core.hooksPath` | — | 🛡️ guard hook 先詢問 |
+| `core.hooksPath` | — | 🛡️ guard hook 先詢問；專案自訂的 hooks 目錄（不是 `scripts/git-hooks/`）也會自動保護 shell 修改，但 Edit 工具要自己在 settings.json 加 `Edit(./<目錄>/**)`（自我檢查會提醒） |
 
 需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改。
 

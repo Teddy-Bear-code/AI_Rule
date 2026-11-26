@@ -22,6 +22,7 @@
 // 其他危險操作照樣詢問。project-rules.json 的 guardMode: "strict" 可以強制永遠詢問。
 // 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -31,6 +32,29 @@ const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
 const git = (sub) => new RegExp(GIT + sub, 'i');
+
+const MODIFY = String.raw`(^|[\s;|&(])(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b`;
+/** 修改、刪除、還原某些路徑的規則（防護機制本身）；pattern 是路徑的正規表示式 */
+function protectedRules(pattern) {
+  return [
+    { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${pattern}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
+    { re: new RegExp(String.raw`${MODIFY}[^;|&\n]*${pattern}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
+    { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${pattern}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定） / restores or changes guardrail files' },
+  ];
+}
+
+/** 專案自訂的 core.hooksPath（不是 scripts/git-hooks、.githooks 時）也要保護；讀不到就略過 */
+function customHooksPattern(cwd) {
+  try {
+    const r = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true });
+    const dir = r.status === 0 ? r.stdout.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '') : '';
+    if (!dir || /^(scripts\/git-hooks|\.githooks)$/.test(dir)) return null;
+    const escaped = dir.split('/').filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(String.raw`[\\/]`);
+    return String.raw`${escaped}(?:[\\/]|(?=["'\s;|&)]|$))`;
+  } catch {
+    return null;
+  }
+}
 
 /** 每條：{ re, reason }；reason 會顯示給使用者與 AI。比對的是文字，所以 grep 這些字也可能跳出詢問（寧可多問） */
 const SHELL_RULES = [
@@ -63,7 +87,7 @@ const SHELL_RULES = [
   { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
   {
     // 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
-    re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)\b/i,
+    re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)(?![\w:])/i,
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
   },
   {
@@ -99,15 +123,7 @@ const SHELL_RULES = [
     re: git(String.raw`config\b[^;|&\n]*(--unset(-all)?\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
-  { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${PROTECTED}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
-  {
-    re: new RegExp(
-      String.raw`(^|[\s;|&(])(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b[^;|&\n]*${PROTECTED}`,
-      'i',
-    ),
-    reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves',
-  },
-  { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${PROTECTED}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定） / restores or changes guardrail files' },
+  ...protectedRules(PROTECTED),
 
   // ── 看不出實際內容的指令：hook 只能比對文字，編碼或動態組出來的指令一律先問 ──
   {
@@ -248,6 +264,12 @@ function checkShell(cmd, cwd, relaxed = false) {
   // 放寬時跳過 relaxable 的規則，但同一行裡的其他危險操作（例：git commit && git push）照樣詢問
   const hit = SHELL_RULES.find((r) => r.re.test(cmd) && !(relaxed && r.relaxable));
   if (hit) return hit.reason;
+  // 會改檔案的指令才去讀 git 設定，避免每個指令都多跑一次 git
+  if (new RegExp(`>|${MODIFY}|\\b(checkout|restore|update-index)\\b`, 'i').test(cmd)) {
+    const custom = customHooksPattern(cwd);
+    const own = custom && protectedRules(custom).find((r) => r.re.test(cmd));
+    if (own) return `${own.reason}（core.hooksPath）`;
+  }
   if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意） / npx runs a package that is not installed in the project (downloads and runs it; confirm it exists and wait for consent)';
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
     return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4） / destructive SQL in a database client (production is SELECT-only)';

@@ -44,6 +44,15 @@ describe('check-guardrails：防護自我檢查', () => {
     });
   }
 
+  test('專案自訂 core.hooksPath：受保護就通過，並提醒 settings.json 的 Edit 規則', (t) => {
+    const dir = makeSandbox(t);
+    git(dir, 'init', '-q');
+    git(dir, 'config', 'core.hooksPath', 'scripts/ci/hooks');
+    const r = check(dir);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Edit\(\.\/scripts\/ci\/hooks\/\*\*\)/);
+  });
+
   test('沒有 project-rules.json（舊專案）→ 通過', (t) => {
     const dir = makeSandbox(t);
     remove(dir, RULES);

@@ -9,6 +9,22 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.11.1] - 2026-11-26
+
+### Fixed
+
+以下由另一個專案套用範本時實際遇到，在這裡重現屬實後修正：
+
+- guard hook 把 `pnpm ci:local`、`npm i:foo` 這類 script 名稱誤判成安裝套件（`:` 被當成字的邊界）；`npm install-test` 這類真的安裝指令照樣詢問
+- pre-commit 的同步檢查範圍是整個 `.cursor/`，專案手寫的 `.cursor/plans/` 沒 add 也會擋下 commit → 只看同步腳本產生的 `.cursor/rules`（設定產生 commands 時加上 `.cursor/commands`）
+- **專案自訂的 `core.hooksPath` 沒有保護**（真的 Claude Code 重現：hook 檔案被直接刪掉）→ guard hook 執行時讀 `git config core.hooksPath`，把那個目錄加進保護；只有會改檔案的指令才讀，讀不到就略過
+- 自我檢查：自訂 hooksPath 沒被保護時擋下；settings.json 沒有對應的 `Edit(...)` 時提醒
+
+### 合併到既有專案時
+
+- 換成新版 `guard-dangerous-commands.mjs`、`scripts/check-guardrails.mjs`、`scripts/git-hooks/pre-commit`
+- core.hooksPath 不是 `scripts/git-hooks` 的專案：settings.json 的 `ask` 加 `Edit(./<你的 hooks 目錄>/**)`
+
 ## [1.11.0] - 2026-11-26
 
 ### Changed

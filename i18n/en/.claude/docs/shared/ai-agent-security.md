@@ -111,7 +111,7 @@ If the guardrails are modified, deleted, or turned off, there is no protection (
 |---|---|---|
 | `.claude/settings.json`, `.claude/hooks/` | Claude Code built-in protection (changes need confirmation) | 🛡️ guard hook asks first |
 | `scripts/git-hooks/**`, `scripts/check-staged-secrets.mjs`, `scripts/check-commit-msg.mjs`, `scripts/check-guardrails.mjs`, `scripts/sync-cursor-rules.mjs` | 🛡️ `Edit(...)` in settings.json `ask` (tested to also cover the Write tool) | 🛡️ guard hook asks first |
-| `core.hooksPath` | — | 🛡️ guard hook asks first |
+| `core.hooksPath` | — | 🛡️ guard hook asks first; a custom hooks directory (not `scripts/git-hooks/`) is also protected from shell changes automatically, but for the Edit tool add `Edit(./<dir>/**)` to settings.json yourself (the self-check reminds you) |
 
 When you need to change these files (e.g. adjusting the line limit in `sync-cursor-rules.mjs`), propose it as usual; once the user confirms, you can change them.
 

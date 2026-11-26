@@ -190,7 +190,7 @@ Then, inside your project:
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   - Already using husky or similar? Don't change `hooksPath`; add `node scripts/check-staged-secrets.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` to your existing pre-commit, and `node scripts/check-commit-msg.mjs "$1"` to commit-msg.
+   - Already using husky or similar? Don't change `hooksPath`; add `node scripts/check-staged-secrets.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` to your existing pre-commit, and `node scripts/check-commit-msg.mjs "$1"` to commit-msg. The guard hook protects whatever `core.hooksPath` points to; for the Edit tool, change `Edit(./scripts/git-hooks/**)` in `.claude/settings.json` to your hooks directory.
    - Team members on macOS / Linux? Set the executable bit before committing (git ignores non-executable hooks):
      ```bash
      git add scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
@@ -274,9 +274,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.11.0 — 2026-11-26, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.11.1 — 2026-11-26, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.11.0 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.11.1 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).

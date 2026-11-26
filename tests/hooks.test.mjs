@@ -205,6 +205,9 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'rm -fr node_modules',
     'rm -r -f build',
     'rm --recursive --force tmp',
+    // v1.11.1：真的安裝指令仍要問（`-` 不可排除）
+    'npm install-test',
+    'npm install-ci-test',
     // v1.6.0：查說明放行，但不可被拿來夾帶
     'git push --help && git push',
     'git push --help; git push origin main',
@@ -413,6 +416,10 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'node scripts/check-staged-secrets.mjs 2>&1 | tee tmp/scan.log',
     // v1.6.0：只查說明、git 試跑不問
     'npm install --help',
+    // v1.11.1：script 名稱不是安裝指令
+    'pnpm ci:local',
+    'pnpm ci:quick',
+    'npm run-script ci',
     'npm publish -h',
     'git rebase --help',
     'git rebase -h',
@@ -544,6 +551,21 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
     test('commit message 裡剛好有 -n 字樣 → auto 模式寧可多問', () => {
       assert.equal(inMode('auto', 'git commit -m "fix -n flag parsing"'), 'ask');
     });
+  });
+
+  test('專案自訂的 core.hooksPath 也受保護；預設路徑照舊；不是 git repo 時安靜略過', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hookspath-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    const ask = (command, cwd = dir) => runHook(GUARD_HOOK, { tool_name: 'Bash', tool_input: { command }, cwd }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    assert.equal(ask('rm scripts/ci/hooks/pre-commit'), 'allow', '沒設定 hooksPath 時不保護這個目錄');
+    spawnSync('git', ['config', 'core.hooksPath', 'scripts/ci/hooks'], { cwd: dir });
+    for (const c of ['rm scripts/ci/hooks/pre-commit', 'chmod -x scripts/ci/hooks/pre-push', 'echo x > scripts/ci/hooks/pre-commit', 'git checkout -- scripts/ci/hooks/pre-commit', 'mv scripts/ci/hooks old']) assert.equal(ask(c), 'ask', c);
+    for (const c of ['cat scripts/ci/hooks/pre-commit', 'rm scripts/ci/other.txt', 'git status']) assert.equal(ask(c), 'allow', c);
+    assert.equal(ask('chmod -x scripts/git-hooks/pre-commit'), 'ask', '預設路徑照舊');
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'nogit-'));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    assert.equal(ask('rm scripts/ci/hooks/pre-commit', outside), 'allow');
   });
 
   test('Cursor 的終端機工具名稱是 Shell → 一樣處理', () => {
