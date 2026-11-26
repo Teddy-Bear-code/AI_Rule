@@ -8,6 +8,8 @@
 
 node template/scripts/check-staged-secrets.mjs || exit 1
 
+# 範本 repo 自己沒有程式碼檢查要套用的專案程式；tests/ 裡刻意放的危險寫法也不該被擋
+
 node template/scripts/check-guardrails.mjs || exit 1
 
 (cd template && node scripts/sync-cursor-rules.mjs --check) || {

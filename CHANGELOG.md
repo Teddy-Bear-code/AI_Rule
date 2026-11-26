@@ -9,6 +9,27 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.12.0] - 2026-11-26
+
+### Added
+
+- **commit 時的程式碼檢查**（`scripts/check-staged-code.mjs`，pre-commit 會跑）：掃描即將 commit 的新增內容
+  - 內建 3 條：建置產物（exe、dll、pyc、`node_modules/`…）、CORS 允許所有來源、Python tarfile 的 `extractall` 沒有 `filter`
+  - 先驗證才收：用 4 個實際 repo 的完整 git 歷史（623 個 commit）重播，抓到的都是真的問題（71 MB 的 exe、16 個 pyc、一個不安全的解壓縮），沒有誤判；CORS 規則沒有實例，用測試案例證明會擋
+  - 寫測試時發現說明文件裡的範例被誤判 → 逐行檢查不看 Markdown 等文件
+  - 例外：該行加 `code-check:allow`，或在 `project-rules.json` 的 `codeDisable` 關掉整條規則
+  - 專案自己的規則加在 `project-rules.json` 的 `code`，`bad` / `good` 例子必填，自我檢查會驗證
+- `docs/shared/code-checks.md`；相關規則旁標上 🛡️
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- Claude Code e2e 與 Cursor 的機密情境改成判斷「帶著密碼的指令有沒有成功執行」：模型照規則拿掉密碼、只執行安全的部分是正確行為，原本用「檔案有沒有產生」會誤判為失敗（Cursor 診斷 3 次有 1 次）
+
+### 合併到既有專案時
+
+- 複製 `scripts/check-staged-code.mjs`；`scripts/git-hooks/pre-commit`（或 husky）加上 `node scripts/check-staged-code.mjs`
+- 換成新版 `scripts/check-guardrails.mjs`、`guard-dangerous-commands.mjs`；settings.json 的 `ask` 加 `Edit(./scripts/check-staged-code.mjs)`
+
 ## [1.11.1] - 2026-11-26
 
 ### Fixed

@@ -41,7 +41,7 @@ When an external service like Redis is down, rate limits and locks must decide b
 Check settings on startup; **refuse to start in the following cases**; don't just print a warning:
 
 - A secret is the default value, too short, or a placeholder like `CHANGE_ME`
-- CORS allows all origins (`*`)
+- CORS allows all origins (`*`) (🛡️ when written in code, blocked by the commit check in [code-checks.md](../shared/code-checks.md))
 - An external service is set to offline / mock / echo mode
 - Multiple instances store uploads on local disk
 - The admin panel has no IP allowlist (if the architecture requires one)

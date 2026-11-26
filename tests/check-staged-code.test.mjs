@@ -1,0 +1,107 @@
+// 測試 scripts/check-staged-code.mjs（commit 時的程式碼檢查）
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { git, gitAvailable, makeSandbox, read, runNode, sync, TEMPLATE, write } from './helpers.mjs';
+
+const { BUILTIN, findProblems } = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-staged-code.mjs')).href);
+const rule = (id) => BUILTIN.filter((r) => r.id === id);
+const lineHits = (id, file, line, content = '') => findProblems([{ path: file, added: [[1, line]], content }], rule(id)).length;
+const fileHits = (id, file) => findProblems([{ path: file, added: [], content: '' }], rule(id)).length;
+
+describe('內建規則（判斷）', () => {
+  test('build-artifacts：擋建置產物，不擋原始碼與正常檔名', () => {
+    for (const f of ['dist/app.exe', 'build/x/App.pkg', 'src/__pycache__/a.cpython-314.pyc', 'node_modules/x/index.js', 'out/app.apk', 'b/PYZ-00.pyz', 'Setup.MSI']) assert.equal(fileHits('build-artifacts', f), 1, f);
+    for (const f of ['src/build.ts', 'build.gradle', 'scripts/build/run.sh', 'docs/node_modules.md', 'gradle/wrapper/gradle-wrapper.jar', 'src/exec.ts', 'package.json']) assert.equal(fileHits('build-artifacts', f), 0, f);
+  });
+
+  test('cors-wildcard：擋全開，不擋指定來源', () => {
+    for (const l of ["res.setHeader('Access-Control-Allow-Origin', '*')", 'Access-Control-Allow-Origin: "*"', 'app.add_middleware(CORSMiddleware, allow_origins=["*"])', "app.enableCors({ origin: '*' })", 'CORS_ALLOW_ALL_ORIGINS = True']) assert.equal(lineHits('cors-wildcard', 'src/a.ts', l), 1, l);
+    for (const l of ["app.enableCors({ origin: ['https://example.com'] })", "if (origins.includes('*')) throw new Error('CORS * is not allowed')", 'allow_origins=settings.origins', "res.setHeader('Access-Control-Allow-Origin', origin)"]) assert.equal(lineHits('cors-wildcard', 'src/a.ts', l), 0, l);
+  });
+
+  test('tar-extractall：只在用了 tarfile 的 .py 檔、沒有 filter 時擋', () => {
+    const tar = 'import tarfile\n';
+    assert.equal(lineHits('tar-extractall', 'a.py', '    tf.extractall(out)', tar), 1);
+    assert.equal(lineHits('tar-extractall', 'a.py', '    tf.extractall(out, filter="data")', tar), 0);
+    assert.equal(lineHits('tar-extractall', 'a.py', '    zf.extractall(out)', 'import zipfile\n'), 0, 'zipfile 不適用');
+    assert.equal(lineHits('tar-extractall', 'a.js', 'x.extractall(out)', tar), 0);
+  });
+
+  test('文件裡的範例不檢查；code-check:allow 放行那一行', () => {
+    assert.equal(lineHits('cors-wildcard', 'docs/a.md', 'Access-Control-Allow-Origin: "*"'), 0);
+    assert.equal(lineHits('cors-wildcard', '.cursor/rules/a.mdc', "origin: '*'"), 0);
+    assert.equal(lineHits('cors-wildcard', 'src/a.ts', "app.enableCors({ origin: '*' }) // code-check:allow 本機開發用"), 0);
+  });
+});
+
+describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
+  const setup = (t) => {
+    const dir = makeSandbox(t);
+    sync(dir);
+    git(dir, 'init', '-q');
+    for (const [k, v] of [['user.name', 't'], ['user.email', 't@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', 'scripts/git-hooks']]) git(dir, 'config', k, v);
+    git(dir, 'add', '-A');
+    assert.equal(git(dir, 'commit', '-qm', 'init').code, 0, '範本本身不可以被擋');
+    return dir;
+  };
+  const commitFile = (dir, file, content) => {
+    write(dir, file, content);
+    git(dir, 'add', file);
+    return git(dir, 'commit', '-qm', 'x');
+  };
+
+  test('commit 建置產物 → 擋下，訊息指出檔案與做法', (t) => {
+    const r = commitFile(setup(t), 'dist/app.exe', 'MZ');
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /dist\/app\.exe/);
+    assert.match(r.out, /codeDisable/);
+  });
+
+  test('CORS 全開 → 擋下；加 code-check:allow → 通過', (t) => {
+    const dir = setup(t);
+    assert.notEqual(commitFile(dir, 'src/main.ts', "app.enableCors({ origin: '*' });\n").code, 0);
+    assert.equal(commitFile(dir, 'src/main.ts', "app.enableCors({ origin: '*' }); // code-check:allow 本機工具\n").code, 0);
+  });
+
+  test('codeDisable 關掉內建規則；code 加專案自己的規則', (t) => {
+    const dir = setup(t);
+    const f = '.claude/hooks/project-rules.json';
+    const rules = JSON.parse(read(dir, f));
+    write(dir, f, JSON.stringify({ ...rules, codeDisable: ['cors-wildcard'], code: [{ pattern: '\\bconsole\\.log\\(', files: '\\.ts$', reason: 'no console', bad: ['console.log(1)'], good: ['logger.log(1)'] }] }));
+    git(dir, 'add', f);
+    assert.equal(git(dir, 'commit', '-qm', 'rules').code, 0);
+    assert.equal(commitFile(dir, 'src/a.ts', "app.enableCors({ origin: '*' });\n").code, 0, '關掉的規則不擋');
+    const r = commitFile(dir, 'src/b.ts', 'console.log(1);\n');
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /no console/);
+  });
+});
+
+describe('自我檢查驗證專案的 code 規則', () => {
+  const check = (dir) => runNode(path.join(dir, 'scripts', 'check-guardrails.mjs'), [], { cwd: dir });
+  const withRules = (t, extra) => {
+    const dir = makeSandbox(t);
+    const f = path.join(dir, '.claude', 'hooks', 'project-rules.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...extra }));
+    return check(dir);
+  };
+  const GOOD = { pattern: '\\bconsole\\.log\\(', reason: 'r', bad: ['console.log(1)'], good: ['logger.log(1)'] };
+
+  test('寫對 → 通過', (t) => assert.equal(withRules(t, { code: [GOOD] }).code, 0));
+  for (const [name, extra, message] of [
+    ['pattern 抓不到自己的 bad 例子', { code: [{ ...GOOD, pattern: 'zzz' }] }, /應該被擋/],
+    ['太寬，連 good 例子都擋', { code: [{ ...GOOD, pattern: 'log' }] }, /不該被擋/],
+    ['沒有例子', { code: [{ ...GOOD, good: [] }] }, /缺少 bad 或 good/],
+    ['正規表示式寫錯', { code: [{ ...GOOD, pattern: '(' }] }, /寫錯了/],
+    ['codeDisable 寫了不存在的 id', { codeDisable: ['nope'] }, /不存在的規則 id/],
+  ]) {
+    test(`抓得到：${name}`, (t) => {
+      const r = withRules(t, extra);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, message);
+    });
+  }
+});

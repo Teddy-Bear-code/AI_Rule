@@ -57,7 +57,7 @@ description: 部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法�
 
 - **症狀**：clone 很慢，`.git` 好幾百 MB
 - **原因**：第一個 commit 前沒有 `.gitignore`，exe、`dist/`、`__pycache__/` 被 commit；之後 untrack 也不會讓歷史變小
-- **解法**：第一個 commit 前就建好 `.gitignore`；已經進去的只能改寫歷史（要所有人重新 clone）
+- **解法**：第一個 commit 前就建好 `.gitignore`；已經進去的只能改寫歷史（要所有人重新 clone）；🛡️ 常見產物由 [code-checks.md](../shared/code-checks.md) 的 commit 檢查擋
 
 ### CI 步驟的名字說有檢查，其實沒有
 

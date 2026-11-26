@@ -3,7 +3,7 @@ description: "詳細指南：規則維護（Context Engineering）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:08f62db163e9 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:ed59c183aea3 -->
 
 # 規則維護（Context Engineering）
 
@@ -34,7 +34,7 @@ alwaysApply: false
                   └─ 否（範例、原因、檢查清單）→ .claude/docs/<area>/，從 rules 連過去
 ```
 
-- **能用程式擋就用程式擋**：hook、lint、check 腳本 > 文字規則。擋得住之後，規則只留一句「🛡️ 由 X 擋」
+- **能用程式擋就用程式擋**：hook、lint、check 腳本 > 文字規則。擋得住之後，規則只留一句「🛡️ 由 X 擋」；程式碼裡文字就看得出來的問題，加進 commit 時的檢查（[code-checks.md](code-checks.mdc)）
 - rules 只放 MUST / MUST NOT 與 1–2 行錯誤示範；完整範例放 docs
 - 新增「使用者要求」的規則時寫上日期與起因（例：「2026-11-20 使用者要求：…」），日後才知道為什麼
 

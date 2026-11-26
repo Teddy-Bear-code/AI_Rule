@@ -57,7 +57,7 @@ description: Deploy and script gotchas: set -e swallows error messages, CLI usag
 
 - **Symptom**: clone is slow, `.git` is several hundred MB
 - **Cause**: there was no `.gitignore` before the first commit, so exe files, `dist/`, and `__pycache__/` were committed; untracking them later does not make the history smaller
-- **Fix**: set up `.gitignore` before the first commit; anything already committed can only be removed by rewriting history (everyone has to re-clone)
+- **Fix**: set up `.gitignore` before the first commit; anything already committed can only be removed by rewriting history (everyone has to re-clone); 🛡️ common artifacts are blocked by the commit check in [code-checks.md](../shared/code-checks.md)
 
 ### The CI step's name says it checks something, but it doesn't
 

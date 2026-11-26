@@ -87,10 +87,11 @@ rule/
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
+    │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
     │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
-    │   └── git-hooks/                  # pre-commit（機密掃描 + 防護自我檢查 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
+    │   └── git-hooks/                  # pre-commit（機密掃描 + 程式碼檢查 + 防護自我檢查 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
     └── .cursor/              # 由 sync 產生，不要手改
         └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/
 ```
@@ -164,11 +165,11 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    node scripts/sync-cursor-rules.mjs
    ```
    建議在 `package.json` 加 `"sync:rules": "node scripts/sync-cursor-rules.mjs"`、`"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`
-5. **啟用 git hooks**（`pre-commit`：機密掃描 + 防護自我檢查 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
+5. **啟用 git hooks**（`pre-commit`：機密掃描 + 程式碼檢查 + 防護自我檢查 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg。guard hook 會自動保護 `core.hooksPath` 指到的目錄；Edit 工具的保護要把 `.claude/settings.json` 的 `Edit(./scripts/git-hooks/**)` 改成你的 hooks 目錄
+   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/check-staged-code.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg。guard hook 會自動保護 `core.hooksPath` 指到的目錄；Edit 工具的保護要把 `.claude/settings.json` 的 `Edit(./scripts/git-hooks/**)` 改成你的 hooks 目錄
    - 團隊有人用 macOS / Linux 時，commit 這些檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
      ```bash
      git add scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
@@ -245,6 +246,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/sync-cursor-rules.test.mjs` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
 | `tests/hooks.test.mjs` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
+| `tests/check-staged-code.test.mjs` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
 | `tests/check-guardrails.test.mjs` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/i18n.test.mjs` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
 | `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
@@ -252,9 +254,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.11.1 — 2026-11-26，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），39/39，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.12.0 — 2026-11-26，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），39/39，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.11.1 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.12.0 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段

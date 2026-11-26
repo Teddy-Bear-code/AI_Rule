@@ -3,7 +3,7 @@ description: "詳細指南：Web 資安：登入、限流、webhook、上線設�
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/web-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b0868d375a58 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/web-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:cd1358417090 -->
 
 # Web 資安：登入、限流、webhook、上線設定
 
@@ -48,7 +48,7 @@ Redis 等外部服務斷線時，限流與鎖要決定 fail open（放行）還�
 啟動時檢查設定，**遇到下列情況直接拒絕啟動**，不要只印警告：
 
 - secret 是預設值、太短、或是 `CHANGE_ME` 這類佔位字
-- CORS 允許所有來源（`*`）
+- CORS 允許所有來源（`*`）（🛡️ 寫進程式碼時由 [code-checks.md](../shared/code-checks.mdc) 的 commit 檢查擋）
 - 外部服務設成離線 / mock / echo 模式
 - 多台實例卻用本機磁碟存上傳檔
 - 管理後台沒有 IP 白名單（如果架構需要）

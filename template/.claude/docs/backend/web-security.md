@@ -41,7 +41,7 @@ Redis 等外部服務斷線時，限流與鎖要決定 fail open（放行）還�
 啟動時檢查設定，**遇到下列情況直接拒絕啟動**，不要只印警告：
 
 - secret 是預設值、太短、或是 `CHANGE_ME` 這類佔位字
-- CORS 允許所有來源（`*`）
+- CORS 允許所有來源（`*`）（🛡️ 寫進程式碼時由 [code-checks.md](../shared/code-checks.md) 的 commit 檢查擋）
 - 外部服務設成離線 / mock / echo 模式
 - 多台實例卻用本機磁碟存上傳檔
 - 管理後台沒有 IP 白名單（如果架構需要）

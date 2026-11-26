@@ -27,7 +27,7 @@ Must every conversation know it? (forbidden items, top principles, project facts
                   └─ No (examples, reasons, checklists) → .claude/docs/<area>/, linked from rules
 ```
 
-- **If code can block it, use code**: hook, lint, check script > text rule. Once it's blocked, the rule keeps only one line: "🛡️ enforced by X"
+- **If code can block it, use code**: hook, lint, check script > text rule. Once it's blocked, the rule keeps only one line: "🛡️ enforced by X". Problems you can spot in the code from the text alone go into the commit-time check ([code-checks.md](code-checks.md))
 - rules contain only MUST / MUST NOT and 1–2 lines of wrong examples; full examples go in docs
 - When adding a rule "requested by the user", include the date and cause (e.g. "2026-11-20 requested by the user: …"), so you know why later
 

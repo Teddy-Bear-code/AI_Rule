@@ -22,7 +22,7 @@ File names and fields like `output_name` from the user **must never be joined in
 ## 3. Extracting archives
 
 - MUST: limit the **total extracted size** and the **number of files**, and filter paths (prevent zip slip: archive entries with `../` paths)
-- Python `tarfile`: `extractall(filter="data")` (not the default before 3.14); for `zipfile`, check every member's path yourself
+- Python `tarfile`: `extractall(filter="data")` (not the default before 3.14); for `zipfile`, check every member's path yourself (🛡️ tarfile without filter is blocked by the commit check in [code-checks.md](../shared/code-checks.md))
 - Extract into a dedicated temp directory; delete the whole directory when done
 
 ## 4. Temp file lifecycle

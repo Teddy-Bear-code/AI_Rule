@@ -22,7 +22,7 @@
 ## 3. 壓縮檔解開
 
 - MUST：限制解開後的**總大小**、**檔案數量**，並過濾路徑（防止 zip slip：壓縮檔內含 `../` 的路徑）
-- Python `tarfile`：`extractall(filter="data")`（3.14 以前不是預設）；`zipfile` 要自己檢查每個成員的路徑
+- Python `tarfile`：`extractall(filter="data")`（3.14 以前不是預設）；`zipfile` 要自己檢查每個成員的路徑（🛡️ tarfile 沒有 filter 時由 [code-checks.md](../shared/code-checks.md) 的 commit 檢查擋）
 - 解開到專用的暫存目錄，處理完整個刪除
 
 ## 4. 暫存檔的生命週期

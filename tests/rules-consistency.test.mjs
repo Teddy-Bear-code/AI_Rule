@@ -234,10 +234,10 @@ describe('規則與 settings.json 一致', () => {
     const shipped = JSON.parse(read(T, '.claude/hooks/project-rules.json'));
     const keys = ['guard', 'secret', 'notSecret'];
     assert.deepEqual(Object.keys(example), keys);
-    assert.deepEqual(Object.keys(shipped).filter((k) => !k.startsWith('_')), ['guardMode', ...keys]);
+    assert.deepEqual(Object.keys(shipped).filter((k) => !k.startsWith('_')), ['guardMode', ...keys, 'code', 'codeDisable']);
     assert.equal(shipped.guardMode, 'follow', '範本預設跟著 Claude Code 的模式');
     for (const k of keys) assert.deepEqual(shipped[k], [], '範本出貨時是空的');
-    assert.deepEqual(Object.keys(shipped['_範例']), keys);
+    assert.deepEqual(Object.keys(shipped['_範例']), [...keys, 'code', 'codeDisable']);
     const readBy = { guard: 'guard-dangerous-commands.mjs', secret: 'block-inline-secrets.mjs', notSecret: 'block-inline-secrets.mjs' };
     for (const [k, f] of Object.entries(readBy)) assert.ok(read(T, `.claude/hooks/${f}`).includes(`projectRules('${k}')`), `${f} 沒有讀 ${k}`);
   });

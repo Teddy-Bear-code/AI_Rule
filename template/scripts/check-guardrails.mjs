@@ -122,6 +122,27 @@ function checkPatternRules(list, key, hook, expected) {
   });
 }
 
+/** project-rules.json 的 code（commit 時的程式碼檢查）與 codeDisable */
+function checkCodeRules(rules) {
+  const builtin = ['build-artifacts', 'cors-wildcard', 'tar-extractall'];
+  for (const id of rules.codeDisable ?? []) if (!builtin.includes(id)) problems.push(`project-rules.json 的 codeDisable 有不存在的規則 id：${id}（可用：${builtin.join('、')}）`);
+  if (rules.code !== undefined && !Array.isArray(rules.code)) return problems.push('project-rules.json 的 code 必須是陣列');
+  (rules.code ?? []).forEach((rule, i) => {
+    const label = `project-rules.json 的 code[${i}]`;
+    let re;
+    try {
+      re = new RegExp(rule?.pattern);
+      if (!rule?.pattern || !rule.reason) throw new Error('缺少 pattern 或 reason');
+      if (rule.files) new RegExp(rule.files);
+    } catch (e) {
+      return problems.push(`${label} 寫錯了：${e.message}`);
+    }
+    if (!Array.isArray(rule.bad) || !rule.bad.length || !Array.isArray(rule.good) || !rule.good.length) return problems.push(`${label} 缺少 bad 或 good 例子（至少各 1 個）`);
+    for (const b of rule.bad) if (!re.test(b)) problems.push(`${label}：「${b}」應該被擋，但 pattern 沒有符合`);
+    for (const g of rule.good) if (re.test(g)) problems.push(`${label}：「${g}」不該被擋，但 pattern 符合了（太寬）`);
+  });
+}
+
 /** 專案自訂的 core.hooksPath：shell 修改要先詢問；Edit 工具的保護在 settings.json，要自己改 */
 function checkCustomHooksPath() {
   const r = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd: ROOT, encoding: 'utf8', timeout: 5000 });
@@ -157,7 +178,7 @@ function checkProjectRules() {
   }
   if (rules.guardMode !== undefined && !['follow', 'strict'].includes(rules.guardMode)) problems.push(`project-rules.json 的 guardMode 只能是 "follow" 或 "strict"，目前是 ${JSON.stringify(rules.guardMode)}`);
   checkRelaxedMode(rules.guardMode === 'strict');
-  for (const key of ['guard', 'secret', 'notSecret']) {
+  for (const key of ['guard', 'secret', 'notSecret', 'code', 'codeDisable']) {
     if (rules[key] !== undefined && !Array.isArray(rules[key])) {
       problems.push(`project-rules.json 的 ${key} 必須是陣列`);
       return;
@@ -165,6 +186,7 @@ function checkProjectRules() {
   }
   checkPatternRules(rules.guard ?? [], 'guard', GUARD, 'ask');
   checkPatternRules(rules.secret ?? [], 'secret', SECRETS, 'deny');
+  checkCodeRules(rules);
   (rules.notSecret ?? []).forEach((rule, i) => {
     const label = `project-rules.json 的 notSecret[${i}]`;
     if (typeof rule?.name !== 'string' || !/^[A-Z0-9_]+$/i.test(rule.name) || !rule.reason) problems.push(`${label} 要有 name（完整的變數名）與 reason，例：{ "name": "MY_FEATURE_KEY", "reason": "原因" }`);

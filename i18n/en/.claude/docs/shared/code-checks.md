@@ -1,0 +1,28 @@
+# Code checks at commit time
+
+> 🛡️ `scripts/check-staged-code.mjs` runs in pre-commit, scans **what is being added in this commit**, and blocks problems you can spot from the text alone.
+
+## Built-in rules
+
+| id | Blocks | Why |
+|---|---|---|
+| `build-artifacts` | Build artifacts such as exe, dll, msi, pyc, pyz, apk, ipa, `node_modules/`, `__pycache__/` | Once in git history they can't be removed, and the repo stays large |
+| `cors-wildcard` | `Access-Control-Allow-Origin: *`, `allow_origins=["*"]`, `origin: '*'` | Any website can call the API with the user's identity (see [web-security.md](../backend/web-security.md)) |
+| `tar-extractall` | In Python files that use `tarfile`, `extractall()` without `filter` | A `../` path inside the archive writes anywhere (see [file-handling.md](../backend/file-handling.md)) |
+
+- Only patterns that **almost never misfire** are included: checked against the full git history of real projects with no false positives; examples inside Markdown and other docs are not checked
+- Things that need context (does subprocess have a timeout, is the file name sanitized, is claiming a reward atomic) are not here; they rely on the AI following the rules, code review, and tests
+
+## Exceptions
+
+- A line that is definitely fine: add a `code-check:allow` comment
+- A whole rule doesn't fit this project: add the rule id to `codeDisable` in `.claude/hooks/project-rules.json` (e.g. `["cors-wildcard"]`)
+- ❌ Don't skip it with `git commit --no-verify`
+
+## Adding the project's own rules
+
+Add an entry to `code` in `project-rules.json` (follow the example in the file), **only with the user's approval**:
+
+- `pattern`: matched against each added line (regular expression); `files`: limits which file names (optional)
+- `bad` (examples to block) and `good` (similar examples not to block) are **required**; 🛡️ `check-guardrails.mjs` verifies them
+- Keep the match narrow: if it blocks too much, people start skipping the check
