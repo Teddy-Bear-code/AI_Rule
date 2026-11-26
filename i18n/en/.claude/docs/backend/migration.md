@@ -63,3 +63,10 @@ When renaming a column, changing a type, or dropping a column, use expand → sw
 ## Pitfall: idempotent migrations
 
 Migrations using `IF NOT EXISTS` / `CREATE OR REPLACE` get recorded as "successful" even on an old schema. When you clean up and rebuild the migrations table, account for these too, or the next migrate will skip them.
+
+## Migrations hold schema only
+
+- Migrations change structure only; business data (price tables, default settings) goes in seeds or the admin panel. ❌ Do not put it in a migration (once someone changes it in the admin panel, a rerun overwrites it)
+- Parts the migration tool cannot manage (partial indexes, `REVOKE`, extensions, hand-written SQL): apply them **idempotently** at deploy time and write them into the deploy process; do not rely on someone remembering
+- CI must run all migrations + seeds from an **empty DB**: a later migration that drops a column default can break the seed, and only a run from scratch finds it
+- New values added to a DB enum go at the end; when you need ordering (e.g. levels), use a sort-order constant in code. ❌ Do not rely on the enum's order in the DB

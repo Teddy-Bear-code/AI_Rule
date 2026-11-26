@@ -17,6 +17,9 @@ paths:
 | CREATE / UPDATE / DELETE | [audit-log.md](../docs/backend/audit-log.md) | Broken audit log |
 | Migration | [migration.md](../docs/backend/migration.md) | Wrong execution order |
 | Testing endpoints | [dev-server-testing.md](../docs/backend/dev-server-testing.md) | Reporting a pass based only on 200 |
+| Receiving files, temp files, calling external programs | [file-handling.md](../docs/backend/file-handling.md) | Writes to arbitrary paths, running out of memory, hung processes |
+| Login, rate limiting, webhooks, production config | [web-security.md](../docs/backend/web-security.md) | Brute-force attacks, stolen tokens, going live with default passwords |
+| Points, rewards, leaderboards, game values | [points-and-rewards.md](../docs/backend/points-and-rewards.md) | Rewards claimed twice, values inflated |
 
 ## Architecture (Feature-First)
 

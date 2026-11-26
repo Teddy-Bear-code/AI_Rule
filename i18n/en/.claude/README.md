@@ -22,10 +22,10 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 │   ├── mobile.md          # paths: mobile/** (mobile only)
 │   └── plan-docs.md       # paths: docs/plan/**
 ├── docs/                  # detailed guides (examples, reasons, checklists; read on demand, not loaded automatically)
-│   ├── backend/   api-conventions, audit-log, migration, dev-server-testing
+│   ├── backend/   api-conventions, audit-log, migration, dev-server-testing, file-handling, web-security, points-and-rewards
 │   ├── frontend/  forms-and-input, ui-mockups
 │   ├── mobile/    pwa
-│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security
+│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability
 │   └── gotchas/   pitfalls we've hit: README (index) + one file per topic (windows, javascript-typescript, nestjs, postgresql, frontend, deploy-and-scripts)
 └── skills/
     └── validate-plan/     # /validate-plan <plan file>

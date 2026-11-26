@@ -1,5 +1,5 @@
 ---
-description: JavaScript / TypeScript / build gotchas: String.replace eats $$, toISOString date off by one day, tsBuildInfo stops tsc from emitting, esbuild does not support emitDecoratorMetadata
+description: JavaScript / TypeScript / build gotchas: String.replace eats $$, toISOString date off by one day, tsBuildInfo stops tsc from emitting, esbuild does not support emitDecoratorMetadata, regex \b next to Chinese text, monorepo resolves to .d.ts, generators rewrite line endings
 ---
 
 # JavaScript / TypeScript / Build Gotchas
@@ -42,3 +42,22 @@ description: JavaScript / TypeScript / build gotchas: String.replace eats $$, to
 - **Symptom**: `ReferenceError: exports is not defined in ES module scope`
 - **Cause**: every `.js` file in the whole directory tree is treated as ESM
 - **Fix**: put a `package.json` containing `{"type": "commonjs"}` in the output directory (Node uses the nearest one)
+
+### Regex `\b` never matches next to Chinese text
+
+- **Symptom**: matching Chinese text with `\b<keyword>\b` never finds a match
+- **Cause**: `\b` only recognizes letters, digits, and underscores; Chinese characters do not count as word boundaries
+- **Fix**: for Chinese, check the characters before and after (e.g. `(?<![\p{L}])` with the `u` flag), or just use `includes`
+
+### A monorepo shared package becomes `.d.ts` at runtime
+
+- **Symptom**: compiles fine, but at runtime the module is not found, or the import resolves to a type declaration file
+- **Cause**: tsconfig `paths` or the package's `exports` point to type files, and the runtime resolves them as given
+- **Fix**: point the runtime conditions in `exports` to the compiled `.js`, and put types under the `types` condition
+
+### A code generator rewrites line endings and indentation for the whole file
+
+- **Symptom**: you change one line, but the diff covers the whole file
+- **Cause**: the generator rewrites the file with fixed line endings and indentation
+- **Fix**: make the generator keep the file's existing line endings (`\r\n` / `\n`) and indentation
+- **How to tell**: the line count in `git diff --stat` is far larger than the actual change

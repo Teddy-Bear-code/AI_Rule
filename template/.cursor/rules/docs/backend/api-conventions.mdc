@@ -3,7 +3,7 @@ description: "詳細指南：API Conventions（回應格式、錯誤、分頁、
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/api-conventions.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:57ba32baedb0 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/api-conventions.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:8638032204a4 -->
 
 # API Conventions（回應格式、錯誤、分頁、Swagger）
 
@@ -123,6 +123,13 @@ export class OrdersController {
 - [ ] 寫入型：idempotency、optimistic lock（更新）、transaction、audit log
 - [ ] DTO 驗證規則與 Swagger 一致
 - [ ] 錯誤回應有文件化，業務錯誤有 `code` 與中文訊息
+- [ ] 收檔案、呼叫外部程式：照 [file-handling.md](file-handling.mdc)；登入、webhook、限流：照 [web-security.md](web-security.mdc)
 - [ ] 列表有分頁、排序白名單、穩定第二鍵
 - [ ] 跑 `pnpm gen:api`，所有前端 app build 通過
 - [ ] curl 實測 + 讀 log
+
+## 7. 長連線（SSE / WebSocket）
+
+- 伺服器每隔一段時間（例：15 秒）送 heartbeat；客戶端超過約 3 倍時間沒收到任何資料就判定斷線
+- 「斷線」與「失敗」分開處理：斷線時如果伺服器還在產生結果，重新連上後接續，不要重新扣款或重送
+- 起因（實際專案）：半開的 TCP 連線沒有任何錯誤，畫面上的讀取圖示轉個不停

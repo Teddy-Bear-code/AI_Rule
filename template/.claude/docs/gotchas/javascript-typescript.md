@@ -1,5 +1,5 @@
 ---
-description: JavaScript / TypeScript / 建置的坑：String.replace 吃掉 $$、toISOString 日期差一天、tsBuildInfo 使 tsc 不輸出、esbuild 不支援 emitDecoratorMetadata
+description: JavaScript / TypeScript / 建置的坑：String.replace 吃掉 $$、toISOString 日期差一天、tsBuildInfo 使 tsc 不輸出、esbuild 不支援 emitDecoratorMetadata、正規表示式 \b 遇到中文、monorepo 解析到 .d.ts、產生器改掉換行
 ---
 
 # JavaScript / TypeScript / 建置的坑
@@ -42,3 +42,22 @@ description: JavaScript / TypeScript / 建置的坑：String.replace 吃掉 $$�
 - **症狀**：`ReferenceError: exports is not defined in ES module scope`
 - **原因**：整個目錄樹下的 `.js` 都被當成 ESM
 - **解法**：在輸出目錄放一個 `{"type": "commonjs"}` 的 `package.json`（Node 會找最近的一份）
+
+### 正規表示式的 `\b` 在中文旁邊不會成立
+
+- **症狀**：用 `\b關鍵字\b` 比對中文，永遠比對不到
+- **原因**：`\b` 只認英數字與底線，中文字前後不算單字邊界
+- **解法**：中文用前後字元判斷（例：`(?<![\p{L}])` 加 `u` flag），或直接 `includes`
+
+### monorepo 的共用套件在執行時變成 `.d.ts`
+
+- **症狀**：編譯通過，執行時找不到模組，或 import 到型別宣告檔
+- **原因**：tsconfig `paths` 或套件的 `exports` 指到型別檔，執行環境照著解析
+- **解法**：`exports` 的執行條件指到編譯後的 `.js`，型別放在 `types` 條件
+
+### 程式產生器改掉整個檔案的換行與縮排
+
+- **症狀**：只改一行，diff 卻是整個檔案
+- **原因**：產生器用固定的換行符號與縮排重寫檔案
+- **解法**：產生器沿用檔案原本的換行符號（`\r\n` / `\n`）與縮排
+- **判斷方式**：`git diff --stat` 的行數遠大於實際修改

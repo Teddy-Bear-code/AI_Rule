@@ -3,7 +3,7 @@ description: "Backend 核心規則（分層、API、權限、交易、錯誤、D
 globs: backend/**
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/backend.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:5f9afd70bfa0 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/backend.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b1fa57877f26 -->
 
 # Backend Core Rules
 
@@ -18,6 +18,9 @@ alwaysApply: false
 | CREATE / UPDATE / DELETE | [audit-log.md](docs/backend/audit-log.mdc) | 異動紀錄斷裂 |
 | Migration | [migration.md](docs/backend/migration.mdc) | 執行順序錯亂 |
 | 測 endpoint | [dev-server-testing.md](docs/backend/dev-server-testing.mdc) | 只看 200 就報通過 |
+| 收檔案、暫存檔、呼叫外部程式 | [file-handling.md](docs/backend/file-handling.mdc) | 任意路徑寫入、記憶體用完、行程卡死 |
+| 登入、限流、webhook、上線設定 | [web-security.md](docs/backend/web-security.mdc) | 暴力破解、token 被盜用、用預設密碼上線 |
+| 點數、獎勵、排行榜、遊戲數值 | [points-and-rewards.md](docs/backend/points-and-rewards.mdc) | 重複領獎、數值被灌爆 |
 
 ## Architecture（Feature-First）
 

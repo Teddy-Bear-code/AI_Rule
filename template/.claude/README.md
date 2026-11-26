@@ -22,10 +22,10 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── mobile.md          # paths: mobile/**（手機專屬）
 │   └── plan-docs.md       # paths: docs/plan/**
 ├── docs/                  # 詳細指南（範例、原因、檢查清單；按需查閱，不自動載入）
-│   ├── backend/   api-conventions、audit-log、migration、dev-server-testing
+│   ├── backend/   api-conventions、audit-log、migration、dev-server-testing、file-handling、web-security、points-and-rewards
 │   ├── frontend/  forms-and-input、ui-mockups
 │   ├── mobile/    pwa
-│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security
+│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability
 │   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
 └── skills/
     └── validate-plan/     # /validate-plan <計畫檔>

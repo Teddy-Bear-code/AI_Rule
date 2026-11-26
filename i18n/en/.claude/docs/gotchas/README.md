@@ -11,12 +11,12 @@ When you hit a strange build / runtime problem, **find the topic in the table be
 
 | File | Covers |
 |---|---|
-| [windows.md](windows.md) | Windows / Git Bash: processes that won't stop, heredoc, control characters, path conversion, file locks, line endings |
-| [javascript-typescript.md](javascript-typescript.md) | JS / TS / build: `$$` in `String.replace`, dates, tsBuildInfo, esbuild |
+| [windows.md](windows.md) | Windows / Git Bash: processes that won't stop, heredoc, control characters, path conversion, file locks, line endings, PowerShell encoding, non-ASCII paths |
+| [javascript-typescript.md](javascript-typescript.md) | JS / TS / build: `$$` in `String.replace`, dates, tsBuildInfo, esbuild, `\b` next to Chinese text, monorepo resolution |
 | [nestjs.md](nestjs.md) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.md) | PostgreSQL: bigint, string comparison, function overload, snake_case |
 | [frontend.md](frontend.md) | React / Radix / React Hook Form / TanStack Query / i18n |
-| [deploy-and-scripts.md](deploy-and-scripts.md) | Deploy, shell scripts, config rollback, concurrency and releasing resources |
+| [deploy-and-scripts.md](deploy-and-scripts.md) | Deploy, shell scripts, config rollback, concurrency and releasing resources, build artifacts, CI checks that run empty |
 
 A new topic that does not fit any file above → create a new file (name it in English kebab-case) and **add a row to this table**.
 

@@ -1,5 +1,5 @@
 ---
-description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap
+description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap, build reuses old artifacts, artifacts in git history, CI checks that run empty
 ---
 
 # Deploy and Script Gotchas
@@ -46,3 +46,21 @@ description: Deploy and script gotchas: set -e swallows error messages, CLI usag
 - **Symptom**: on the server, a migration ran against a different database
 - **Cause**: the server has no `.env`; config comes from environment variables, but the script only reads `.env`
 - **Fix**: for scripts that run on the server, always prefer `process.env`; use `.env` only as local defaults
+
+### Build script reuses old artifacts
+
+- **Symptom**: the installer contains an old version
+- **Cause**: the script skips the build when it sees files already in `dist/`
+- **Fix**: rebuild every time, or compare version numbers. ❌ Do not decide whether to build based on "the file exists"
+
+### Build artifacts ended up in git history
+
+- **Symptom**: clone is slow, `.git` is several hundred MB
+- **Cause**: there was no `.gitignore` before the first commit, so exe files, `dist/`, and `__pycache__/` were committed; untracking them later does not make the history smaller
+- **Fix**: set up `.gitignore` before the first commit; anything already committed can only be removed by rewriting history (everyone has to re-clone)
+
+### The CI step's name says it checks something, but it doesn't
+
+- **Symptom**: you assumed CI would block it, and only found out when something broke that the step had always run empty
+- **Cause**: the directory or file path being checked is mistyped or does not exist, and the script passes when it finds nothing
+- **Fix**: every CI check needs proof that it fails when something is deliberately broken; scripts must error when a path they reference does not exist

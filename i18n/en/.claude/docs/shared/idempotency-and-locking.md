@@ -90,3 +90,9 @@ await this.dataSource.transaction(async (manager) => {
 ## 4. Async results + cancellable operations
 
 The user clicks "Cancel" while async work (e.g. image compression) is still running: on cancel, increment a generation counter; when the async result comes back and the generation has changed, discard it, or the cancelled data gets added back.
+
+## 5. Operations that outlast the lock, multiple instances
+
+- A lock held for an entire stream (LLM response, long-running export) must be **renewed periodically** (e.g. in Redis, a Lua script that checks the holder and then extends the TTL); if the TTL is shorter than the operation, the lock expires midway and the user is charged twice
+- Schedules and background jobs written inside the API process run twice when you start two instances → use a distributed lock, or split them into a separate worker (see [observability.md](observability.md))
+- "Giving out" actions such as granting points or claiming rewards are even easier to duplicate than charges; see [points-and-rewards.md](../backend/points-and-rewards.md) for how to handle them

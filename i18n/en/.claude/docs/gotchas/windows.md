@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings
+description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks
 ---
 
 # Windows / Git Bash Gotchas
@@ -54,3 +54,23 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
   *.patch -text
   *.png binary
   ```
+
+### PowerShell 5.1 encoding: Chinese text garbled, `.env` not read
+
+- **Symptom**: Chinese text read by a script comes out garbled; dotenv cannot read the first variable
+- **Cause**: in PowerShell 5.1, `Get-Content` / `Set-Content` default to the system ANSI encoding; UTF-8 files it writes carry a BOM, and dotenv treats the BOM as part of the variable name
+- **Fix**: add `-Encoding utf8` for both reads and writes; save `.env` as UTF-8 **without a BOM**
+- **How to tell**: check in a hex viewer whether the file starts with `EF BB BF`
+
+### Native builds fail on non-ASCII paths
+
+- **Symptom**: Android / native module builds fail, or Node's `fs.cpSync` crashes outright
+- **Cause**: some native toolchains cannot handle paths that contain Chinese characters or spaces
+- **Fix**: put the project in a path with only letters and digits (e.g. `D:\\dev\\app`)
+- **Prevention**: state the path restriction in the README's environment requirements
+
+### Files locked (EPERM), temp files keep piling up
+
+- **Symptom**: `EPERM` when regenerating the ORM client; the temp folder keeps growing
+- **Cause**: a dev server that is still running locks the native module (`.dll`), and the failed regeneration leaves temp files behind
+- **Fix**: stop the dev server before regenerating; delete leftover temp files with the project's cleanup script

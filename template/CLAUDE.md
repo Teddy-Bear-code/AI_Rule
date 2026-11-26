@@ -109,6 +109,8 @@
 | 測 backend endpoint | [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md) | 只看 HTTP 200 就報通過 |
 | 新頁面 / 新功能畫面 | [ui-mockups.md](.claude/docs/frontend/ui-mockups.md) | 沒給使用者選就做、改這邊壞另一邊 |
 | 表單 / 搜尋框 | [forms-and-input.md](.claude/docs/frontend/forms-and-input.md) | 中文輸入法壞掉、表單值被清空 |
+| 收檔案、登入、webhook、點數獎勵 | 後端規則的必讀表（[backend.md](.claude/rules/backend.md)） | 任意路徑寫入、暴力破解、重複領獎 |
+| 上線、背景工作、備份 | [observability.md](.claude/docs/shared/observability.md) | 出事沒人知道、排程跑兩次、備份還原不了 |
 | 拆 commit | [commit-split.md](.claude/docs/shared/commit-split.md) | 出事時無法單獨回退 |
 | 奇怪的建置 / 執行問題 | [gotchas/README.md](.claude/docs/gotchas/README.md)（先看索引，只讀相關主題） | 重踩已知的坑 |
 

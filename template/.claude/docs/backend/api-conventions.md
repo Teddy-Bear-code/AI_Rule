@@ -116,6 +116,13 @@ export class OrdersController {
 - [ ] 寫入型：idempotency、optimistic lock（更新）、transaction、audit log
 - [ ] DTO 驗證規則與 Swagger 一致
 - [ ] 錯誤回應有文件化，業務錯誤有 `code` 與中文訊息
+- [ ] 收檔案、呼叫外部程式：照 [file-handling.md](file-handling.md)；登入、webhook、限流：照 [web-security.md](web-security.md)
 - [ ] 列表有分頁、排序白名單、穩定第二鍵
 - [ ] 跑 `pnpm gen:api`，所有前端 app build 通過
 - [ ] curl 實測 + 讀 log
+
+## 7. 長連線（SSE / WebSocket）
+
+- 伺服器每隔一段時間（例：15 秒）送 heartbeat；客戶端超過約 3 倍時間沒收到任何資料就判定斷線
+- 「斷線」與「失敗」分開處理：斷線時如果伺服器還在產生結果，重新連上後接續，不要重新扣款或重送
+- 起因（實際專案）：半開的 TCP 連線沒有任何錯誤，畫面上的讀取圖示轉個不停

@@ -63,3 +63,10 @@ SELECT indexname, indexdef FROM pg_indexes WHERE tablename = '<table>';
 ## 冪等 migration 的陷阱
 
 `IF NOT EXISTS` / `CREATE OR REPLACE` 的 migration 在舊 schema 上會「成功地」被記錄。清理 migrations 紀錄表重建時，要連這些一起考慮，否則下次 migrate 會跳過它們。
+
+## migration 只放 schema
+
+- migration 只改結構；業務資料（價格表、預設設定）放 seed 或後台，❌ 不要寫在 migration 裡（之後在後台改了，重跑會被蓋回去）
+- migration 工具管不到的部分（部分索引、`REVOKE`、extension、手寫 SQL）：部署時用**冪等**的方式套用，並寫在部署流程裡，不要靠人記得
+- CI 要從**空的 DB** 跑完全部 migration + seed：後面的 migration 拿掉欄位預設值，可能讓 seed 壞掉，只有從頭跑才發現
+- DB enum 新增的值會排在最後；需要排序（例：等級）時用程式裡的排序常數，❌ 不要依賴 enum 在 DB 裡的順序

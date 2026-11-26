@@ -116,6 +116,13 @@ export class OrdersController {
 - [ ] Write endpoints: idempotency, optimistic lock (updates), transaction, audit log
 - [ ] DTO validation rules match Swagger
 - [ ] Error responses are documented; business errors have a `code` and a user-facing message
+- [ ] Receiving files, calling external programs: follow [file-handling.md](file-handling.md); login, webhooks, rate limiting: follow [web-security.md](web-security.md)
 - [ ] Lists have pagination, a sort whitelist, and a stable secondary key
 - [ ] Run `pnpm gen:api`; every frontend app builds
 - [ ] Test with curl + read the log
+
+## 7. Long-lived connections (SSE / WebSocket)
+
+- The server sends a heartbeat at a fixed interval (e.g. 15 seconds); the client treats the connection as dropped if it receives no data for about 3 times that interval
+- Handle "disconnected" and "failed" separately: if the server is still producing the result when the connection drops, resume after reconnecting; do not charge again or resend
+- Origin (real project): a half-open TCP connection produced no error at all, and the loading spinner on screen kept spinning forever

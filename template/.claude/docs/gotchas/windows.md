@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符
+description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖
 ---
 
 # Windows / Git Bash 的坑
@@ -54,3 +54,23 @@ description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、
   *.patch -text
   *.png binary
   ```
+
+### PowerShell 5.1 的編碼：中文變亂碼、`.env` 讀不到
+
+- **症狀**：腳本讀出來的中文是亂碼；dotenv 讀不到第一個變數
+- **原因**：PowerShell 5.1 的 `Get-Content` / `Set-Content` 預設用系統 ANSI 編碼；用它寫出的 UTF-8 檔案帶 BOM，dotenv 會把 BOM 當成變數名稱的一部分
+- **解法**：讀寫都加 `-Encoding utf8`；`.env` 要存成**沒有 BOM** 的 UTF-8
+- **判斷方式**：用 hex 檢視器看檔案開頭是不是 `EF BB BF`
+
+### 原生建置在非 ASCII 路徑失敗
+
+- **症狀**：Android / 原生模組建置失敗，或 Node 的 `fs.cpSync` 直接當掉
+- **原因**：部分原生工具鏈處理不了含中文或空白的路徑
+- **解法**：專案放在只有英數字的路徑（例：`D:\\dev\\app`）
+- **防再犯**：README 的環境需求寫明路徑限制
+
+### 檔案被鎖住（EPERM）、暫存檔一直增加
+
+- **症狀**：重新產生 ORM client 時出現 `EPERM`；暫存資料夾越來越大
+- **原因**：還在執行的開發伺服器鎖住了原生模組（`.dll`），重新產生失敗時留下暫存檔
+- **解法**：先停掉開發伺服器再重新產生；用專案的清理腳本刪掉殘留的暫存檔

@@ -3,7 +3,7 @@ description: "詳細指南：Idempotency Key 與 Optimistic Locking"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/idempotency-and-locking.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:a4d4c1b80da0 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/idempotency-and-locking.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:a0a99ca4c95b -->
 
 # Idempotency Key 與 Optimistic Locking
 
@@ -97,3 +97,9 @@ await this.dataSource.transaction(async (manager) => {
 ## 4. 非同步結果 + 可取消的操作
 
 非同步工作（例：圖片壓縮）進行中使用者按了「取消」：取消時把世代編號加一，非同步結果回來時世代變了就作廢，否則取消的資料會被加回去。
+
+## 5. 時間比鎖還長的操作、多台實例
+
+- 整段串流（LLM 回應、長時間匯出）都持有的鎖，要**定期續約**（例：Redis 用 Lua 比對持有者後延長 TTL）；TTL 比操作短，鎖會中途過期，使用者被扣兩次
+- 寫在 API 行程裡的排程與背景工作，開兩台實例就跑兩次 → 用分散式鎖，或拆成獨立 worker（見 [observability.md](observability.mdc)）
+- 發點數、領獎勵這類「給出去」的動作比扣款更容易重複，做法見 [points-and-rewards.md](../backend/points-and-rewards.mdc)

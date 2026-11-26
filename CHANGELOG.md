@@ -9,6 +9,23 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.10.0] - 2026-11-26
+
+從三個實際專案（原生 App、AI 對話遊戲、Python 檔案工具）的踩坑紀錄、上線審查與 git 歷史整理；每條規則都有實際發生過的證據，沒有證據的主題（遊戲引擎、網路同步等）不寫。
+
+### Added
+
+- `docs/backend/file-handling.md`：檔名不可直接組路徑、上傳大小與串流、壓縮檔限制、暫存檔一定有人刪、外部程式都要 timeout 且取消會殺子行程、本機伺服器的 Host 檢查
+- `docs/backend/web-security.md`：不信任客戶端狀態、未登入路由的 IP 限流、refresh token 原子輪替、限流與鎖 fail closed / open 的選擇、webhook HMAC、production 拒絕用開發設定啟動
+- `docs/backend/points-and-rewards.md`：發獎勵要原子領取、數值變化上限、成就對應同一場、排行榜是可重算的快取、回應帶最新餘額
+- `docs/shared/observability.md`：有告警才算監控、背景工作錯誤要回報、多台實例的排程只跑一份、備份要演練還原
+- 既有文件補充：冪等與鎖（長時間的鎖要續約）、migration（只放 schema、CI 從空 DB 跑）、API 長連線的 heartbeat、gotchas（PowerShell 編碼與 BOM、非 ASCII 路徑、`\b` 遇到中文、建置產物進 git、CI 空跑等）
+- `CLAUDE.md` 必讀表加 2 個入口、`backend.md` 必讀表加 3 個；每次載入的規則 298 / 300 行
+
+### 合併到既有專案時
+
+- 複製 4 份新文件；合併 `CLAUDE.md`、`.claude/rules/backend.md` 的必讀表與既有文件的新增段落（`--diff <檔案>` 可看差異）
+
 ## [1.9.0] - 2026-11-26
 
 ### Added
