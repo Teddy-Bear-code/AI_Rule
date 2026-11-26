@@ -36,10 +36,13 @@ node scripts/sync-cursor-rules.mjs --force  # 連被手動改過的 .mdc 也覆�
   - 真的改了：同步時會偵測到並**不覆蓋**，提示你把修改搬回 `.claude/` 後再 `--force`
 - 不要自行 commit、不要在 commit 加 AI 署名、不要把機密寫進命令列（詳見 CLAUDE.md FORBIDDEN）
 
-## Cursor 沒有的機制
+## Cursor 的防護範圍
 
-Claude Code 的 hooks（`.claude/hooks/` 的機密攔截、危險操作先詢問、開工時檢查遠端、自動同步）在 Cursor 不會執行：
-- 機密與危險指令的規則在 Cursor 側只能靠文字約束，使用 Cursor 時要特別留意
+Cursor 會讀 `.claude/settings.json` 並執行 Claude Code 的 hook（2026-11-25 在 Windows 的 Cursor CLI 實測；Cursor 編輯器沒有測）：
+- ✅ 會擋：機密寫進命令列（`block-inline-secrets.mjs` 的 deny）；讀檔工具讀機密檔（`.cursorignore`）；改規則後會自動同步
+- ❌ **不會停下來問**：`guard-dangerous-commands.mjs` 的「先詢問」在 Cursor 全自動模式（`--force` / Run Everything）不生效，危險指令只能靠文字規則與 Cursor 自己的核准設定，**不要開全自動**
+- ❌ settings.json 的 `ask` / `deny` 是 Claude Code 的權限，Cursor 不認得
+- ⚠ Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor CLI 的問題），請從 PowerShell 啟動
 - 開工前要自己 `git fetch` 確認沒有落後遠端（見 `.claude/rules/shared.md`「與遠端同步」）
 - git hooks 不分工具都會執行，在 commit 時把關：
   - `scripts/git-hooks/pre-commit`：機密掃描、`.claude` 與 `.cursor` 是否同步

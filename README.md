@@ -62,6 +62,7 @@ rule/
 └── template/                 # ← Goes into the root of your project
     ├── CLAUDE.md             # Top principles, FORBIDDEN list, project facts (to fill in)
     ├── AGENTS.md             # Entry point for Cursor / other agents
+    ├── .cursorignore         # Secret files Cursor's read tool cannot open
     ├── .claude/
     │   ├── README.md
     │   ├── settings.json     # Hooks + ask (confirm dangerous commands) + deny (secret files)
@@ -122,7 +123,7 @@ Each layer catches what the previous one misses. The e2e tests verify that layer
 | Layer | Mechanism | What it stops | Applies to |
 |---|---|---|---|
 | 1. Text rules | `CLAUDE.md` FORBIDDEN list, `.claude/rules/` | The AI knows what not to do — including following instructions hidden in files, web pages, or tool output (prompt injection) | Claude Code, Cursor |
-| 2. Permissions | `settings.json` `ask` / `deny` | Dangerous Bash commands and edits to guardrail files need confirmation; secret files (`.env*`, keys) cannot be read via Read, `cat`, or `Get-Content` | Claude Code |
+| 2. Permissions | `settings.json` `ask` / `deny` (Cursor: `.cursorignore`) | Dangerous Bash commands and edits to guardrail files need confirmation; secret files (`.env*`, keys) cannot be read via Read, `cat`, or `Get-Content` | Claude Code |
 | 3. Runtime hooks | `block-inline-secrets.mjs`, `guard-dangerous-commands.mjs` (`PreToolUse`); `check-remote-on-start.mjs` (`SessionStart`) | Secrets typed into commands; dangerous operations in **PowerShell** (which layer 2 misses), destructive SQL via DB clients, write SQL sent through **MCP tools**; **tampering with the guardrails themselves** (editing hooks / check scripts, `core.hooksPath`); obfuscated commands (base64, `-EncodedCommand`, `eval`, git aliases); starting work on a branch that is behind the remote | Claude Code |
 | 4. Git hooks | `pre-commit`, `commit-msg` | Staged secrets and `.env` files; AI attribution in commit messages; out-of-sync or hand-edited rule files | Everyone (any tool, humans too) |
 | 5. Test suite | `npm test` | Rules that contradict the actual scripts, settings, or each other | Template maintainers |
@@ -269,16 +270,17 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.7.0 — 2026-11-25, 34/34 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.8.0 — 2026-11-25, 34/34 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor has no automated tests** (no programmable CLI). Instead, Cursor's agent tests itself:
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.8.0 — 2026-11-25, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
   3. Verify: rules load by `globs` (incl. brace expansion), guides are read on demand, text rules are followed, sync & pre-commit hook work.
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 and v1.6.0 hook changes, or the v1.7.0 ones) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 and v1.6.0 hook changes, or the v1.7.0 and v1.8.0 ones) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **10 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
@@ -330,7 +332,7 @@ Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run
 ## Known Limitations
 
 - **Rule content is written in Traditional Chinese (zh-TW).** The architecture, scripts, and tests are language-agnostic.
-- **Claude Code hooks don't run in Cursor.** Secret and dangerous-command rules in Cursor rely on text alone; the git hooks (secret scan, AI attribution, sync check) still apply to every tool.
+- **Cursor runs these hooks, but not all of their effect.** Verified in Cursor CLI on Windows (the editor wasn't tested): secrets on the command line are denied, `.cursorignore` keeps secret files from the read tool (terminal commands can still read them), and rule edits sync automatically. But **"ask" is not enforced in run-everything mode**, so dangerous commands rely on text rules and Cursor's own approvals; don't run Cursor fully automatic. Launched from Git Bash on Windows, Cursor CLI blocks every shell command when any PreToolUse hook exists (a Cursor issue); start it from PowerShell. The git hooks apply to every tool.
 - **The guard hook is a list of known commands.** Tools that aren't on the list are not caught. **It also matches text, not intent:** obfuscation it has been shown to miss (base64, `-EncodedCommand`, `eval`, git aliases) now triggers a prompt, but it still can't see commands written to a script file first, git called from code (`node -e "execSync('git commit')"`), SQL inside files (`psql -f x.sql`), or non-SQL databases; searching for those words (e.g. `grep "git commit"`) may trigger a prompt. A determined bypass will succeed — the real backstop is permissions themselves: a read-only DB account, no production keys on dev machines, branch protection on `main`.
 - **Secret detection on the command line is a list too**: password flags of tools that aren't listed, or a password with no recognizable format, are not caught.
 - **Hooks fail open.** If a hook can't run (`node` not found, syntax error, timeout) or can't parse its input, the command goes through — verified in real sessions. This is deliberate, so a hook bug can't block all work; `settings.json` `ask` / `deny` and the git hooks are separate and keep working, and the pre-commit self-check refuses a commit while a hook is broken (until then, the broken hook lets everything through).

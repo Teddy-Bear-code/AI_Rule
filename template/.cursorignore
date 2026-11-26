@@ -1,0 +1,17 @@
+# Cursor 的讀檔工具讀不到這些檔案（已在 Cursor CLI 實測）；終端機指令仍讀得到。
+# 要和 .claude/settings.json 的 deny 一致。.env.example 刻意不列，因為 AI 要更新它。
+.env
+.env.local
+.env.*.local
+.env.development
+.env.dev
+.env.test
+.env.staging
+.env.stage
+.env.production
+.env.prod
+*.pem
+*.key
+id_rsa
+id_ecdsa
+id_ed25519

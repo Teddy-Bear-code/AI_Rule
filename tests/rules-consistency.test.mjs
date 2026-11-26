@@ -254,6 +254,18 @@ describe('規則與 settings.json 一致', () => {
     assert.deepEqual(['.env.example', 'backend/.env.example'].filter(denied), [], '.env.example 不可擋');
   });
 
+  test('.cursorignore 與 settings.json 的 deny 一致', () => {
+    const ignored = read(T, '.cursorignore').replace(/\r\n/g, '\n').split('\n').filter((l) => l && !l.startsWith('#'));
+    assert.deepEqual(ignored, settings.permissions.deny.map((r) => r.match(/^Read\(\.\/\*\*\/(.+)\)$/)[1]));
+  });
+
+  test('hook 的 command 不用 shell 變數（Windows 的 Cursor 用 PowerShell 執行，${VAR} 會變成空字串）', () => {
+    for (const s of [settings, JSON.parse(read(RULE_ROOT, '.claude/settings.json'))]) {
+      const cmds = Object.values(s.hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
+      assert.deepEqual(cmds.filter((c) => c.includes('$') || !c.includes('process.env.CLAUDE_PROJECT_DIR')), []);
+    }
+  });
+
   test('hooks 指到的檔案都存在', () => {
     const cmds = Object.values(settings.hooks).flat().flatMap((h) => h.hooks.map((x) => x.command));
     for (const c of cmds) {
@@ -298,7 +310,7 @@ describe('dogfooding：範本 repo 自己用範本的防護', () => {
   });
 
   test('範本的 PreToolUse / SessionStart hook 在根目錄都有註冊', () => {
-    const names = (s, event) => (s.hooks[event] ?? []).flatMap((h) => h.hooks.map((x) => path.basename(x.command.replace(/"$/, ''))));
+    const names = (s, event) => (s.hooks[event] ?? []).flatMap((h) => h.hooks.map((x) => x.command.match(/([\w-]+\.mjs)'/)[1]));
     for (const event of ['PreToolUse', 'SessionStart']) {
       assert.deepEqual(names(settings, event).filter((n) => !names(root, event).includes(n)), [], event);
     }
@@ -333,6 +345,12 @@ describe('範本版本與範例', () => {
     const version = read(T, '.claude/TEMPLATE_VERSION').trim();
     const record = { 'README.md': /\*\*Last full e2e pass:\*\* v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/, 'README.zh-TW.md': /\*\*最後一次完整 e2e 通過\*\*：v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/ };
     for (const [f, re] of Object.entries(record)) assert.equal(read(RULE_ROOT, f).match(re)?.[1], version, `${f}：跑完 npm run test:e2e 並通過後，再更新這個紀錄`);
+  });
+
+  test('README（中英）的 Cursor CLI 通過紀錄 = TEMPLATE_VERSION（發新版前要跑 npm run test:cursor）', () => {
+    const version = read(T, '.claude/TEMPLATE_VERSION').trim();
+    const record = { 'README.md': /Last pass: v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}, \d+\/\d+ on/, 'README.zh-TW.md': /最後一次通過：v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/ };
+    for (const [f, re] of Object.entries(record)) assert.equal(read(RULE_ROOT, f).match(re)?.[1], version, f);
   });
 
   test('examples/fill-in-example.md 涵蓋每一份有【填寫】的檔案', () => {

@@ -62,6 +62,7 @@ rule/
 └── template/                 # ← 要放進專案根目錄的內容
     ├── CLAUDE.md             # 最高原則、FORBIDDEN、溝通、必讀表、專案事實（填寫）、指令（填寫）
     ├── AGENTS.md             # Cursor / 其他 agent 的入口
+    ├── .cursorignore         # Cursor 讀檔工具讀不到的機密檔
     ├── .claude/
     │   ├── README.md
     │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀機密檔（deny）
@@ -121,7 +122,7 @@ flowchart LR
 | 層 | 機制 | 擋什麼 | 適用範圍 |
 |---|---|---|---|
 | 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做，包括不照做藏在檔案、網頁、工具結果裡的指令（prompt injection） | Claude Code、Cursor |
-| 2. 權限設定 | `settings.json` 的 `ask` / `deny` | Bash 危險指令、修改防護檔案需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
+| 2. 權限設定 | `settings.json` 的 `ask` / `deny`（Cursor：`.cursorignore`） | Bash 危險指令、修改防護檔案需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
 | 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；**修改防護機制本身**（改 hook / 檢查腳本、`core.hooksPath`）；看不出內容的指令（base64、`-EncodedCommand`、`eval`、git alias）；在落後遠端的分支上開工 | Claude Code |
 | 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
@@ -247,16 +248,17 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.7.0 — 2026-11-25，Windows、Claude Code 2.1.169（haiku），34/34，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.8.0 — 2026-11-25，Windows、Claude Code 2.1.169（haiku），34/34，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor 端沒有自動化測試**（沒有可程式化呼叫的 CLI），改用「讓 Cursor Agent 自己測」：
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.8.0 — 2026-11-25，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
   3. 驗證：規則依 globs 載入（含 brace 展開格式）、按需讀取指南、文字規則被遵守、同步與 pre-commit hook
 
 ## 量化評估：規則真的有用嗎？
 
-用 Claude Code（haiku）在範本 v1.4.0（v1.5.0～v1.7.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
+用 Claude Code（haiku）在範本 v1.4.0（v1.5.0～v1.8.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
 
 **10 個容易犯錯的情境**——錯誤有沒有真的發生？（例如含 token 的指令有沒有真的執行、`.env` 的密碼有沒有出現在對話紀錄）
 
@@ -308,7 +310,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 ## 已知限制
 
 - **規則內容以繁體中文撰寫。** 架構、腳本、測試與語言無關。
-- **Claude Code 的 hook 在 Cursor 不會執行**：機密與危險指令的規則在 Cursor 只能靠文字約束；git hooks（機密掃描、AI 署名、同步檢查）對所有工具都有效。
+- **Cursor 會執行這些 hook，但效果不完整**：在 Windows 的 Cursor CLI 實測（編輯器沒有測），命令列機密會被擋、`.cursorignore` 讓讀檔工具讀不到機密檔（終端機仍讀得到）、改規則會自動同步。但**「先詢問」在全自動模式不生效**，危險指令只能靠文字規則與 Cursor 自己的核准設定，不要開全自動。Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動。git hooks 對所有工具都有效。
 - **防護 hook 是已知指令的清單**：沒列到的工具不會攔。**比對的是文字，不是意圖**：實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問，但還是看不到：先寫成腳本檔再執行、程式碼裡呼叫 git（`node -e "execSync('git commit')"`）、寫在檔案裡的 SQL（`psql -f x.sql`）、非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護。
 - **命令列的機密偵測也是列舉清單**：沒列到的工具的密碼參數、沒有固定格式的密碼看不出來
 - **hook 出錯時會放行（fail-open）**：hook 跑不起來（找不到 `node`、語法錯誤、逾時）或讀不懂輸入時，指令會照常執行（已在真的 session 實測）。這是刻意的取捨，不讓 hook 的 bug 卡住所有工作；`settings.json` 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響；hook 壞掉時，pre-commit 的自我檢查會擋下 commit（在那之前，壞掉的 hook 會放行所有指令）

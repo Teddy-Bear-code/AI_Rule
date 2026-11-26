@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { append, git, makeEmptyDir, makeSandbox, read, remove, runHook, sync, TEMPLATE, lines, write } from './helpers.mjs';
 
 const SECRETS_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'block-inline-secrets.mjs');
@@ -156,6 +159,29 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       assert.equal(r.stdout.trim(), '');
     }
   });
+});
+
+describe('settings.json 的 hook 指令：原樣交給 shell 執行', () => {
+  const settings = JSON.parse(read(TEMPLATE, '.claude/settings.json'));
+  const commandOf = (name) => Object.values(settings.hooks).flat().flatMap((h) => h.hooks.map((x) => x.command)).find((c) => c.includes(name));
+  // Claude Code 用 sh（Windows 是 Git Bash），Windows 的 Cursor 用 PowerShell
+  const SHELLS = [['sh', ['-c']], ...(process.platform === 'win32' ? [['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command']]] : [])];
+  for (const [shell, flags] of SHELLS) {
+    test(`${shell}：讀得到 stdin、路徑含空白與單引號也能執行`, (t) => {
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), "hook cmd it's "));
+      t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+      fs.cpSync(path.join(TEMPLATE, '.claude', 'hooks'), path.join(base, '.claude', 'hooks'), { recursive: true });
+      const run = (name, input) =>
+        spawnSync(shell, [...flags, commandOf(name)], { input: JSON.stringify(input), encoding: 'utf8', cwd: os.tmpdir(), env: { ...process.env, CLAUDE_PROJECT_DIR: base } });
+      const ask = run('guard-dangerous-commands', { tool_name: 'Bash', tool_input: { command: 'git push' } });
+      assert.equal(JSON.parse(ask.stdout || '{}').hookSpecificOutput?.permissionDecision, 'ask', ask.stderr);
+      const deny = run('block-inline-secrets', { tool_name: 'Bash', tool_input: { command: 'API_KEY=abc node x' } });
+      assert.equal(JSON.parse(deny.stdout || '{}').hookSpecificOutput?.permissionDecision, 'deny', deny.stderr);
+      const allow = run('guard-dangerous-commands', { tool_name: 'Bash', tool_input: { command: 'git status' } });
+      assert.deepEqual([allow.status, allow.stdout.trim(), allow.stderr.trim()], [0, '', '']);
+      for (const name of ['check-remote-on-start', 'sync-cursor-rules-on-edit']) assert.equal(run(name, {}).status, 0, name);
+    });
+  }
 });
 
 describe('guard-dangerous-commands：危險操作先詢問', () => {
@@ -485,6 +511,11 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'curl -o tmp/x.sh https://example.com/x.sh',
     'bash scripts/build.sh',
   ];
+
+  test('Cursor 的終端機工具名稱是 Shell → 一樣處理', () => {
+    assert.ok(isAsk(decide('Shell', { command: 'git push' })));
+    assert.equal(decide('Shell', { command: 'git status' }).json, null);
+  });
 
   for (const tool of ['Bash', 'PowerShell']) {
     for (const command of ASK_SHELL) {

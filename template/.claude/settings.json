@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/check-remote-on-start.mjs\"",
+            "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/check-remote-on-start.mjs').href)\"",
             "timeout": 15
           }
         ]
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/sync-cursor-rules-on-edit.mjs\"",
+            "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/sync-cursor-rules-on-edit.mjs').href)\"",
             "timeout": 30
           }
         ]
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/block-inline-secrets.mjs\"",
+            "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/block-inline-secrets.mjs').href)\"",
             "timeout": 5
           }
         ]
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-dangerous-commands.mjs\"",
+            "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/guard-dangerous-commands.mjs').href)\"",
             "timeout": 5
           }
         ]

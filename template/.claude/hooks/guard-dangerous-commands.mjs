@@ -252,7 +252,8 @@ let reason = null;
 try {
   const input = JSON.parse(readStdin() || '{}');
   const tool = String(input.tool_name ?? '');
-  if (tool === 'Bash' || tool === 'PowerShell') {
+  // Cursor 會執行 Claude Code 的 hook，它的終端機工具叫 Shell
+  if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
     const cmd = String(input.tool_input?.command ?? '');
     if (cmd) reason = checkShell(cmd, String(input.cwd || process.cwd()));
   } else if (tool.startsWith('mcp__')) {

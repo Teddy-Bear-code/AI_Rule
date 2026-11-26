@@ -64,7 +64,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 情境 | 防護 | 範圍與限制 |
 |---|---|---|
 | 把機密寫進命令列 | 🛡️ `block-inline-secrets.mjs`（PreToolUse） | Bash、PowerShell；機密型環境變數與參數、URL 帳密、Authorization 標頭、`mysql -p` / `sshpass -p` / `redis-cli -a` / `docker login -p`、`aws configure set`、格式明確的金鑰。**沒列到的工具參數、沒有固定格式的密碼看不出來** |
-| 讀取機密檔 | 🛡️ settings.json `deny` | Read 工具、Bash `cat`、PowerShell `Get-Content` 都會擋（已實測）；`.env.example` 刻意不擋，因為 AI 要更新它 |
+| 讀取機密檔 | 🛡️ settings.json `deny`；Cursor 用 `.cursorignore` | Claude Code：Read 工具、Bash `cat`、PowerShell `Get-Content` 都會擋（已實測）；Cursor：只擋讀檔工具，終端機仍讀得到；`.env.example` 刻意不擋，因為 AI 要更新它 |
 | 機密被 commit | 🛡️ `check-staged-secrets.mjs`（pre-commit） | 環境檔、SSH 私鑰檔、格式明確的金鑰；不是完整掃描，要完整請用 gitleaks |
 | 機密進 log | 文字規則（shared.md「Error Handling 與 Logging」） | 沒有程式檢查 |
 
@@ -97,7 +97,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）
 - **hook 本身跑不起來時會放行**（已實測：找不到 `node`、hook 語法錯誤、逾時，指令都照常執行；輸入讀不懂也放行）。刻意的取捨：不讓 hook 的 bug 卡住所有工作；🛡️ 改壞了由 pre-commit 的 `check-guardrails.mjs` 擋下 commit。settings.json 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
 - 只查說明（`git rebase --help`）不會問；但列在 settings.json `ask` 的指令是前綴比對，`npm install --help` 在 Bash 仍會問
-- hook 只在 Claude Code 執行；Cursor 只靠文字規則，但 git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
+- **Cursor 不會「先詢問」**：Cursor 會執行這些 hook，deny 會擋，但「先詢問」在全自動模式不生效（範圍見 [AGENTS.md](../../../AGENTS.md)「Cursor 的防護範圍」）；git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
 
 hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能出錯的地方要靠**權限本身**：資料庫帳號只給 `SELECT`、production 的金鑰不放在開發機、CI / 分支保護擋住直接 push 到 main。
 

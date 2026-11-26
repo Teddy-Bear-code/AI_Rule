@@ -9,6 +9,26 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.8.0] - 2026-11-25
+
+### Fixed
+
+- **hook 在 Windows 的 Cursor 沒有執行**（已實測）：Cursor 會讀 `.claude/settings.json` 的 hook，但在 Windows 用 PowerShell 執行，`${CLAUDE_PROJECT_DIR}` 會變成空字串 → 改成 bash 與 PowerShell 都能執行的寫法
+- guard hook 認得 Cursor 的終端機工具名稱 `Shell`
+- 更正文件：原本寫「Claude Code 的 hook 在 Cursor 不會執行」「Cursor 沒有可程式化的 CLI」，都與現況不符
+
+### Added
+
+- `.cursorignore`：Cursor 的讀檔工具讀不到機密檔（與 settings.json 的 deny 一致，測試檢查）
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- `npm run test:cursor`：用真的 Cursor CLI 驗證 15 項，內建 MCP 隔離
+
+### 合併到既有專案時
+
+- `.claude/settings.json` 的 4 個 hook `command` 換成新寫法；換成新版 `guard-dangerous-commands.mjs`；複製 `.cursorignore`
+
 ## [1.7.0] - 2026-11-25
 
 ### Added
