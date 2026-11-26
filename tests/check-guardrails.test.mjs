@@ -32,6 +32,7 @@ describe('check-guardrails：防護自我檢查', () => {
     'settings.json 不是有效 JSON': (d) => write(d, '.claude/settings.json', '{'),
     '註冊的 hook 檔案不存在': (d) => remove(d, GUARD),
     '其他 hook 語法錯誤': (d) => write(d, '.claude/hooks/check-remote-on-start.mjs', 'this is not js('),
+    'auto 模式放寬太多（連 git push 都不問）': (d) => write(d, GUARD, read(d, GUARD).replace("reason: 'git push（FORBIDDEN #1） / git push' }", "reason: 'git push（FORBIDDEN #1） / git push', relaxable: true }")),
   };
   for (const [name, breakIt] of Object.entries(BREAK)) {
     test(`抓得到：${name}`, (t) => {
@@ -137,6 +138,7 @@ describe('project-rules.json：專案自己的規則', () => {
     'notSecret 排除真的機密': [{ notSecret: [{ name: 'DB_PASSWORD', reason: 'x' }] }, /看起來就是機密/],
     'notSecret 的 name 不是變數名': [{ notSecret: [{ name: '.*', reason: 'x' }] }, /完整的變數名/],
     'notSecret 沒有 reason': [{ notSecret: [{ name: 'MY_FEATURE_KEY' }] }, /reason/],
+    'guardMode 打錯': [{ guardMode: 'auto' }, /guardMode 只能是/],
     '遇到長指令會逾時': [{ guard: [{ pattern: '^(\\w+\\s?)+#|flyctl\\s+apps\\s+destroy', reason: 'x', ask: ['flyctl apps destroy x'], allow: ['flyctl status'] }] }, /逾時|無法執行/],
   };
   for (const [name, [rules, message]] of Object.entries(BAD)) {

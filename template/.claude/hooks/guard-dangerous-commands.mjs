@@ -18,6 +18,8 @@
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
 //   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
 //   8) 看不出實際內容的指令：base64 解碼後執行、下載後直接執行、PowerShell -EncodedCommand、eval / iex、git alias
+// 模式：Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，標記 relaxable 的規則（目前只有一般的 git commit）不再詢問；
+// 其他危險操作照樣詢問。project-rules.json 的 guardMode: "strict" 可以強制永遠詢問。
 // 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import fs from 'node:fs';
@@ -32,7 +34,10 @@ const git = (sub) => new RegExp(GIT + sub, 'i');
 
 /** 每條：{ re, reason }；reason 會顯示給使用者與 AI。比對的是文字，所以 grep 這些字也可能跳出詢問（寧可多問） */
 const SHELL_RULES = [
-  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks' },
+  // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
+  { re: git(String.raw`commit\b[^;|&\n]*\s(--amend|--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --amend / --no-verify（改寫歷史或跳過 git hooks） / rewrites history or skips git hooks' },
+  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*-c\s+\S+\s+(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
+  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relaxable: true },
   { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push' },
   { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
@@ -225,9 +230,23 @@ function matchesRule(rule, cmd) {
   }
 }
 
-function checkShell(cmd, cwd) {
+/** project-rules.json 的單一設定值（讀不到就回傳 undefined） */
+function projectSetting(key) {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+  } catch {
+    return undefined;
+  }
+}
+
+// 跟著 Claude Code 的權限模式放寬：使用者已經選擇少一點確認
+const RELAXED_MODES = new Set(['auto', 'acceptEdits', 'bypassPermissions']);
+const isRelaxed = (permissionMode) => RELAXED_MODES.has(permissionMode) && projectSetting('guardMode') !== 'strict';
+
+function checkShell(cmd, cwd, relaxed = false) {
   if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
-  const hit = SHELL_RULES.find((r) => r.re.test(cmd));
+  // 放寬時跳過 relaxable 的規則，但同一行裡的其他危險操作（例：git commit && git push）照樣詢問
+  const hit = SHELL_RULES.find((r) => r.re.test(cmd) && !(relaxed && r.relaxable));
   if (hit) return hit.reason;
   if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意） / npx runs a package that is not installed in the project (downloads and runs it; confirm it exists and wait for consent)';
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
@@ -255,7 +274,7 @@ try {
   // Cursor 會執行 Claude Code 的 hook，它的終端機工具叫 Shell
   if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
     const cmd = String(input.tool_input?.command ?? '');
-    if (cmd) reason = checkShell(cmd, String(input.cwd || process.cwd()));
+    if (cmd) reason = checkShell(cmd, String(input.cwd || process.cwd()), isRelaxed(input.permission_mode));
   } else if (tool.startsWith('mcp__')) {
     reason = checkMcp(input.tool_input ?? {});
   }

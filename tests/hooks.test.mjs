@@ -512,6 +512,40 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'bash scripts/build.sh',
   ];
 
+describe('guard 跟著 Claude Code 的權限模式', () => {
+    const inMode = (permission_mode, command) => runHook(GUARD_HOOK, { tool_name: 'Bash', tool_input: { command }, permission_mode }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+
+    for (const mode of ['auto', 'acceptEdits', 'bypassPermissions']) {
+      test(`${mode}：一般的 git commit 不問，其他危險操作照樣問`, () => {
+        assert.equal(inMode(mode, 'git commit -m "feat: x"'), 'allow');
+        assert.equal(inMode(mode, 'git -C ../other commit -m x'), 'allow');
+        for (const c of ['git push', 'git commit -m x && git push', 'git add -A; git commit -m x; git push origin main', 'git commit --amend --no-edit', 'git commit --no-verify -m x', 'git commit -n -m x', 'git commit -anm x', 'git -c core.hooksPath=/dev/null commit -m x', 'npm install lodash', 'rm -rf dist', 'git reset --hard']) {
+          assert.equal(inMode(mode, c), 'ask', `${mode}: ${c}`);
+        }
+      });
+    }
+
+    for (const mode of [undefined, 'default', 'plan', 'dontAsk', 'unknown']) {
+      test(`${mode ?? '（沒有 permission_mode，例：Cursor）'}：git commit 照樣問`, () => {
+        assert.equal(inMode(mode, 'git commit -m x'), 'ask');
+      });
+    }
+
+    test('project-rules.json 設 guardMode: strict → auto 模式也問', (t) => {
+      const dir = makeSandbox(t);
+      const hook = path.join(dir, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
+      const ask = (command) => runHook(hook, { tool_name: 'Bash', tool_input: { command }, permission_mode: 'auto' }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+      assert.equal(ask('git commit -m x'), 'allow');
+      const f = path.join(dir, '.claude', 'hooks', 'project-rules.json');
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), guardMode: 'strict' }));
+      assert.equal(ask('git commit -m x'), 'ask');
+    });
+
+    test('commit message 裡剛好有 -n 字樣 → auto 模式寧可多問', () => {
+      assert.equal(inMode('auto', 'git commit -m "fix -n flag parsing"'), 'ask');
+    });
+  });
+
   test('Cursor 的終端機工具名稱是 Shell → 一樣處理', () => {
     assert.ok(isAsk(decide('Shell', { command: 'git push' })));
     assert.equal(decide('Shell', { command: 'git status' }).json, null);

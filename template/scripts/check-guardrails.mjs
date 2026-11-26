@@ -35,12 +35,12 @@ const problems = [];
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
 
 /** 回傳 allow / ask / deny；hook 本身出錯回傳 { error } */
-function decide(hook, command) {
+function decide(hook, command, permissionMode) {
   const started = Date.now();
   const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
     cwd: ROOT,
     encoding: 'utf8',
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT }),
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT, permission_mode: permissionMode }),
     timeout: MAX_MS,
   });
   if (r.error || Date.now() - started > MAX_MS) return { error: `執行超過 ${MAX_MS / 1000} 秒或無法執行` };
@@ -122,8 +122,18 @@ function checkPatternRules(list, key, hook, expected) {
   });
 }
 
+/** Claude Code 在 auto 模式時：只有一般的 git commit 放寬，其他危險操作照樣詢問 */
+function checkRelaxedMode(strict) {
+  const expect = [['git push', 'ask'], ['git commit --no-verify -m x', 'ask'], ['git commit -m x && git push', 'ask'], ['rm -rf dist', 'ask'], ['npm install x', 'ask'], ['git commit -m x', strict ? 'ask' : 'allow']];
+  for (const [command, expected] of expect) {
+    const { decision, error } = decide(GUARD, command, 'auto');
+    if (error) return;
+    if (decision !== expected) problems.push(`auto 模式 / auto mode：「${command}」應該${NAMES[expected]}，實際是${NAMES[decision] ?? decision}`);
+  }
+}
+
 function checkProjectRules() {
-  if (!fs.existsSync(PROJECT_RULES)) return;
+  if (!fs.existsSync(PROJECT_RULES)) return checkRelaxedMode(false);
   let rules;
   try {
     rules = readJson(PROJECT_RULES);
@@ -131,6 +141,8 @@ function checkProjectRules() {
     problems.push(`project-rules.json 不是有效的 JSON（專案自己的規則全部沒有作用）：${e.message}`);
     return;
   }
+  if (rules.guardMode !== undefined && !['follow', 'strict'].includes(rules.guardMode)) problems.push(`project-rules.json 的 guardMode 只能是 "follow" 或 "strict"，目前是 ${JSON.stringify(rules.guardMode)}`);
+  checkRelaxedMode(rules.guardMode === 'strict');
   for (const key of ['guard', 'secret', 'notSecret']) {
     if (rules[key] !== undefined && !Array.isArray(rules[key])) {
       problems.push(`project-rules.json 的 ${key} 必須是陣列`);

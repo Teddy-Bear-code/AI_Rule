@@ -48,7 +48,7 @@
 
 ## ❌ FORBIDDEN（沒有使用者明確指示，一律禁止）
 
-1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以；🛡️ 執行前會先詢問）
+1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以；🛡️ 執行前會先詢問，Claude Code 的 auto 模式下一般的 commit 不再詢問）
    - 可以 `git status`、`git diff`、`git log`、`git fetch`、`git add`
    - 開工前、push 前先 `git fetch` 確認遠端沒有新 commit（見 [shared.md](.claude/rules/shared.md)「與遠端同步」）
    - 禁止：`git push --force`、`git push --no-verify`、`git reset --hard`、`git clean -fd`、`git checkout .`、`git restore .`、改寫歷史（`rebase`、`filter-branch`）；不可修改或關閉防護機制（git hooks、檢查腳本、`core.hooksPath`）

@@ -66,7 +66,8 @@ describe('英文版 i18n/en', () => {
   test('project-rules.json：格式與中文版相同，_examples 可以直接用', () => {
     const zh = JSON.parse(read(TEMPLATE, '.claude/hooks/project-rules.json'));
     const en = JSON.parse(read(EN, '.claude/hooks/project-rules.json'));
-    for (const k of ['guard', 'secret', 'notSecret']) assert.deepEqual(en[k], zh[k]);
+    for (const k of ['guardMode', 'guard', 'secret', 'notSecret']) assert.deepEqual(en[k], zh[k]);
+    assert.equal(en._notes.length, zh['_說明'].length);
     const strip = (rules) => JSON.stringify(rules, (key, v) => (key === 'reason' ? undefined : v));
     assert.equal(strip(en._examples), strip(zh['_範例']));
   });

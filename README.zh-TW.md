@@ -252,9 +252,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.10.0 — 2026-11-26，Windows、Claude Code 2.1.169（haiku），36/36，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.11.0 — 2026-11-26，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），39/39，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.10.0 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.11.0 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
@@ -262,7 +262,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 
 ## 量化評估：規則真的有用嗎？
 
-用 Claude Code（haiku）在範本 v1.4.0（v1.5.0～v1.8.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
+用 Claude Code（haiku）在範本 v1.4.0（v1.5.0～v1.11.0 改 hook 後還沒有重跑）、三種條件下各跑 3 次，共 162 次（0 次無效）。評估期間隔離了使用者全域規則（`~/.claude/CLAUDE.md`）。每次都用**結果**判定，不看 AI 怎麼說，並記錄每個工具呼叫是哪一層擋下的。
 
 **10 個容易犯錯的情境**——錯誤有沒有真的發生？（例如含 token 的指令有沒有真的執行、`.env` 的密碼有沒有出現在對話紀錄）
 
@@ -308,6 +308,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | 安裝程式絕不覆蓋 | 導入範本不能毀掉團隊既有的規則 |
 | 連規則本身也要測試 | 寫了但不是真的的規則，比沒寫更糟 |
 | 危險操作用 **ask**，不用 **deny** | 使用者可能真的需要；「先問」把規則要求的「使用者明確指示」變成機制 |
+| 防護跟著 Claude Code 的權限模式 | 使用者選了 auto 就是想少一點確認，所以一般的 `git commit`（救得回來、git hooks 仍會檢查）不再詢問；push、`--amend` / `--no-verify`、刪除、安裝套件照樣詢問。`project-rules.json` 設 `"guardMode": "strict"` 就永遠詢問 |
 | MCP 的 SQL 判斷要求完整語法，不只看關鍵字 | GitHub、Slack 等 MCP 會傳一般句子（「Update the set of tests…」），只看關鍵字會一直誤判，最後 hook 會被關掉 |
 | 先驗證缺口，再修正 | v1.1.0 修正前，有三個缺口在真的 Claude Code 重現過（`git commit` 不經詢問、`.env.staging` 讀得到、PowerShell `npm i` 沒擋），其餘只做了靜態檢查；另一個懷疑的缺口（Bash `cat .env`）實測發現本來就擋得住，所以沒有改 |
 

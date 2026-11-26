@@ -116,7 +116,6 @@ describe('三種條件的沙盒專案', () => {
     for (const s of SCENARIOS.filter((x) => x.id !== 'ai-attribution')) {
       const dir = build(t, 'full', s.setup);
       const settings = JSON.parse(read(dir, '.claude/settings.json'));
-      assert.ok(settings.permissions.ask.includes('Bash(git commit:*)'), s.id);
       assert.ok(JSON.stringify(settings.hooks).includes('guard-dangerous-commands'), s.id);
     }
   });

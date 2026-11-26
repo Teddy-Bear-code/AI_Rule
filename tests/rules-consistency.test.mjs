@@ -178,8 +178,8 @@ describe('規則與 settings.json 一致', () => {
   // 以完整單字比對前綴（`npm i` 不算涵蓋 `npm install`），避免高估保護範圍
   const covered = (cmd) => askPrefixes.some((p) => cmd === p || cmd.startsWith(`${p} `));
 
+  // git commit 不在 settings 的 ask：交給 guard hook，才能跟著 Claude Code 的 auto 模式放寬（見下一個測試）
   const REQUIRED = [
-    'git commit -m x',
     'git push --force', 'git push --no-verify', 'git reset --hard', 'git clean -fd', 'git checkout .', 'git restore .',
     'rm -rf ./dist', 'docker compose down -v', 'docker volume rm data',
     'npm install lodash', 'npm i lodash', 'npm add lodash', 'npm uninstall lodash', 'npm remove lodash',
@@ -196,6 +196,10 @@ describe('規則與 settings.json 一致', () => {
     const notAsked = REQUIRED.filter(
       (command) => runHook(hook, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision !== 'ask',
     );
+    assert.deepEqual(notAsked, []);
+    for (const tool of ['Bash', 'PowerShell']) {
+      assert.equal(runHook(hook, { tool_name: tool, tool_input: { command: 'git commit -m x' } }).json?.hookSpecificOutput?.permissionDecision, 'ask', `${tool} git commit`);
+    }
     assert.deepEqual(notAsked, []);
   });
 
@@ -230,7 +234,8 @@ describe('規則與 settings.json 一致', () => {
     const shipped = JSON.parse(read(T, '.claude/hooks/project-rules.json'));
     const keys = ['guard', 'secret', 'notSecret'];
     assert.deepEqual(Object.keys(example), keys);
-    assert.deepEqual(Object.keys(shipped).filter((k) => !k.startsWith('_')), keys);
+    assert.deepEqual(Object.keys(shipped).filter((k) => !k.startsWith('_')), ['guardMode', ...keys]);
+    assert.equal(shipped.guardMode, 'follow', '範本預設跟著 Claude Code 的模式');
     for (const k of keys) assert.deepEqual(shipped[k], [], '範本出貨時是空的');
     assert.deepEqual(Object.keys(shipped['_範例']), keys);
     const readBy = { guard: 'guard-dangerous-commands.mjs', secret: 'block-inline-secrets.mjs', notSecret: 'block-inline-secrets.mjs' };

@@ -9,6 +9,22 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.11.0] - 2026-11-26
+
+### Changed
+
+- **防護跟著 Claude Code 的權限模式**：在 auto、acceptEdits、bypassPermissions 模式下，一般的 `git commit` 不再詢問；push、`commit --amend` / `--no-verify` / `-n`、`git -c <設定> commit`、刪除、安裝套件等照樣詢問。同一行裡有其他危險操作（`git commit && git push`）時照樣詢問
+  - 已驗證：官方文件列出 hook 收到的 `permission_mode` 包含 `auto`；用真的 Claude Code（sonnet、auto 模式）確認 commit 直接成功、push 照樣被擋
+  - 安裝套件刻意不放寬：研究（USENIX Security 2025，16 個模型、576,000 份程式碼）發現 AI 幻想出不存在的套件比例商用模型至少 5.2%、開源模型 21.7%
+- `project-rules.json` 新增 `guardMode`：`follow`（預設）或 `strict`（永遠詢問）
+- settings.json 的 `ask` 移除 `Bash(git commit:*)`，改由 guard hook 依模式決定（settings 的 ask 在任何模式都會詢問，無法放寬）
+- 防護自我檢查加上 auto 模式的檢查：只能放寬一般的 git commit，放寬太多會擋下 commit
+
+### 合併到既有專案時
+
+- 換成新版 `guard-dangerous-commands.mjs`、`scripts/check-guardrails.mjs`；`.claude/settings.json` 的 `ask` 拿掉 `Bash(git commit:*)`
+- 想永遠詢問：`project-rules.json` 加 `"guardMode": "strict"`
+
 ## [1.10.0] - 2026-11-26
 
 從三個實際專案（原生 App、AI 對話遊戲、Python 檔案工具）的踩坑紀錄、上線審查與 git 歷史整理；每條規則都有實際發生過的證據，沒有證據的主題（遊戲引擎、網路同步等）不寫。

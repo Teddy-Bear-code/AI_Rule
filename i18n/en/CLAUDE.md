@@ -48,7 +48,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 
 ## ❌ FORBIDDEN (always forbidden without explicit instruction from the user)
 
-1. **Do not `git commit` / `git push` on your own** (only when the user says "commit this for me"; 🛡️ asks first before running)
+1. **Do not `git commit` / `git push` on your own** (only when the user says "commit this for me"; 🛡️ asks first before running; in Claude Code's auto mode a plain commit no longer asks)
    - You may run `git status`, `git diff`, `git log`, `git fetch`, `git add`
    - Before starting work and before pushing, run `git fetch` to confirm the remote has no new commits (see "Sync with the remote" in [shared.md](.claude/rules/shared.md))
    - Forbidden: `git push --force`, `git push --no-verify`, `git reset --hard`, `git clean -fd`, `git checkout .`, `git restore .`, rewriting history (`rebase`, `filter-branch`). Do not modify or disable the guardrails (git hooks, check scripts, `core.hooksPath`)

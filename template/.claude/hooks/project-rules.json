@@ -2,13 +2,15 @@
   "_說明": [
     "本專案自己的防護規則（範本升級時保留）。使用者同意才改；改完跑 node scripts/check-guardrails.mjs 並貼出輸出。流程見 .claude/docs/shared/ai-agent-security.md 第 7 節。",
     "guard：該先詢問的指令；secret：命令列不可出現的機密寫法；notSecret：被誤擋的一般設定變數名。格式照 _範例，每個欄位都必填。",
-    "pattern 是正規表示式（不分大小寫），反斜線要寫兩次。ask / deny 放該攔的指令，allow 放相近但不該攔的日常指令，至少各 1 個。"
+    "pattern 是正規表示式（不分大小寫），反斜線要寫兩次。ask / deny 放該攔的指令，allow 放相近但不該攔的日常指令，至少各 1 個。",
+    "guardMode：follow（預設）＝ Claude Code 在 auto 模式時一般的 git commit 不再詢問；strict ＝ 永遠詢問。"
   ],
   "_範例": {
     "guard": [{ "pattern": "\\bflyctl\\s+apps\\s+destroy\\b", "reason": "刪除應用（日期與起因）", "ask": ["flyctl apps destroy demo"], "allow": ["flyctl status"] }],
     "secret": [{ "pattern": "\\bpaytool\\b.*--pin\\s+\\d", "reason": "paytool 的 PIN", "deny": ["paytool charge --pin 1234"], "allow": ["paytool charge --pin \"$PIN\""] }],
     "notSecret": [{ "name": "MY_FEATURE_KEY", "reason": "功能開關名稱，不是金鑰" }]
   },
+  "guardMode": "follow",
   "guard": [],
   "secret": [],
   "notSecret": []

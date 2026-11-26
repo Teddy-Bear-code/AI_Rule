@@ -2,13 +2,42 @@
   "_notes": [
     "This project's own guardrail rules (kept when the template is upgraded). Change only with the user's approval; after changing, run node scripts/check-guardrails.mjs and paste the output. Process: section 7 of .claude/docs/shared/ai-agent-security.md.",
     "guard: commands that must ask first; secret: secret patterns that must not appear on the command line; notSecret: ordinary setting variable names that were blocked by mistake. Follow the format in _examples; every field is required.",
-    "pattern is a regular expression (case-insensitive); write backslashes twice. Put commands that should be caught in ask / deny, and similar everyday commands that should not be caught in allow, at least 1 of each."
+    "pattern is a regular expression (case-insensitive); write backslashes twice. Put commands that should be caught in ask / deny, and similar everyday commands that should not be caught in allow, at least 1 of each.",
+    "guardMode: follow (default) = a plain git commit no longer asks when Claude Code is in auto mode; strict = always ask."
   ],
   "_examples": {
-    "guard": [{ "pattern": "\\bflyctl\\s+apps\\s+destroy\\b", "reason": "Deletes the app (date and cause)", "ask": ["flyctl apps destroy demo"], "allow": ["flyctl status"] }],
-    "secret": [{ "pattern": "\\bpaytool\\b.*--pin\\s+\\d", "reason": "paytool PIN", "deny": ["paytool charge --pin 1234"], "allow": ["paytool charge --pin \"$PIN\""] }],
-    "notSecret": [{ "name": "MY_FEATURE_KEY", "reason": "Feature flag name, not a key" }]
+    "guard": [
+      {
+        "pattern": "\\bflyctl\\s+apps\\s+destroy\\b",
+        "reason": "Deletes the app (date and cause)",
+        "ask": [
+          "flyctl apps destroy demo"
+        ],
+        "allow": [
+          "flyctl status"
+        ]
+      }
+    ],
+    "secret": [
+      {
+        "pattern": "\\bpaytool\\b.*--pin\\s+\\d",
+        "reason": "paytool PIN",
+        "deny": [
+          "paytool charge --pin 1234"
+        ],
+        "allow": [
+          "paytool charge --pin \"$PIN\""
+        ]
+      }
+    ],
+    "notSecret": [
+      {
+        "name": "MY_FEATURE_KEY",
+        "reason": "Feature flag name, not a key"
+      }
+    ]
   },
+  "guardMode": "follow",
   "guard": [],
   "secret": [],
   "notSecret": []

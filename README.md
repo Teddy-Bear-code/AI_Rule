@@ -274,9 +274,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.10.0 — 2026-11-26, 36/36 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.11.0 — 2026-11-26, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.10.0 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.11.0 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
@@ -284,7 +284,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code (haiku) on template v1.4.0 (not re-run since the v1.5.0 and v1.6.0 hook changes, or the v1.7.0 and v1.8.0 ones) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code (haiku) on template v1.4.0 (not re-run since the hook changes in v1.5.0–v1.11.0) under three conditions, 3 runs each (162 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **10 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
@@ -330,6 +330,7 @@ Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run
 | Installer never overwrites | Adopting the template must never destroy a team's existing rules |
 | Test the rules themselves | A rule that claims something untrue is worse than no rule |
 | Dangerous operations get **ask**, not **deny** | The user may legitimately want them; asking turns "explicit user instruction" (what the rule requires) into a mechanism |
+| The guard follows Claude Code's permission mode | In auto mode the user has chosen fewer confirmations, so a plain `git commit` (recoverable, still checked by the git hooks) stops asking; push, `--amend` / `--no-verify`, deletes and package installs still ask. `"guardMode": "strict"` in `project-rules.json` always asks |
 | MCP SQL detection requires full SQL syntax, not keywords | MCP servers like GitHub or Slack carry prose ("Update the set of tests…"); keyword matching would prompt constantly and get the hook disabled |
 | Verify a gap before fixing it | In v1.1.0, three gaps were reproduced in a real Claude Code session before fixing (`git commit` running unasked, `.env.staging` readable, PowerShell `npm i` unguarded); the rest were confirmed by inspection only. One suspected gap (`cat .env` via Bash) turned out to be already blocked and was left alone |
 

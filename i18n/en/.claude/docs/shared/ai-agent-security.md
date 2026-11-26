@@ -89,6 +89,8 @@ Before proposing a new package:
 | The guardrails themselves | Modifying / deleting git hooks, check scripts, Claude settings; `git config core.hooksPath`; `git update-index --chmod=-x` |
 | Commands whose content can't be seen | Running base64-decoded content, downloading and running directly (`curl … \| bash`, `bash <(curl …)`), PowerShell `-EncodedCommand`, `eval` / `iex`, git aliases (`git -c alias.x=commit x`) |
 
+**Follows Claude Code's mode**: in auto, acceptEdits and bypassPermissions modes a plain `git commit` no longer asks (a mistake can still be reset, and the git hooks still check secrets and AI attribution). Everything else still asks, including `commit --amend` / `--no-verify` and package installs (AI can hallucinate package names). To always ask, set `"guardMode": "strict"` in `project-rules.json`. The text rule does not change: the AI still commits only when the user asks.
+
 **Not covered** (still relies on text rules and the user's review):
 - **Tools and commands not listed above**: this is an enumerated list and can't cover every tool. If the project uses other package manager, cloud, deployment, or database tools → add them to `project-rules.json` per section 7
 - Downloading to a file and then running it (`curl -o x.sh` then `bash x.sh`), commands wrapped in npm scripts

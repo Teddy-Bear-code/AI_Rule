@@ -89,6 +89,8 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 防護機制本身 | 修改 / 刪除 git hooks、檢查腳本、Claude 設定；`git config core.hooksPath`；`git update-index --chmod=-x` |
 | 看不出內容的指令 | base64 解碼後執行、下載後直接執行（`curl … \| bash`、`bash <(curl …)`）、PowerShell `-EncodedCommand`、`eval` / `iex`、git alias（`git -c alias.x=commit x`） |
 
+**跟著 Claude Code 的模式**：在 auto、acceptEdits、bypassPermissions 模式下，一般的 `git commit` 不再詢問（做錯還能 reset，git hooks 仍會檢查機密與 AI 署名）；其他操作照樣詢問，包括 `commit --amend` / `--no-verify` 與安裝套件（AI 可能幻想出不存在的套件名）。要永遠詢問，在 `project-rules.json` 設 `"guardMode": "strict"`。文字規則不變：AI 仍然只在使用者要求時才 commit。
+
 **擋不到的**（仍要靠文字規則與使用者把關）：
 - **沒列在上面的工具與指令**：這是列舉清單，不可能涵蓋所有工具。專案用到別的套件管理、雲端、部署、資料庫工具 → 照第 7 節加進 `project-rules.json`
 - 先下載成檔案再執行（`curl -o x.sh` 之後 `bash x.sh`）、包在 npm script 裡的指令
