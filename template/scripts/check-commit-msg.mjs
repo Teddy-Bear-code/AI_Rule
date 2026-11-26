@@ -33,5 +33,6 @@ const hits = RULES.filter((r) => r.re.test(message));
 if (hits.length) {
   console.error(`✗ commit message 含有 AI 署名（${hits.map((h) => h.label).join('、')}），commit 已取消。`);
   console.error('  專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除後再 commit。');
+  console.error('✗ The commit message contains AI attribution. Commit cancelled. Remove it and commit again (CLAUDE.md FORBIDDEN #2).');
   process.exit(1);
 }

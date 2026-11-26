@@ -55,6 +55,9 @@ try {
     '依專案規則（shared.md「與遠端同步」）：開始任何會修改檔案的工作前，先停下來回報使用者，不要在舊的基礎上開工。',
     `遠端的新 commit${behind > MAX_LOG ? `（最新 ${MAX_LOG} 個）` : ''}：`,
     log,
+    '',
+    `⚠️ Branch ${branch} is ${behind} commit(s) behind ${up}${ahead ? `, and ${ahead} local commit(s) are not pushed (diverged)` : ''} (git fetch at session start).`,
+    'Project rule (shared.md, "sync with the remote"): before any work that changes files, stop and report to the user. Do not build on the old base.',
   ].join('\n');
 
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: message } }));

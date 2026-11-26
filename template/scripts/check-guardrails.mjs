@@ -53,7 +53,7 @@ function decide(hook, command) {
   }
 }
 
-const NAMES = { ask: '先詢問', deny: '擋下', allow: '放行' };
+const NAMES = { ask: '先詢問 (ask)', deny: '擋下 (deny)', allow: '放行 (allow)' };
 
 /** 逐一檢查；hook 本身壞掉時只報一次 */
 function expectAll(hook, expected, commands, label) {
@@ -84,7 +84,7 @@ function checkSettings() {
     else if (spawnSync(process.execPath, ['--check', path.join(HOOKS, file)]).status !== 0) problems.push(`${file} 有語法錯誤（這支 hook 不會有作用）`);
   }
   for (const hook of Object.keys(BUILTIN)) {
-    if (!commands.some((c) => c.includes(hook))) console.warn(`ℹ ${hook} 沒有註冊在 settings.json，這項防護沒有啟用`);
+    if (!commands.some((c) => c.includes(hook))) console.warn(`ℹ ${hook} 沒有註冊在 settings.json，這項防護沒有啟用 / not registered in settings.json; this guardrail is off`);
   }
 }
 
@@ -148,7 +148,7 @@ function checkProjectRules() {
 }
 
 if (!fs.existsSync(SETTINGS) && !fs.existsSync(HOOKS)) {
-  console.log('ℹ 沒有 .claude/settings.json 與 .claude/hooks，略過防護機制檢查');
+  console.log('ℹ 沒有 .claude/settings.json 與 .claude/hooks，略過防護機制檢查 / No .claude/settings.json or .claude/hooks; skipping the guardrail check');
   process.exit(0);
 }
 checkSettings();
@@ -156,8 +156,10 @@ if (checkBuiltin()) checkProjectRules();
 
 if (problems.length) {
   console.error('✗ 防護機制自我檢查未通過（修好之前，防護可能沒有作用）：');
+  console.error('✗ Guardrail self-check failed (until fixed, the guardrails may not work):');
   [...new Set(problems)].forEach((p) => console.error(`  - ${p}`));
   console.error('  project-rules.json 的格式照檔案裡的 _範例；流程見 .claude/docs/shared/ai-agent-security.md 第 7 節。');
+  console.error('  Follow the examples inside project-rules.json; the process is in section 7 of .claude/docs/shared/ai-agent-security.md.');
   process.exit(1);
 }
-console.log('✓ 防護機制自我檢查通過');
+console.log('✓ 防護機制自我檢查通過 / Guardrail self-check passed');

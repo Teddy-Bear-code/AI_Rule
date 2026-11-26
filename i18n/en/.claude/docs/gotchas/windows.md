@@ -1,0 +1,56 @@
+---
+description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings
+---
+
+# Windows / Git Bash Gotchas
+
+> Entry format: see [README.md](README.md). File limit: 150 lines.
+
+### `pkill` does nothing, TaskStop does not stop everything
+
+- **Symptom**: you think you restarted the service, but tests still show the old behavior; the port stays in use
+- **Cause**: on Windows, Git Bash's `pkill -f "node ..."` neither kills the process nor reports an error; the background task stops only the outer `pnpm`, while `nest start --watch` and `dist/main` stay alive
+- **Fix**: use the project's `dev-stop` script, or find the process by port in PowerShell:
+  ```powershell
+  Get-NetTCPConnection -LocalPort 3000 -State Listen |
+    ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+  ```
+- **How to tell**: check the uptime from `/health`; if it is not 0, it is the old process
+
+### Large heredocs are unreliable
+
+- **Symptom**: `unexpected EOF`, or `file xxx.ts` on the written file shows `data` instead of `text`
+- **Cause**: large heredocs containing Chinese text and special characters can fail to parse, or write backslash escape sequences as real control characters
+- **Fix**: write large files with the Write tool, not a heredoc
+
+### File contains control characters, so grep treats the whole file as binary
+
+- **Date**: 2026-11-23 (happened in a real project's gotchas.md)
+- **Symptom**: `grep` only returns `Binary file xxx.md matches` and shows no content; the AI searching the rule files concludes there is no relevant entry
+- **Cause**: one line of the file contains a control character such as NUL (ironically, the entry describing "heredoc writes control characters" itself contained a NUL)
+- **Fix**: find and remove the control characters: `node -e "..."` checking each line against `/[\x00-\x08\x0b\x0c\x0e-\x1f]/`
+- **How to tell**: grep prints `Binary file ... matches`
+- **Prevention**: `sync-cursor-rules.mjs` checks `CLAUDE.md` and `.claude/` for control characters, and `--check` blocks them
+
+### Git Bash automatic path conversion
+
+- **Symptom**: the argument `/foo/bar` passed to a program becomes `C:/Program Files/Git/foo/bar`
+- **Cause**: MSYS automatically converts arguments and environment variable values that start with `/` into Windows paths
+- **Fix**: add `MSYS_NO_PATHCONV=1`; use `pwd -W` when you need a Windows path
+
+### Directory rename blocked by a file lock
+
+- **Symptom**: `mv` / `Rename-Item` returns `Access denied`
+- **Cause**: the editor's TypeScript server holds a handle on the directory
+- **Fix**: `robocopy 'old' 'new' /E /MOVE`
+
+### Line endings (CRLF)
+
+- **Symptom**: after re-cloning on Windows, patches fail to apply and `pnpm install` errors; diffs show whole-file changes
+- **Cause**: `core.autocrlf=true` and no `.gitattributes`, so the working tree is converted to CRLF
+- **Fix**: add `.gitattributes`:
+  ```
+  * text=auto eol=lf
+  *.patch -text
+  *.png binary
+  ```

@@ -113,7 +113,7 @@ describe('--check 與過期檔', () => {
     append(dir, '.claude/rules/backend.md', '- 新規則\n');
     const r = sync(dir, '--check');
     assert.equal(r.code, 1);
-    assert.match(r.out, /需要更新：\.cursor\/rules\/backend\.mdc/);
+    assert.match(r.out, /需要更新 \/ needs update：\.cursor\/rules\/backend\.mdc/);
     assert.equal(read(dir, '.cursor/rules/backend.mdc'), before, '--check 不可寫檔');
   });
 
@@ -125,7 +125,7 @@ describe('--check 與過期檔', () => {
     remove(dir, '.claude/docs/zz-tmp');
     const check = sync(dir, '--check');
     assert.equal(check.code, 1);
-    assert.match(check.out, /來源已刪除，應移除：\.cursor\/rules\/docs\/zz-tmp\/x\.mdc/);
+    assert.match(check.out, /來源已刪除，應移除 \/ source deleted, remove：\.cursor\/rules\/docs\/zz-tmp\/x\.mdc/);
     assert.equal(sync(dir).code, 0);
     assert.ok(!exists(dir, '.cursor/rules/docs/zz-tmp'), '空資料夾也要移除');
   });

@@ -7,6 +7,7 @@
  *   node install.mjs <目標專案路徑>             實際複製
  *   node install.mjs <目標專案路徑> --diff      比較專案與範本的差異（不寫檔；範本更新後用來決定要合併什麼）
  *   node install.mjs <目標專案路徑> --diff <檔案...>   顯示這些檔案「範本 → 專案」的內容差異
+ *   加上 --lang en 安裝英文版規則（預設 zh-TW 繁體中文）。英文版在 i18n/en/，沒有翻譯的檔案（腳本等）用範本原檔。
  *
  * 安全性：目標已存在的檔案一律「不覆蓋」，只列出來讓你手動合併。
  * 版本：範本版本寫在 template/.claude/TEMPLATE_VERSION，安裝時一起複製，之後可用 --diff 看專案落後多少。
@@ -18,16 +19,27 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = path.join(HERE, 'template');
+const LANGS = { 'zh-TW': null, en: path.join(HERE, 'i18n', 'en') };
 const VERSION_FILE = '.claude/TEMPLATE_VERSION';
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry-run');
 const DIFF = args.includes('--diff');
-const target = args.find((a) => !a.startsWith('--'));
+const langAt = args.indexOf('--lang');
+const LANG = langAt >= 0 ? args[langAt + 1] : 'zh-TW';
+const positional = args.filter((a, i) => !a.startsWith('--') && !(langAt >= 0 && i === langAt + 1));
+const target = positional[0];
 
 if (!target) {
-  console.error('用法：node install.mjs <目標專案路徑> [--dry-run | --diff [檔案...]]');
+  console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--dry-run | --diff [檔案...]]');
   process.exit(1);
 }
+if (!(LANG in LANGS)) {
+  console.error(`✗ 不支援的語言 / Unsupported language：${LANG}（可用 / available：${Object.keys(LANGS).join('、')}）`);
+  process.exit(1);
+}
+const LANG_ROOT = LANGS[LANG];
+/** 這個檔案在選定語言的來源：有翻譯就用翻譯，沒有（腳本、設定）就用範本原檔 */
+const sourceOf = (rel) => (LANG_ROOT && fs.existsSync(path.join(LANG_ROOT, rel)) ? path.join(LANG_ROOT, rel) : path.join(TEMPLATE, rel));
 const TARGET = path.resolve(target);
 if (!fs.existsSync(TARGET) || !fs.statSync(TARGET).isDirectory()) {
   console.error(`✗ 目標資料夾不存在：${TARGET}`);
@@ -50,7 +62,11 @@ const readVersion = (root) => {
   }
 };
 const TEMPLATE_VERSION = readVersion(TEMPLATE);
-const templateFiles = walk(TEMPLATE).map((f) => toPosix(path.relative(TEMPLATE, f)));
+// 英文版的 .cursor/ 由同步腳本從英文來源產生，不複製範本裡（中文）的產生檔
+const templateFiles = walk(TEMPLATE)
+  .map((f) => toPosix(path.relative(TEMPLATE, f)))
+  .filter((rel) => !(LANG_ROOT && rel.startsWith('.cursor/')));
+const cursorExisted = fs.existsSync(path.join(TARGET, '.cursor', 'rules'));
 
 if (DIFF) {
   runDiff();
@@ -78,18 +94,19 @@ for (const rel of templateFiles) {
   }
   if (!DRY_RUN) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(TEMPLATE, rel), dest);
+    fs.copyFileSync(sourceOf(rel), dest);
   }
   copied.push(rel);
 }
 
 const verb = DRY_RUN ? '將複製' : '已複製';
 console.log(`目標：${TARGET}${DRY_RUN ? '（dry-run，沒有寫入任何檔案）' : ''}`);
-console.log(`範本版本：${TEMPLATE_VERSION ?? '未知'}\n`);
-console.log(`✓ ${verb} ${copied.length} 個檔案`);
+console.log(`範本版本：${TEMPLATE_VERSION ?? '未知'}`);
+console.log(`語言 / Language：${LANG}\n`);
+console.log(`✓ ${verb} ${copied.length} 個檔案 / ${DRY_RUN ? 'would copy' : 'copied'} ${copied.length} files`);
 copied.forEach((f) => console.log(`  + ${f}`));
 if (skipped.length) {
-  console.log(`\n⚠ ${skipped.length} 個檔案已存在，未覆蓋（請手動對照 template/ 合併）：`);
+  console.log(`\n⚠ ${skipped.length} 個檔案已存在，未覆蓋（請手動對照 template/ 合併） / ${skipped.length} files already exist and were not overwritten; merge them by hand:`);
   skipped.forEach((f) => console.log(`  = ${f}`));
   const hints = skipped.filter((f) => MERGE_HINTS[f]);
   if (hints.length) {
@@ -97,7 +114,26 @@ if (skipped.length) {
     hints.forEach((f) => console.log(`  - ${f}：${MERGE_HINTS[f]}`));
   }
 }
-if (!DRY_RUN) {
+// 英文版：從英文來源產生 .cursor/rules。專案原本就有 .cursor/rules 時不動它，避免覆蓋
+if (LANG_ROOT) {
+  if (cursorExisted) {
+    console.log('\n⚠ 專案已有 .cursor/rules，沒有自動產生英文版 / .cursor/rules already exists, not generated：合併後自己執行 / after merging, run node scripts/sync-cursor-rules.mjs');
+  } else if (DRY_RUN) {
+    console.log('\n+ .cursor/rules/**：安裝後由 scripts/sync-cursor-rules.mjs 從英文來源產生 / generated from the English sources');
+  } else if (fs.existsSync(path.join(TARGET, 'scripts', 'sync-cursor-rules.mjs'))) {
+    const r = spawnSync(process.execPath, ['scripts/sync-cursor-rules.mjs'], { cwd: TARGET, encoding: 'utf8' });
+    console.log(r.status === 0 ? '\n✓ 已產生英文版 .cursor/rules / Generated .cursor/rules' : `\n✗ 產生 .cursor/rules 失敗 / failed：\n${r.stdout}${r.stderr}`);
+  }
+}
+
+if (!DRY_RUN && LANG === 'en') {
+  console.log('\nNext steps (see "Quick Start" in README.md):');
+  console.log('  1. Search for [FILL IN and fill in each one; delete the rule files you do not need');
+  console.log('  2. Adjust the paths in .claude/rules/*.md to your directory layout');
+  console.log('  3. node scripts/sync-cursor-rules.mjs');
+  console.log('  4. git config core.hooksPath scripts/git-hooks (enables pre-commit and commit-msg)');
+  console.log('  5. Add tmp/ to .gitignore (for mockups)');
+} else if (!DRY_RUN) {
   console.log('\n下一步（詳見 README.md「Quick Start」）：');
   console.log(`  1. 搜尋【填寫 並逐一填完（範例見 ${path.join(HERE, 'examples', 'fill-in-example.md')}）、刪掉用不到的規則檔`);
   console.log('  2. 依專案目錄調整 .claude/rules/*.md 的 paths');
@@ -108,7 +144,7 @@ if (!DRY_RUN) {
 
 /** 比較專案與範本：哪些檔案範本有專案沒有、哪些內容不同。不寫任何檔案 */
 function runDiff() {
-  const files = args.filter((a) => !a.startsWith('--')).slice(1).map(toPosix);
+  const files = positional.slice(1).map(toPosix);
   if (files.length) return showContentDiff(files);
   const normalize = (file) => fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const missing = [];
@@ -118,7 +154,7 @@ function runDiff() {
   for (const rel of templateFiles.filter((f) => !f.startsWith('.cursor/'))) {
     const dest = path.join(TARGET, rel);
     if (!fs.existsSync(dest)) missing.push(rel);
-    else if (normalize(dest) !== normalize(path.join(TEMPLATE, rel))) changed.push(rel);
+    else if (normalize(dest) !== normalize(sourceOf(rel))) changed.push(rel);
     else same += 1;
   }
 
@@ -143,7 +179,7 @@ function showContentDiff(files) {
   console.log(`範本：${TEMPLATE}\n專案：${TARGET}\n（- 是範本的內容，+ 是專案的內容）`);
   for (const rel of files) {
     console.log(`\n──── ${rel} ────`);
-    const src = path.join(TEMPLATE, rel);
+    const src = sourceOf(rel);
     const dest = path.join(TARGET, rel);
     if (!fs.existsSync(src)) {
       console.log('範本沒有這個檔案');

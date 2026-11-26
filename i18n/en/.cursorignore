@@ -1,0 +1,17 @@
+# Cursor's file-reading tools can't read these files (tested with the Cursor CLI); terminal commands can still read them.
+# Must match deny in .claude/settings.json. .env.example is deliberately not listed because the AI needs to update it.
+.env
+.env.local
+.env.*.local
+.env.development
+.env.dev
+.env.test
+.env.staging
+.env.stage
+.env.production
+.env.prod
+*.pem
+*.key
+id_rsa
+id_ecdsa
+id_ed25519

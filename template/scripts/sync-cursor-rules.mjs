@@ -275,11 +275,11 @@ function lintSources() {
     const lines = text.replace(/\n$/, '').split('\n');
     const badLine = lines.findIndex((l) => CONTROL_CHARS.test(l));
     if (badLine !== -1) {
-      problems.push(`${relPath}:${badLine + 1} 含控制字元（grep 會把整份檔案當成 binary，AI 搜尋不到內容）`);
+      problems.push(`${relPath}:${badLine + 1} 含控制字元（grep 會把整份檔案當成 binary，AI 搜尋不到內容） / contains a control character`);
     }
     const limit = LIMITS.find((l) => l.match(relPath));
     if (limit && lines.length > limit.max) {
-      problems.push(`${relPath} 有 ${lines.length} 行，超過${limit.label}上限 ${limit.max} 行，請拆分`);
+      problems.push(`${relPath} 有 ${lines.length} 行，超過${limit.label}上限 ${limit.max} 行，請拆分 / ${lines.length} lines, over the ${limit.max}-line limit; split it`);
     }
     const isAlways =
       file === CLAUDE_MD ||
@@ -298,18 +298,18 @@ function lintSources() {
 /** 還沒填寫的【填寫】處數（只提醒、不擋：專案可以先用，之後再填） */
 function remindUnfilled() {
   const files = [CLAUDE_MD, ...walk(CLAUDE_DIR, (n) => n.endsWith('.md'))];
-  const counts = files.map((f) => [f, (readIfExists(f) ?? '').split('\n').filter((l) => l.includes('【填寫')).length]).filter(([, n]) => n > 0);
+  const counts = files.map((f) => [f, (readIfExists(f) ?? '').split('\n').filter((l) => l.includes('【填寫') || l.includes('[FILL IN')).length]).filter(([, n]) => n > 0);
   if (!counts.length) return;
   const total = counts.reduce((sum, [, n]) => sum + n, 0);
   const top = counts.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${toPosix(path.relative(ROOT, f))}（${n}）`);
-  console.log(`ℹ 還有 ${total} 處【填寫】沒填（${counts.length} 個檔案，最多的：${top.join('、')}）。沒填的地方 AI 會讀到佔位文字`);
+  console.log(`ℹ 還有 ${total} 處【填寫】沒填（${counts.length} 個檔案，最多的：${top.join('、')}）。沒填的地方 AI 會讀到佔位文字 / ${total} [FILL IN] placeholders left in ${counts.length} files`);
 }
 
 // ---------- 主流程 ----------
 
 const problems = lintSources();
 if (problems.length) {
-  console.error('⚠ 規則檔檢查未通過（拆分方式見 .claude/docs/shared/rules-maintenance.md「檔案大小與拆分」）：');
+  console.error('⚠ 規則檔檢查未通過（拆分方式見 .claude/docs/shared/rules-maintenance.md「檔案大小與拆分」） / Rule file check failed (see rules-maintenance.md):');
   problems.forEach((p) => console.error(`  - ${p}`));
 }
 
@@ -341,7 +341,7 @@ function reportConflicts(log) {
       return;
     }
     const src = cur.includes(MARKER) ? sourceOf(cur) : '對應的 .claude/ 來源';
-    log(`✗ 被手動修改過，未覆蓋：${rel(f)} → 請把修改搬回 ${src}，再執行 node scripts/sync-cursor-rules.mjs --force`);
+    log(`✗ 被手動修改過，未覆蓋：${rel(f)} → 請把修改搬回 ${src}，再執行 node scripts/sync-cursor-rules.mjs --force / Edited by hand, not overwritten: move the change to the .claude/ source, then run with --force`);
   });
 }
 
@@ -351,10 +351,10 @@ if (CHECK_ONLY) {
     console.log(`✓ .cursor 規則已與 .claude 同步（${out.size} 個檔案）`);
     process.exit(problems.length ? 1 : 0);
   }
-  changed.forEach((f) => console.error(`✗ 需要更新：${rel(f)}`));
-  stale.forEach((f) => console.error(`✗ 來源已刪除，應移除：${rel(f)}`));
+  changed.forEach((f) => console.error(`✗ 需要更新 / needs update：${rel(f)}`));
+  stale.forEach((f) => console.error(`✗ 來源已刪除，應移除 / source deleted, remove：${rel(f)}`));
   reportConflicts(console.error);
-  console.error('\n請執行：node scripts/sync-cursor-rules.mjs');
+  console.error('\n請執行 / Run：node scripts/sync-cursor-rules.mjs');
   process.exit(1);
 }
 

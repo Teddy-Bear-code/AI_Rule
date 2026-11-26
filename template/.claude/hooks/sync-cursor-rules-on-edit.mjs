@@ -34,8 +34,8 @@ try {
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
   const ok = r.status === 0;
   const summary = ok
-    ? `已自動同步 .cursor/（因為改了 ${rel}）：${output.split('\n').pop()}`
-    : `⚠ 改了 ${rel}，自動同步 .cursor/ 有問題，請處理後回報使用者：\n${output}`;
+    ? `已自動同步 .cursor/（因為改了 ${rel}） / Synced .cursor/ after editing ${rel}: ${output.split('\n').pop()}`
+    : `⚠ 改了 ${rel}，自動同步 .cursor/ 有問題，請處理後回報使用者 / Syncing .cursor/ after editing ${rel} failed; fix it and report to the user:\n${output}`;
 
   process.stdout.write(
     JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: summary } }),

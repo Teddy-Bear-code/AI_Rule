@@ -19,7 +19,7 @@
 - **有用嗎**：162 次評估（haiku、範本 v1.4.0），AI 沒犯錯的比例：無規則 **43%**、只有文字規則 **63%**、加上防護 **93%**；日常任務仍完成 24/24。[數字的限制](#量化評估規則真的有用嗎)都有寫明
 - **怎麼做的**：零相依套件、三個作業系統都測、每一版都有 tag、這個 repo 自己也用自己的防護
 - **由你補全**：hook 清單只是起點；規則有寫 AI 遇到漏攔或誤擋時怎麼提議，由你同意後補上
-- **試試看**：`node install.mjs <專案路徑> --dry-run`（不寫任何檔案）
+- **試試看**：`node install.mjs <專案路徑> --dry-run`（不寫任何檔案）。規則有繁體中文與英文（`--lang en`）兩種
 
 ## 為什麼做這個
 
@@ -55,7 +55,8 @@ rule/
 ├── .githooks/                # 這個 repo 的 git hooks（沿用 template/scripts 的檢查）
 ├── CHANGELOG.md              # 範本版本紀錄
 ├── SECURITY.md               # hook 能保證什麼、不能保證什麼
-├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--dry-run / --diff）
+├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--lang en / --dry-run / --diff）
+├── i18n/en/                  # 英文版規則，與 template/ 逐行對應（--lang en 安裝）
 ├── evals/                    # 量化評估：run.mjs、scenarios.mjs、tasks.mjs、RESULTS.md
 ├── examples/
 │   └── fill-in-example.md    # 用虛構專案示範每一處【填寫】怎麼填
@@ -145,7 +146,8 @@ flowchart LR
 node <本 repo 路徑>/install.mjs <新專案路徑> --dry-run
 
 # 2. 實際複製（已存在的檔案不會被覆蓋）
-node <本 repo 路徑>/install.mjs <新專案路徑>
+node <本 repo 路徑>/install.mjs <新專案路徑>             # 繁體中文（預設）
+node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規則
 ```
 
 複製後在新專案裡：
@@ -243,14 +245,15 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/hooks.test.mjs` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
 | `tests/check-guardrails.test.mjs` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
+| `tests/i18n.test.mjs` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
 | `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
 | `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.8.0 — 2026-11-25，Windows、Claude Code 2.1.169（haiku），34/34，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.9.0 — 2026-11-26，Windows、Claude Code 2.1.169（haiku），36/36，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.8.0 — 2026-11-25，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.9.0 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
@@ -309,7 +312,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 
 ## 已知限制
 
-- **規則內容以繁體中文撰寫。** 架構、腳本、測試與語言無關。
+- **兩種語言要一起改**：英文版與中文版逐行對應，結構不一致時測試會失敗，但測試判斷不了意思，改規則時要自己翻譯。填寫範例（[examples/](examples/fill-in-example.md)）只有中文。hook 與腳本的訊息是中英並列。
 - **Cursor 會執行這些 hook，但效果不完整**：在 Windows 的 Cursor CLI 實測（編輯器沒有測），命令列機密會被擋、`.cursorignore` 讓讀檔工具讀不到機密檔（終端機仍讀得到）、改規則會自動同步。但**「先詢問」在全自動模式不生效**，危險指令只能靠文字規則與 Cursor 自己的核准設定，不要開全自動。Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動。git hooks 對所有工具都有效。
 - **防護 hook 是已知指令的清單**：沒列到的工具不會攔。**比對的是文字，不是意圖**：實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問，但還是看不到：先寫成腳本檔再執行、程式碼裡呼叫 git（`node -e "execSync('git commit')"`）、寫在檔案裡的 SQL（`psql -f x.sql`）、非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護。
 - **命令列的機密偵測也是列舉清單**：沒列到的工具的密碼參數、沒有固定格式的密碼看不出來

@@ -32,92 +32,92 @@ const git = (sub) => new RegExp(GIT + sub, 'i');
 
 /** 每條：{ re, reason }；reason 會顯示給使用者與 AI。比對的是文字，所以 grep 這些字也可能跳出詢問（寧可多問） */
 const SHELL_RULES = [
-  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit）' },
-  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1）' },
-  { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改）' },
-  { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案）' },
-  { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改）' },
+  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks' },
+  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push' },
+  { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
+  { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
+  { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
   // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
-  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit）' },
-  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改）' },
+  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits' },
+  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
-  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1）' },
-  { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1）' },
-  { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改）' },
+  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history' },
+  { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
+  { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改） / loses stashed changes' },
   {
     re: /\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(-[a-z]+\s+)*(-r|--recursive)\s+(-[a-z]+\s+)*(-f|--force)|(-[a-z]+\s+)*(-f|--force)\s+(-[a-z]+\s+)*(-r|--recursive))\b/i,
-    reason: 'rm -rf（遞迴強制刪除）',
+    reason: 'rm -rf（遞迴強制刪除） / recursive forced delete',
   },
   // 沒有 -f 也是遞迴刪除；git rm -r 可從 git 還原（有未 commit 的修改時 git 會拒絕），不算
-  { re: /(?<!\bgit\s+(?:-c\s+\S+\s+)*)(?<![\w-])rm\s(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])/i, reason: 'rm -r（遞迴刪除）' },
-  { re: /(^|[\s;|&(])find\s[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)/, reason: 'find -delete（遞迴刪除）' },
+  { re: /(?<!\bgit\s+(?:-c\s+\S+\s+)*)(?<![\w-])rm\s(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])/i, reason: 'rm -r（遞迴刪除） / recursive delete' },
+  { re: /(^|[\s;|&(])find\s[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)/, reason: 'find -delete（遞迴刪除） / recursive delete' },
   {
     re: /(^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b|(^|[\s;|&(])(remove-item|ri|del|erase|rd)\s(?:[^;|&\n]*\s)?-re?(?![\w-])/i,
-    reason: 'Remove-Item -Recurse（遞迴刪除）',
+    reason: 'Remove-Item -Recurse（遞迴刪除） / recursive delete',
   },
-  { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除）' },
+  { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
   {
     // 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
     re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)\b/i,
-    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意）',
+    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
   },
   {
     re: /\b(pip3?|pipx)\s+(install|uninstall)\b|\bpython[\d.]*\s+-m\s+pip\s+(install|uninstall)\b|\buv\s+(add|remove|pip\s+(install|uninstall)|tool\s+install)\b|\bpoetry\s+(add|remove)\b|\bcargo\s+(add|remove|install|uninstall)\b|\bgo\s+(get\s|install\s+\S+@)|\bgem\s+(install|uninstall)\b|\bbundle\s+(add|remove)\b|\bcomposer\s+(require|remove)\b|\bdotnet\s+(add|remove)\s[^;|&\n]*\bpackage\b|\b(apt|apt-get|yum|dnf|apk|brew|choco|winget|scoop)\s+(-\S+\s+)*(install|add|remove|uninstall|purge|del)\b/i,
-    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意）',
+    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
   },
-  { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回）' },
-  { re: /\b(docker|podman)\s(?:[^;|&\n]*\s)?(--)?push(?![\w-])/i, reason: '推送映像檔（對外發佈）' },
+  { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回） / publishing a package; usually cannot be undone' },
+  { re: /\b(docker|podman)\s(?:[^;|&\n]*\s)?(--)?push(?![\w-])/i, reason: '推送映像檔（對外發佈） / pushing an image' },
   {
     re: /\bgh\s+(repo\s+(delete|archive|rename)|pr\s+merge|release\s+(create|delete|edit|upload)|secret\s+(set|delete|remove)|api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST))\b|\bgh\s+repo\s+edit\b[^;|&\n]*--visibility|\bglab\s+(repo\s+delete|mr\s+merge|release\s+(create|delete))\b/i,
-    reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回）',
+    reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回） / merging, deleting or releasing on GitHub / GitLab',
   },
-  { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5）' },
+  { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5） / downloads and runs a package' },
 
   // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──
-  { re: /\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])/i, reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務）' },
-  { re: /\bhelm\s(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])/i, reason: 'helm uninstall（會刪除叢集上的服務）' },
-  { re: /\b(terraform|tofu|terragrunt)\s(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])/i, reason: 'terraform apply / destroy（會改變或刪除基礎設施）' },
-  { re: /\baws\s(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])/i, reason: 'aws 刪除資源' },
-  { re: /\b(gcloud|az)\s(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])/i, reason: 'gcloud / az 刪除資源' },
+  { re: /\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])/i, reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務） / deletes or interrupts cluster workloads' },
+  { re: /\bhelm\s(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])/i, reason: 'helm uninstall（會刪除叢集上的服務） / deletes cluster workloads' },
+  { re: /\b(terraform|tofu|terragrunt)\s(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])/i, reason: 'terraform apply / destroy（會改變或刪除基礎設施） / changes or destroys infrastructure' },
+  { re: /\baws\s(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])/i, reason: 'aws 刪除資源 / deletes AWS resources' },
+  { re: /\b(gcloud|az)\s(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])/i, reason: 'gcloud / az 刪除資源 / deletes cloud resources' },
 
   // ── 會清空資料庫的工具指令（沒有 SQL，DB client 規則看不到）──
   {
     re: /\bprisma\s+(migrate\s+reset\b|db\s+push\b[^;|&\n]*--(force-reset|accept-data-loss)\b)|\b(schema:drop|db:drop|db:reset|db:wipe|migrate:fresh|migrate:reset)\b|\bmanage\.py\s+flush\b|(^|[\s;|&(])dropdb\s|\bredis-cli\b[^;|&\n]*\bflush(all|db)\b/i,
-    reason: '清空或重建資料庫（FORBIDDEN #6）',
+    reason: '清空或重建資料庫（FORBIDDEN #6） / wipes or recreates a database',
   },
-  { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume）' },
-  { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume）' },
-  { re: /\bdocker\s+system\s+prune\b[^;|&\n]*--volumes\b/i, reason: 'docker system prune --volumes（會刪除資料 volume）' },
+  { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume） / deletes data volumes' },
+  { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume） / deletes data volumes' },
+  { re: /\bdocker\s+system\s+prune\b[^;|&\n]*--volumes\b/i, reason: 'docker system prune --volumes（會刪除資料 volume） / deletes data volumes' },
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
     re: git(String.raw`config\b[^;|&\n]*(--unset(-all)?\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
-    reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效',
+    reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
-  { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${PROTECTED}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定）' },
+  { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${PROTECTED}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
   {
     re: new RegExp(
       String.raw`(^|[\s;|&(])(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b[^;|&\n]*${PROTECTED}`,
       'i',
     ),
-    reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定）',
+    reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves',
   },
-  { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${PROTECTED}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定）' },
+  { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${PROTECTED}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定） / restores or changes guardrail files' },
 
   // ── 看不出實際內容的指令：hook 只能比對文字，編碼或動態組出來的指令一律先問 ──
   {
     re: /\bbase64\s+(-d|--decode|-D)\b[^;&\n]*\|\s*((ba|z|da|k)?sh|iex|invoke-expression)\b|\$\([^)]*\bbase64\s+(-d|--decode|-D)\b/i,
-    reason: 'base64 解碼後執行（看不出實際要執行的指令）',
+    reason: 'base64 解碼後執行（看不出實際要執行的指令） / runs decoded base64; the real command is hidden',
   },
   {
     // 下載後直接執行。python / node 後面還有參數時（| python3 -m json.tool）是處理資料，不算
     re: /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;\n]*\|\s*(sudo\s+)?(((ba|z|da|k)?sh|iex|invoke-expression)(?![\w-])|(python[\d.]*|node|perl|ruby)\s*-?\s*(?=[;|&)"']|$))|\b(ba|z|da|k)?sh\s[^;|\n]*[<$]\(\s*(curl|wget)\b|(^|[\s;|&(])(source|\.)\s+<\(\s*(curl|wget)\b/i,
-    reason: '下載後直接執行（看不出實際要執行的內容）',
+    reason: '下載後直接執行（看不出實際要執行的內容） / runs downloaded code directly; the content is hidden',
   },
-  { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令）' },
-  { re: /(^|[\s;|&(])(eval|iex|invoke-expression)\b/i, reason: 'eval / Invoke-Expression 動態執行（看不出實際要執行的指令）' },
-  { re: git(String.raw`-c\s+alias\.`), reason: 'git -c alias.（可能把 commit / push 藏在別名裡）' },
-  { re: git(String.raw`config\b[^;|&\n]*\balias\.`), reason: '設定 git alias（可能把 commit / push 藏在別名裡）' },
+  { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令） / the real command is hidden' },
+  { re: /(^|[\s;|&(])(eval|iex|invoke-expression)\b/i, reason: 'eval / Invoke-Expression 動態執行（看不出實際要執行的指令） / dynamic execution; the real command is hidden' },
+  { re: git(String.raw`-c\s+alias\.`), reason: 'git -c alias.（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
+  { re: git(String.raw`config\b[^;|&\n]*\balias\.`), reason: '設定 git alias（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
 ];
 
 const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|clickhouse-client)\b/i;
@@ -229,19 +229,19 @@ function checkShell(cmd, cwd) {
   if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
   const hit = SHELL_RULES.find((r) => r.re.test(cmd));
   if (hit) return hit.reason;
-  if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意）';
+  if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意） / npx runs a package that is not installed in the project (downloads and runs it; confirm it exists and wait for consent)';
   if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
-    return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4）';
+    return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4） / destructive SQL in a database client (production is SELECT-only)';
   }
   const own = projectRules('guard').find((r) => matchesRule(r, cmd));
-  return own ? `${own.reason}（專案規則）` : null;
+  return own ? `${own.reason}（專案規則 / project rule）` : null;
 }
 
 function checkMcp(toolInput) {
   for (const text of stringsOf(toolInput)) {
     for (const stmt of sqlStatements(text)) {
       if (WRITE_SQL.some((re) => re.test(stmt))) {
-        return 'MCP 工具要執行寫入型 / 破壞型 SQL（FORBIDDEN #4、#6：無法判斷連的是 dev 還是 production，先確認）';
+        return 'MCP 工具要執行寫入型 / 破壞型 SQL（FORBIDDEN #4、#6：無法判斷連的是 dev 還是 production，先確認） / an MCP tool is about to run write / destructive SQL (dev or production is unknown; confirm first)';
       }
     }
   }
@@ -269,7 +269,7 @@ if (reason) {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'ask',
-        permissionDecisionReason: `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。`,
+        permissionDecisionReason: `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.`,
       },
     }),
   );

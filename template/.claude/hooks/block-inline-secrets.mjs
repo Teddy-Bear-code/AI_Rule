@@ -113,7 +113,10 @@ if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd)) || projectRules('secr
         permissionDecisionReason:
           '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
           '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
-          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。',
+          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。\n\n' +
+          '🚫 This command puts a secret value on the command line, where it is recorded in the conversation. Blocked.\n' +
+          'Fix: keep secrets in .env or a file and reference the file or a variable, never the value.\n' +
+          'False positive (a plain setting, not a secret) → do not rewrite the command to get around it; tell the user, who decides whether to add the name to notSecret in .claude/hooks/project-rules.json.',
       },
     }),
   );

@@ -76,9 +76,11 @@ for (const line of diff.split('\n')) {
 }
 
 if (problems.length) {
-  console.error('✗ 即將 commit 的內容疑似含有機密，commit 已取消：');
+  console.error('✗ 即將 commit 的內容疑似含有機密，commit 已取消 / Possible secrets in the staged changes. Commit cancelled:');
   problems.forEach((p) => console.error(`  - ${p}`));
   console.error('  機密請放 .env（不進版控）；已經外流的金鑰要到對應服務撤銷並重新產生。');
+  console.error('  Keep secrets in .env (not committed). A leaked key must be revoked and regenerated at its service.');
   console.error(`  確定是假資料（例：測試用）→ 在該行加上 ${ALLOW_MARKER}；環境檔請 git restore --staged <檔案>。`);
+  console.error(`  Fake data (e.g. tests) → add ${ALLOW_MARKER} on that line; for env files run git restore --staged <file>.`);
   process.exit(1);
 }

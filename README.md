@@ -19,7 +19,7 @@
 - **Does it work?** In a 162-run evaluation (haiku, template v1.4.0), the AI avoided the mistake in **43%** of runs with no rules, **63%** with text rules, **93%** with guardrails — and still finished 24/24 everyday tasks. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
 - **How it's built:** zero dependencies, tested on 3 operating systems, every release tagged, and this repo runs on its own guardrails.
 - **Yours to extend:** the hook lists are a starting point; the rules tell the AI how to propose a missing or over-strict entry, and you approve it.
-- **Try it:** `node install.mjs <your-project> --dry-run` (writes nothing).
+- **Try it:** `node install.mjs <your-project> --lang en --dry-run` (writes nothing). Rules are available in English and Traditional Chinese.
 
 ## Why This Exists
 
@@ -55,7 +55,8 @@ rule/
 ├── .githooks/                # This repo's git hooks (reuse template/scripts checks)
 ├── CHANGELOG.md              # Template version history
 ├── SECURITY.md               # What the hooks do and don't promise
-├── install.mjs               # Copies template/ into a target project (never overwrites; --dry-run / --diff)
+├── install.mjs               # Copies template/ into a target project (never overwrites; --lang en / --dry-run / --diff)
+├── i18n/en/                  # English rules, line-for-line with template/ (installed with --lang en)
 ├── evals/                    # Quantitative evaluation: run.mjs, scenarios.mjs, tasks.mjs, RESULTS.md
 ├── examples/
 │   └── fill-in-example.md    # Every 【填寫】 placeholder filled in for a fictional project
@@ -139,7 +140,7 @@ Each layer catches what the previous one misses. The e2e tests verify that layer
 
 ## Core Rules (English Summary)
 
-The rule files are written in Traditional Chinese. This is an English summary of the top of [template/CLAUDE.md](template/CLAUDE.md) — the part every session loads.
+The rules come in **English** ([i18n/en/](i18n/en/CLAUDE.md), installed with `--lang en`) and **Traditional Chinese** ([template/](template/CLAUDE.md), the default). This is a summary of the top of `CLAUDE.md` — the part every session loads.
 
 **4 top principles** (override every other rule):
 
@@ -167,7 +168,8 @@ The rule files are written in Traditional Chinese. This is an English summary of
 node <path-to-this-repo>/install.mjs <your-project> --dry-run
 
 # 2. Copy (existing files are never overwritten)
-node <path-to-this-repo>/install.mjs <your-project>
+node <path-to-this-repo>/install.mjs <your-project> --lang en   # English rules
+node <path-to-this-repo>/install.mjs <your-project>             # Traditional Chinese (default)
 ```
 
 Then, inside your project:
@@ -265,14 +267,15 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/hooks.test.mjs` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
 | `tests/git-pre-commit.test.mjs` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
 | `tests/check-guardrails.test.mjs` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
+| `tests/i18n.test.mjs` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
 | `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
 | `tests/rules-consistency.test.mjs` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.8.0 — 2026-11-25, 34/34 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.9.0 — 2026-11-26, 36/36 on Windows with Claude Code 2.1.169 (haiku), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.8.0 — 2026-11-25, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.9.0 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
@@ -331,7 +334,7 @@ Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run
 
 ## Known Limitations
 
-- **Rule content is written in Traditional Chinese (zh-TW).** The architecture, scripts, and tests are language-agnostic.
+- **Two languages, one source of change.** English rules are a line-for-line translation of the Traditional Chinese ones; a test fails if the structure drifts, but it cannot judge meaning, so a rule change must be translated by hand. The fill-in example ([examples/](examples/fill-in-example.md)) is only in Chinese. Hook and script messages show both languages.
 - **Cursor runs these hooks, but not all of their effect.** Verified in Cursor CLI on Windows (the editor wasn't tested): secrets on the command line are denied, `.cursorignore` keeps secret files from the read tool (terminal commands can still read them), and rule edits sync automatically. But **"ask" is not enforced in run-everything mode**, so dangerous commands rely on text rules and Cursor's own approvals; don't run Cursor fully automatic. Launched from Git Bash on Windows, Cursor CLI blocks every shell command when any PreToolUse hook exists (a Cursor issue); start it from PowerShell. The git hooks apply to every tool.
 - **The guard hook is a list of known commands.** Tools that aren't on the list are not caught. **It also matches text, not intent:** obfuscation it has been shown to miss (base64, `-EncodedCommand`, `eval`, git aliases) now triggers a prompt, but it still can't see commands written to a script file first, git called from code (`node -e "execSync('git commit')"`), SQL inside files (`psql -f x.sql`), or non-SQL databases; searching for those words (e.g. `grep "git commit"`) may trigger a prompt. A determined bypass will succeed — the real backstop is permissions themselves: a read-only DB account, no production keys on dev machines, branch protection on `main`.
 - **Secret detection on the command line is a list too**: password flags of tools that aren't listed, or a password with no recognizable format, are not caught.

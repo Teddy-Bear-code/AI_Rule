@@ -13,17 +13,18 @@ node scripts/check-guardrails.mjs || exit 1
 
 node scripts/sync-cursor-rules.mjs --check || {
   echo "" >&2
-  echo "✗ AI 規則檢查未通過，commit 已取消。" >&2
+  echo "✗ AI 規則檢查未通過，commit 已取消。 / AI rule check failed. Commit cancelled." >&2
   echo "  修正上面列出的問題後執行 node scripts/sync-cursor-rules.mjs，再 git add 產生的 .cursor/ 檔案。" >&2
+  echo "  Fix the problems above, run node scripts/sync-cursor-rules.mjs, then git add the generated .cursor/ files." >&2
   exit 1
 }
 
 # 規則來源已經 git add，但同步產生的 .cursor/ 沒有一起 add → commit 進去的內容兩邊會不一致
 if git diff --cached --name-only | grep -qE '^(CLAUDE\.md|\.claude/(rules|docs|skills)/)'; then
   if ! git diff --quiet -- .cursor || [ -n "$(git ls-files --others --exclude-standard -- .cursor)" ]; then
-    echo "✗ 規則來源已 git add，但同步產生的 .cursor/ 變更還沒 git add，commit 已取消：" >&2
+    echo "✗ 規則來源已 git add，但同步產生的 .cursor/ 變更還沒 git add，commit 已取消： / Rule sources are staged but the generated .cursor/ changes are not. Commit cancelled:" >&2
     git status --short -- .cursor >&2
-    echo "  請執行 git add .cursor 後再 commit。" >&2
+    echo "  請執行 git add .cursor 後再 commit。 / Run git add .cursor, then commit." >&2
     exit 1
   fi
 fi

@@ -9,6 +9,20 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.9.0] - 2026-11-26
+
+### Added
+
+- **英文版規則**（`i18n/en/`，32 個檔案）：`node install.mjs <專案> --lang en` 安裝，`.cursor/rules` 由英文來源產生；預設仍是繁體中文
+  - 與中文版逐行對應：`tests/i18n.test.mjs` 檢查每一行的標題、清單、表格、連結、【填寫】、`paths`，以及沒有殘留中文
+  - 用真的 Claude Code 確認英文版規則會被遵守、依 `paths` 載入
+- hook 與腳本的訊息改成中英並列
+
+### 合併到既有專案時
+
+- 換成新版的兩支 hook 與 `scripts/`（只有訊息改變，判斷邏輯不變）
+- 想換成英文規則：在空的資料夾用 `--lang en` 安裝一份，再對照合併；不要直接覆蓋已填寫的檔案
+
 ## [1.8.0] - 2026-11-25
 
 ### Fixed
