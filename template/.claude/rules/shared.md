@@ -58,6 +58,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 - SQL 一律參數化，禁止字串拼接；不用 `dangerouslySetInnerHTML` 顯示使用者輸入
 - 設定只在 config 模組讀取並驗證；`config/` 以外不直接讀 `process.env`
 - 新增環境變數時同步更新 `.env.example`（前後端各自的都要）；前端公開變數（`VITE_*`）**每個值都會出現在瀏覽器**，絕不放密碼、內網位址
+- 相依套件要掃描已知弱點：CI 跑 `npm audit --audit-level=high`（Python 用 `pip-audit`），高風險以上就讓 CI 失敗
 
 ## 時間、日期、金額（CRITICAL）
 

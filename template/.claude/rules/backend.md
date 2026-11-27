@@ -18,7 +18,7 @@ paths:
 | Migration | [migration.md](../docs/backend/migration.md) | 執行順序錯亂 |
 | 測 endpoint | [dev-server-testing.md](../docs/backend/dev-server-testing.md) | 只看 200 就報通過 |
 | 收檔案、暫存檔、呼叫外部程式 | [file-handling.md](../docs/backend/file-handling.md) | 任意路徑寫入、記憶體用完、行程卡死 |
-| 登入、限流、webhook、上線設定 | [web-security.md](../docs/backend/web-security.md) | 暴力破解、token 被盜用、用預設密碼上線 |
+| 登入、限流、webhook、抓外部網址、cookie、安全標頭、上線設定 | [web-security.md](../docs/backend/web-security.md) | 暴力破解、token 被盜用、伺服器被拿去打內網、用預設密碼上線 |
 | 點數、獎勵、排行榜、遊戲數值 | [points-and-rewards.md](../docs/backend/points-and-rewards.md) | 重複領獎、數值被灌爆 |
 
 ## Architecture（Feature-First）

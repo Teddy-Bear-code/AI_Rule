@@ -109,7 +109,7 @@ Record it in the repo (so Cursor and other computers can see it), not only in th
 | Testing backend endpoints | [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md) | Reporting a pass based only on HTTP 200 |
 | New page / new feature screen | [ui-mockups.md](.claude/docs/frontend/ui-mockups.md) | Building without letting the user choose, fixing one place breaks another |
 | Forms / search boxes | [forms-and-input.md](.claude/docs/frontend/forms-and-input.md) | IME (e.g. Chinese/Japanese) composition breaks, form values get cleared |
-| Receiving files, login, webhooks, points and rewards | The must-read table in the backend rules ([backend.md](.claude/rules/backend.md)) | Writes to arbitrary paths, brute-force attacks, rewards claimed twice |
+| Receiving files, login, webhooks, fetching external URLs, points and rewards | The must-read table in the backend rules ([backend.md](.claude/rules/backend.md)) | Writes to arbitrary paths, brute-force attacks, the server used to attack the internal network, rewards claimed twice |
 | Going live, background jobs, backups | [observability.md](.claude/docs/shared/observability.md) | Nobody notices when something breaks, scheduled jobs run twice, backups can't be restored |
 | Splitting commits | [commit-split.md](.claude/docs/shared/commit-split.md) | Can't roll back one change on its own when something goes wrong |
 | Odd build / runtime problems | [gotchas/README.md](.claude/docs/gotchas/README.md) (read the index first, then only the relevant topics) | Hitting known pitfalls again |

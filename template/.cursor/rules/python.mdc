@@ -3,7 +3,7 @@ description: "Python 規則（腳本、桌面工具、檔案處理、打包成 e
 globs: **/*.py,**/pyproject.toml,**/requirements*.txt,**/*.spec,**/*.iss
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/python.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:38f256aec580 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/python.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b3a47aada85d -->
 
 # Python Core Rules
 
@@ -22,6 +22,11 @@ alwaysApply: false
 - 讀寫文字檔**一律寫 `encoding=`**：Windows 沒寫時用系統編碼（台灣是 cp950），不是 UTF-8
 - 給 Excel 開的 CSV 用 `utf-8-sig`（沒有 BOM，Excel 會把中文顯示成亂碼）
 - ❌ 不要用 `errors="replace"` 默默帶過：Big5 / cp950 的檔案用 UTF-8 讀，整份都會變成替換字元（U+FFFD），原文一個字都不剩；要偵測編碼，或明確告訴使用者「這個編碼不支援」
+
+## 讀取外部資料（CRITICAL）
+
+- ❌ 不可用 `pickle`（含 `dill`、`joblib`、`pandas.read_pickle`）讀使用者上傳或網路下載的檔案：**讀進來就會執行裡面的程式碼**（實測）；pickle 只讀自己產生的檔案，交換資料用 JSON
+- YAML 一律用 `yaml.safe_load`：`yaml.unsafe_load`、`Loader=yaml.Loader` 讀到惡意檔案會執行程式碼（實測；🛡️ 由 [code-checks.md](docs/shared/code-checks.mdc) 的 commit 檢查擋）
 
 ## 桌面 GUI（Tk、Qt…）
 

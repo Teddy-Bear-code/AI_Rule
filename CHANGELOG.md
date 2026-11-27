@@ -9,6 +9,28 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.15.0] - 2026-11-27
+
+### Added
+
+補上資安缺口：先搜尋整份範本確認沒有涵蓋（SSRF、CSRF、安全標頭、不安全的反序列化都是 0 個檔案），再逐條驗證屬實才寫。
+
+- `web-security.md` 新增 3 節，檢查清單同步補上
+  - **SSRF**（伺服器依使用者給的網址抓資料）：實測用字串比對擋不住 `http://2130706433/`、`http://0x7f000001/`、`http://0251.0376.0251.0376/`（解析後是 `127.0.0.1` 與雲端 metadata 位址）；`fetch` 預設跟著轉址，檢查過的外部網址可以 302 轉到內部服務並拿到資料
+  - **用 cookie 登入與 CSRF**：寫入請求要有 CSRF 防護、GET 不改變狀態、明確設定 `SameSite` / `HttpOnly` / `Secure`（對照 MDN 與 OWASP）
+  - **安全標頭**：CSP、`nosniff`、禁止被 iframe 嵌入
+- `python.md` 新增「讀取外部資料」：實測 `pickle.loads`、`yaml.unsafe_load`、`Loader=yaml.Loader` 讀進惡意資料就會執行程式碼；`safe_load`、`full_load` 會拒絕
+- `shared.md` Security：CI 掃描相依套件的已知弱點（`npm audit --audit-level=high`、`pip-audit`；結束碼行為對照 npm 內附文件與 pip-audit README）
+- 🛡️ commit 檢查新增 `yaml-unsafe-load`
+  - 4 個 repo 的完整歷史重播沒有誤判，也沒有實例（實際專案用的是 `yaml.safe_load`，正確地沒被擋）；跟 `cors-wildcard` 一樣用測試案例證明會擋，並在暫存專案實際 commit 確認
+  - 寫測試時發現 `Loader=yaml.SafeLoader` 被誤擋（參數名稱 `Loader=` 被當成 `Loader` 類別）→ 修正後才收
+  - `pickle` 不做成 commit 檢查：讀自己產生的快取檔是正當用途，在資料 / ML 專案很常見，一律擋會大量誤判
+
+### 合併到既有專案時
+
+- 複製 `docs/backend/web-security.md`、`scripts/check-staged-code.mjs`、`scripts/check-guardrails.mjs`；Python 專案複製 `rules/python.md` 的「讀取外部資料」
+- `rules/shared.md` 的 Security 加上相依套件弱點掃描那一行
+
 ## [1.14.1] - 2026-11-27
 
 ### Changed

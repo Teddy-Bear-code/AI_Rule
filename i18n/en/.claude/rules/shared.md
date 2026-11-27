@@ -58,6 +58,7 @@ Confirm you were asked → fetch to check the branch against the remote → veri
 - Always parameterize SQL. String concatenation is forbidden. Don't use `dangerouslySetInnerHTML` to display user input
 - Read and validate settings only in the config module. Don't read `process.env` directly outside `config/`
 - When adding an environment variable, update `.env.example` too (both frontend and backend ones). **Every value** of a public frontend variable (`VITE_*`) **ends up in the browser**, so never put passwords or internal network addresses there
+- Scan dependencies for known vulnerabilities: CI runs `npm audit --audit-level=high` (`pip-audit` for Python) and fails on high severity or above
 
 ## Time, Dates, Money Amounts (CRITICAL)
 

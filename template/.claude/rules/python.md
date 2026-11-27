@@ -26,6 +26,11 @@ paths:
 - 給 Excel 開的 CSV 用 `utf-8-sig`（沒有 BOM，Excel 會把中文顯示成亂碼）
 - ❌ 不要用 `errors="replace"` 默默帶過：Big5 / cp950 的檔案用 UTF-8 讀，整份都會變成替換字元（U+FFFD），原文一個字都不剩；要偵測編碼，或明確告訴使用者「這個編碼不支援」
 
+## 讀取外部資料（CRITICAL）
+
+- ❌ 不可用 `pickle`（含 `dill`、`joblib`、`pandas.read_pickle`）讀使用者上傳或網路下載的檔案：**讀進來就會執行裡面的程式碼**（實測）；pickle 只讀自己產生的檔案，交換資料用 JSON
+- YAML 一律用 `yaml.safe_load`：`yaml.unsafe_load`、`Loader=yaml.Loader` 讀到惡意檔案會執行程式碼（實測；🛡️ 由 [code-checks.md](../docs/shared/code-checks.md) 的 commit 檢查擋）
+
 ## 桌面 GUI（Tk、Qt…）
 
 - UI 元件**只能在主執行緒**操作：背景工作把進度放進 queue，主執行緒用 `after()`（Qt 用 signal）定時取出更新畫面

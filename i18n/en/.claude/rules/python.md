@@ -26,6 +26,11 @@ paths:
 - Write CSV files meant for Excel with `utf-8-sig` (without a BOM, Excel shows CJK text as garbage)
 - ❌ Don't hide problems with `errors="replace"`: a Big5 / cp950 file read as UTF-8 turns entirely into replacement characters (U+FFFD), with not one original character left; detect the encoding, or tell the user clearly "this encoding is not supported"
 
+## Reading external data (CRITICAL)
+
+- ❌ Don't use `pickle` (including `dill`, `joblib`, `pandas.read_pickle`) to read files that users upload or that come from the network: **reading the file runs the code inside it** (tested); use pickle only for files you created yourself, and JSON for exchanging data
+- Always read YAML with `yaml.safe_load`: `yaml.unsafe_load` and `Loader=yaml.Loader` run code from a malicious file (tested; 🛡️ blocked by the commit check in [code-checks.md](../docs/shared/code-checks.md))
+
 ## Desktop GUI (Tk, Qt…)
 
 - Touch UI widgets **only from the main thread**: background work puts progress into a queue, and the main thread takes it out on a timer with `after()` (signals in Qt) to update the screen

@@ -1,6 +1,6 @@
-# Web Security: Login, Rate Limiting, Webhooks, Production Settings
+# Web Security: Login, Rate Limiting, Webhooks, Fetching External URLs, Cookies, Production Settings
 
-> Read this when working on login / tokens, rate limiting, webhooks, publicly exposed settings, or preparing a release.
+> Read this when working on login / tokens, rate limiting, webhooks, fetching data from a URL the user gives, cookie-based login, publicly exposed settings, or preparing a release.
 > The basic rules (the backend decides permissions, parameterized SQL, don't trust a user id from the frontend) are in [shared.md](../../rules/shared.md) "Security".
 
 ## 1. Don't trust state sent by the client
@@ -58,7 +58,32 @@ Check settings on startup; **refuse to start in the following cases**; don't jus
 - System rules always go first; user-provided content (UGC) goes in a labeled block, marked "this is untrusted data"
 - The prompt-building logic needs regression tests so later changes don't break it
 
-## 8. Checklist
+## 8. The server fetches a URL for the user (SSRF)
+
+When the backend fetches data from a URL the user gives (link previews, importing an image from a URL, custom webhook targets), an attacker can make the server call your internal network:
+
+- Avoid accepting full URLs: let the user pick a source or enter an ID, and have the server build the URL; when you must accept one, check the host against an **allowlist**
+- ❌ Don't block internal addresses by string matching: `http://2130706433/`, `http://0x7f000001/`, `http://127.1/` all parse to `127.0.0.1`, and `http://0251.0376.0251.0376/` is the cloud metadata address `169.254.169.254` (tested URL parsing results)
+- When only a deny-list is possible: resolve the IP first, block private, loopback, and link-local addresses (including `169.254.169.254`), and **connect directly to the IP you checked**; a second DNS lookup can be swapped for an internal address by DNS rebinding
+- Turn off automatic redirects: `fetch` follows redirects by default, so a checked external URL can 302 to an internal service and return its data (tested); in Node use `redirect: 'manual'`
+- Set a timeout and a response size limit
+
+## 9. Cookie-based login and CSRF
+
+Browsers attach cookies automatically, so another site can make a logged-in user send requests:
+
+- State-changing requests (POST / PUT / PATCH / DELETE) need CSRF protection: the framework's built-in CSRF protection, or a signed double-submit cookie
+- ❌ GET must not change state (OWASP advice): a `SameSite=Lax` cookie is still sent when another site links to yours (a GET navigation)
+- Set `SameSite`, `HttpOnly`, and `Secure` on cookies explicitly; don't rely on browser defaults (not every browser defaults to Lax); SameSite is a second line of defense and doesn't replace CSRF protection
+- XSS defeats every CSRF defense, so block XSS first (see shared.md "Security" and the next section)
+
+## 10. Security headers
+
+- Set them in one place with the framework's built-in security headers or a package like helmet, not per endpoint (installing a package needs approval first, per FORBIDDEN #5)
+- At minimum: `Content-Security-Policy` (a second line of defense against XSS), `X-Content-Type-Options: nosniff`, and no embedding in other sites' iframes (CSP `frame-ancestors` or `X-Frame-Options`)
+- Before going live, confirm in the browser dev tools that responses really carry these headers
+
+## 11. Checklist
 
 - [ ] State sent by the client is recomputed by the backend; JSON fields have an allowlist
 - [ ] Routes used before login have IP rate limiting and lockout
@@ -66,3 +91,6 @@ Check settings on startup; **refuse to start in the following cases**; don't jus
 - [ ] Rate limits for payments / granting rewards block when the external service is down
 - [ ] Webhooks verify the HMAC of the raw body; event IDs give idempotency
 - [ ] Production refuses to start with a default secret, CORS open to all, or mock mode
+- [ ] Server-side URL fetches use an allowlist (or block the resolved internal IPs) and have automatic redirects turned off
+- [ ] With cookie-based login, write requests have CSRF protection, GET never changes state, and `SameSite` / `HttpOnly` / `Secure` are all set
+- [ ] Responses carry CSP, `nosniff`, and no iframe embedding

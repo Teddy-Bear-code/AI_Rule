@@ -38,6 +38,14 @@ describe('內建規則（判斷）', () => {
     assert.equal(lineHits('runtime-pip-install', 'app/install.js', install), 0, '只看 .py');
   });
 
+  test('yaml-unsafe-load：擋會執行程式碼的讀法，不擋 safe_load / SafeLoader / full_load', () => {
+    // 該擋的都實測過會執行 YAML 裡的程式碼（PyYAML 6.0.3）
+    for (const l of ['data = yaml.unsafe_load(text)', 'docs = yaml.unsafe_load_all(f)', 'cfg = yaml.load(f, Loader=yaml.Loader)', 'cfg = yaml.load(f, Loader=yaml.UnsafeLoader)', 'cfg = yaml.load(f, Loader=CLoader)', 'cfg = yaml.load(f, yaml.Loader)']) assert.equal(lineHits('yaml-unsafe-load', 'app/config.py', l), 1, l);
+    // 第一個是實際專案裡的寫法（PDF 轉檔工具 converter/handlers/data.py）
+    for (const l of ['        data = yaml.safe_load(p.read_text(encoding="utf-8"))', 'cfg = yaml.load(f, Loader=yaml.SafeLoader)', 'cfg = yaml.load(f, Loader=yaml.CSafeLoader)', 'cfg = yaml.full_load(f)', 'cfg = yaml.load(f, Loader=yaml.FullLoader)', 'cfg = yaml.safe_load_all(f)']) assert.equal(lineHits('yaml-unsafe-load', 'app/config.py', l), 0, l);
+    assert.equal(lineHits('yaml-unsafe-load', 'docs/a.md', 'yaml.unsafe_load(x)'), 0, '文件範例不檢查');
+  });
+
   test('check-guardrails 認得的內建規則 id = 實際的內建規則', () => {
     const src = fs.readFileSync(path.join(TEMPLATE, 'scripts', 'check-guardrails.mjs'), 'utf8');
     const listed = JSON.parse(src.match(/const builtin = (\[[^\]]*\])/)[1].replace(/'/g, '"'));

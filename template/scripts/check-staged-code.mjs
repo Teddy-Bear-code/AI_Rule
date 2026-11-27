@@ -9,6 +9,7 @@
  *   cors-wildcard    CORS 允許所有來源
  *   tar-extractall   Python tarfile 的 extractall 沒有 filter（路徑穿越）
  *   runtime-pip-install  Python 程式執行時自己呼叫 pip install
+ *   yaml-unsafe-load YAML 用會執行程式碼的讀法（unsafe_load、Loader=yaml.Loader）
  * 要看前後文才能判斷的（subprocess 有沒有 timeout、檔名有沒有清理）不放這裡，交給 AI 照規則做與 code review。
  *
  * 例外：
@@ -51,6 +52,12 @@ export const BUILTIN = [
     // 建置 / 開發腳本裝相依是正常的，不檢查
     files: /^(?!(.*\/)?(scripts|tools|ci)\/)(?!(.*\/)?(build[^/]*|setup|noxfile|tasks|conftest)\.py$).*\.py$/,
     line: /(["'])pip3?\1\s*,\s*(["'])install\2|\b(os\.system|os\.popen|subprocess\.\w+)\(\s*f?["'][^"'\n]*\bpip3?\s+install\b|\bpip\.main\(/,
+  },
+  {
+    id: 'yaml-unsafe-load',
+    reason: 'YAML 要用 yaml.safe_load；unsafe_load、Loader=yaml.Loader 讀到惡意檔案會執行程式碼 / use yaml.safe_load; unsafe loaders run code from the file',
+    files: /\.py$/,
+    line: /\byaml\.unsafe_load(_all)?\(|\bLoader\s*=\s*(yaml\.)?C?(Unsafe)?Loader\b|\byaml\.load(_all)?\([^)]*,\s*(yaml\.)?C?(Unsafe)?Loader\b(?!\s*=)/,
   },
 ];
 
