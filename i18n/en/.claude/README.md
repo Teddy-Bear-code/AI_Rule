@@ -13,6 +13,7 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 │   ├── block-inline-secrets.mjs        # PreToolUse: blocks commands that put passwords / tokens on the command line
 │   ├── guard-dangerous-commands.mjs    # PreToolUse: asks first for dangerous commands (including PowerShell), destructive SQL, write SQL via MCP, changes to the guardrails, and commands whose content can't be read
 │   ├── project-rules.json              # this project's own guardrail rules (read by the hooks; kept when the template is upgraded)
+│   ├── require-code-review.mjs         # PostToolUse + Stop: if code was changed without the 6-aspect Code Review, asks for the review before finishing
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse: syncs to .cursor/ automatically after editing CLAUDE.md / .claude/
 ├── rules/                 # core rules (short; only MUST / MUST NOT)
 │   ├── shared.md          # all platforms (no paths → always loaded)

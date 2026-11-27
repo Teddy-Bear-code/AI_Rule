@@ -40,6 +40,7 @@ For other "if you change A, also update B" cases (scripts, directories, shared c
 
 Cursor reads `.claude/settings.json` and runs Claude Code's hooks (tested 2026-11-25 with the Cursor CLI on Windows; the Cursor editor was not tested):
 - ✅ Blocks: secrets on the command line (the deny in `block-inline-secrets.mjs`); file-read tools reading secret files (`.cursorignore`); auto-sync after editing rules
+- ✅ Finishing a code change without a Code Review gets a request to add it (`require-code-review.mjs`; tested 2026-11-27 with the Cursor CLI: with the hook 2/2 reviewed, without it 0/1)
 - ❌ **Does not stop to ask**: the "ask first" in `guard-dangerous-commands.mjs` has no effect in Cursor's fully automatic mode (`--force` / Run Everything). Dangerous commands rely only on the written rules and Cursor's own approval settings. **Don't turn on fully automatic mode**
 - ❌ The `ask` / `deny` in settings.json are Claude Code permissions; Cursor doesn't recognize them
 - ⚠ On Windows, when the Cursor CLI is launched from Git Bash, any PreToolUse hook makes every terminal command get blocked (a Cursor CLI issue). Launch it from PowerShell

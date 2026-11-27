@@ -1,6 +1,8 @@
 # Pre-commit Steps and Code Review (MANDATORY)
 
-> **Before every commit**, follow the order below, from the perspective of a "senior full-stack engineer with 10 years of experience".
+> The perspective is a "senior full-stack engineer with 10 years of experience". Do the Code Review **twice**:
+> - **When the implementation is done, before reporting "done"**: review this change with the "Code Review process" below (**even if nobody asked for a commit**; 🛡️ if code was changed this turn and the reply has no results for the 6 aspects, [require-code-review.mjs](../../hooks/require-code-review.mjs) asks for them)
+> - **Before every commit**: follow the steps below; step 8 reviews the staged diff again
 > Applies to both AI and human commits; docs-only commits too (adjust the checks to the content).
 
 ## Pre-commit steps (in order)
@@ -23,14 +25,14 @@
 - [FILL IN: local CI command, e.g. `pnpm ci:local`; delete this line if there isn't one]
 - ❌ No `--force`, no `--no-verify`
 
-## Code Review process (details of step 8)
+## Code Review process (when the implementation is done, and step 8 before a commit)
 
 ```
-1. Review    → check this diff (git diff --staged) against the 6 aspects below
+1. Review    → check this change against the 6 aspects below (git diff when the implementation is done, git diff --staged before a commit)
 2. Verify    → a suspected problem counts only once it is "actually proven true" (see "Verification methods")
 3. Fix       → fix only verified problems; list suspected but unprovable ones as "to watch" with the reason
 4. Re-verify → after fixing, re-run the relevant checks (typecheck / lint / test / build / manual test) to confirm the problem is gone and nothing new was introduced
-5. Report    → list the review results (including aspects with "no problems found"), then commit
+5. Report    → list the review results (including aspects with "no problems found"), then report done or commit
 ```
 
 **Forbidden**:
@@ -64,7 +66,7 @@
 ## Report format
 
 ```markdown
-### Pre-commit Code Review: <commit subject>
+### Code Review (implementation done / before commit): <subject>
 
 | Aspect | Result |
 |---|---|

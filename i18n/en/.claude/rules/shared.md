@@ -49,7 +49,7 @@ Before every commit, follow the 10 steps in [pre-commit-review.md](../docs/share
 Confirm you were asked → fetch to check the branch against the remote → verification passes → identify exactly what this change includes → exclude what shouldn't be under version control → decide how to split → add files one by one → Code Review → write the message → confirm the result.
 
 - Code Review from the viewpoint of a "full-stack engineer with 10 years of experience", covering 6 areas: **coupling, idempotency, orphans, reinventing the wheel, bugs, risks**
-- **Verify a problem is real** before fixing it. After fixing, re-run verification before committing
+- **Verify a problem is real** before fixing it. After fixing, re-run verification before reporting done or committing
 
 ## Security
 

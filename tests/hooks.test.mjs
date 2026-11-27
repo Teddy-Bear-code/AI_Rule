@@ -900,3 +900,78 @@ describe('sync-cursor-rules-on-edit：改完規則自動同步', () => {
     assert.equal(sync(dir, '--check').code, 0);
   });
 });
+
+describe('require-code-review：改完程式、回報完成前要 Code Review', () => {
+  const HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'require-code-review.mjs');
+  const REVIEW = '| 耦合 | 無 |\n| 冪等 | 無 |\n| 孤兒 | 無 |\n| 重造輪子 | 無 |\n| BUG | 無 |\n| 風險 | 無 |';
+  // 狀態檔放系統暫存資料夾：測試時指到沙盒，不留下檔案
+  const ctx = (t) => {
+    const tmp = makeEmptyDir(t);
+    const env = { TMP: tmp, TEMP: tmp, TMPDIR: tmp };
+    const session_id = `s-${Math.random().toString(36).slice(2)}`;
+    return {
+      edit: (file_path) => runHook(HOOK, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input: { file_path } }, { env }),
+      stop: (extra = {}) => runHook(HOOK, { hook_event_name: 'Stop', session_id, last_assistant_message: 'done', ...extra }, { env }),
+    };
+  };
+
+  test('改了程式、回覆沒有審查 → 要求繼續（decision: block）', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/discount.ts');
+    const r = c.stop();
+    assert.equal(r.code, 0);
+    assert.equal(r.json?.decision, 'block');
+    assert.match(r.json.reason, /Code Review[\s\S]*耦合、冪等、孤兒、重造輪子、BUG、風險/);
+    assert.match(r.json.reason, /discount\.ts/);
+  });
+
+  test('回覆有 6 面向的結果 → 放行，下一輪不再要求', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop({ last_assistant_message: REVIEW }).stdout.trim(), '');
+    assert.equal(c.stop().stdout.trim(), '', '已審查過的修改不再要求');
+  });
+
+  test('英文的審查結果也算', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/a.py');
+    const en = 'Coupling: none. Idempotency: ok. Orphans: none. Reinventing the wheel: no. Bugs: none. Risks: none.';
+    assert.equal(c.stop({ last_assistant_message: en }).stdout.trim(), '');
+  });
+
+  test('已經被要求過一次（stop_hook_active）→ 放行，不會無限循環', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop({ stop_hook_active: true }).stdout.trim(), '');
+    assert.equal(c.stop().stdout.trim(), '', '放行後清掉紀錄');
+  });
+
+  test('只改文件 / 沒改檔案 → 不要求', (t) => {
+    const c = ctx(t);
+    assert.equal(c.stop().stdout.trim(), '');
+    for (const f of ['/p/README.md', '/p/.cursor/rules/a.mdc', '/p/docs/notes.txt']) c.edit(f);
+    assert.equal(c.stop().stdout.trim(), '');
+  });
+
+  test('不同 session 的紀錄分開', (t) => {
+    const a = ctx(t);
+    const b = ctx(t);
+    a.edit('/p/src/a.ts');
+    assert.equal(b.stop().stdout.trim(), '');
+    assert.equal(a.stop().json?.decision, 'block');
+  });
+
+  test('壞掉的輸入 → 放行（fail-open）', () => {
+    const r = runHook(HOOK, 'not json');
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout.trim(), '');
+  });
+
+  test('settings.json 有註冊在 PostToolUse（含 NotebookEdit）與 Stop', () => {
+    const s = JSON.parse(fs.readFileSync(path.join(TEMPLATE, '.claude', 'settings.json'), 'utf8'));
+    const has = (event) => (s.hooks[event] ?? []).filter((h) => h.hooks.some((x) => x.command.includes('require-code-review.mjs')));
+    assert.match(has('PostToolUse')[0]?.matcher ?? '', /NotebookEdit/);
+    assert.equal(has('Stop').length, 1);
+    assert.equal(has('Stop')[0].matcher, undefined, 'Stop 不支援 matcher');
+  });
+});

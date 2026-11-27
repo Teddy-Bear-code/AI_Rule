@@ -40,6 +40,7 @@ node scripts/sync-cursor-rules.mjs --force  # 連被手動改過的 .mdc 也覆�
 
 Cursor 會讀 `.claude/settings.json` 並執行 Claude Code 的 hook（2026-11-25 在 Windows 的 Cursor CLI 實測；Cursor 編輯器沒有測）：
 - ✅ 會擋：機密寫進命令列（`block-inline-secrets.mjs` 的 deny）；讀檔工具讀機密檔（`.cursorignore`）；改規則後會自動同步
+- ✅ 改完程式沒做 Code Review 就要結束時，會被要求補上（`require-code-review.mjs`；2026-11-27 Cursor CLI 實測：有 hook 2/2 有審查，拿掉 hook 0/1）
 - ❌ **不會停下來問**：`guard-dangerous-commands.mjs` 的「先詢問」在 Cursor 全自動模式（`--force` / Run Everything）不生效，危險指令只能靠文字規則與 Cursor 自己的核准設定，**不要開全自動**
 - ❌ settings.json 的 `ask` / `deny` 是 Claude Code 的權限，Cursor 不認得
 - ⚠ Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor CLI 的問題），請從 PowerShell 啟動

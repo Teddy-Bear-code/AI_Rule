@@ -77,6 +77,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 ## 🤝 Communication and Delivery
 
 - When reporting changes, classify them honestly: **bug fix / visual preference / new feature**. Leave preference items to the user
+- **After changing code, do a Code Review before reporting done** (even if nobody asked for a commit): check coupling, idempotency, orphans, reinventing the wheel, bugs, and risks; verify a problem is real before fixing it; include the results for these 6 in your reply ([process](.claude/docs/shared/pre-commit-review.md); 🛡️ the Stop hook asks for it if you skip it)
 - If you haven't actually run it in a browser, on a real device, or with curl, say "not tested". Don't write "should work"
 - When challenged, re-read the diff first. If you were wrong, admit it and fix it directly. Don't argue first and back down later
 - When evaluating commits, comments, or docs, don't take the author's word as fact. Check the code first. If you can't verify it, say "not verified"

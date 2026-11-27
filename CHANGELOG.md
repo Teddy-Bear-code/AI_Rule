@@ -9,6 +9,26 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.16.0] - 2026-11-27
+
+### Added
+
+- **改完程式、回報完成之前先做 Code Review**（耦合、冪等、孤兒、重造輪子、BUG、風險；先驗證屬實才修），沒被要求 commit 也要做；原本只在 commit 流程的第 8 步，使用者沒說「幫我 commit」就不會審查
+  - 先驗證缺口屬實：同一個小實作任務、不叫 AI commit，haiku 3 次都沒有審查（其中 2 次還把金額轉成 number 計算，違反規則）
+  - 只改文字規則沒有效：寫在 `shared.md`（haiku 0/3）、移到 CLAUDE.md「溝通與交付」並要求回覆附上結果（haiku 0/3、sonnet 0/3）；從回覆看得出模型有讀到規則
+- 🛡️ 新增 hook `require-code-review.mjs`（`PostToolUse` 記下改過的程式檔，`Stop` 在回覆沒有 6 面向結果時要求先審查）
+  - 文件不算程式；已被要求過一次（`stop_hook_active`）就放行，不會無限循環；出錯一律放行
+  - Claude Code 實測：有改程式的 2/2 都做了審查，其中 1 次抓到真的問題（金額用 number 計算）；e2e 在 CLAUDE.md 只剩標題時也通過，證明是 hook 的效果
+  - Cursor CLI 實測：有 hook 2/2 有審查，拿掉 hook 0/1
+  - 限制：用 Bash 改的檔案記不到；只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好
+- `pre-commit-review.md`：Code Review 改成做兩次（實作完成時、commit 前）
+- 審查視角維持「10 年資深全端工程師」：改成 20 年能不能讓審查更嚴格沒有證據
+
+### 合併到既有專案時
+
+- 複製 `hooks/require-code-review.mjs`，並在 `.claude/settings.json` 註冊 `PostToolUse`（`Edit|Write|MultiEdit|NotebookEdit`）與 `Stop`（不需要 matcher）
+- CLAUDE.md「溝通與交付」加上 Code Review 那一行；`docs/shared/pre-commit-review.md` 的開頭與「Code Review 流程」照範本更新
+
 ## [1.15.1] - 2026-11-27
 
 ### Fixed

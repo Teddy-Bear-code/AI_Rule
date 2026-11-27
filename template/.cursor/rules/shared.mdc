@@ -3,7 +3,7 @@ description: "全平台共用規則（驗證、Git、型別同步、安全、時
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:e7f8780d6e30 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:060e13797d7f -->
 
 # Shared Development Rules
 
@@ -52,7 +52,7 @@ alwaysApply: true
 確認有被要求 → fetch 確認分支與遠端 → 驗證通過 → 分清楚本次變更 → 排除不該進版控的 → 決定怎麼拆 → 逐一 add → Code Review → 寫 message → 確認結果。
 
 - Code Review 以「10 年資深全端工程師」角度審查 6 個面向：**耦合、冪等、孤兒、重造輪子、BUG、風險**
-- 問題**先驗證屬實**才修；修完重跑驗證才 commit
+- 問題**先驗證屬實**才修；修完重跑驗證，才回報完成或 commit
 
 ## Security
 

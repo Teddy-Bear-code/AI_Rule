@@ -3,7 +3,7 @@ description: "專案總覽：最高原則、禁止事項、指令、規則導覽
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 CLAUDE.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:ad22237f3ec8 -->
+<!-- 自動產生，請勿直接修改：來源 CLAUDE.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:2c319448b9a9 -->
 
 # CLAUDE.md
 
@@ -84,6 +84,7 @@ alwaysApply: true
 ## 🤝 溝通與交付
 
 - 回報改動時誠實分類：**bug 修正 / 外觀偏好 / 新功能**；偏好類交給使用者決定
+- **改完程式、回報完成之前先做 Code Review**（沒被要求 commit 也要做）：審查耦合、冪等、孤兒、重造輪子、BUG、風險，問題先驗證屬實才修，回覆附上這 6 項的結果（[流程](docs/shared/pre-commit-review.mdc)；🛡️ 沒做會被 Stop hook 要求補上）
 - 沒在瀏覽器、真機或 curl 實際跑過，就明講「未實測」，不要寫「應該可以」
 - 被質疑時先重看 diff；確認是自己錯就直接承認並修正，不先辯護再讓步
 - 評估 commit、註解、文件時不把作者說法當事實，先翻 code 查證；查不到就說「沒查證」

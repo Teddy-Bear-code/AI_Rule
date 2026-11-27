@@ -1,6 +1,8 @@
 # Commit 前置作業與 Code Review（MANDATORY）
 
-> **每次 commit 前**都照下面的順序做，視角是「10 年資深全端工程師」。
+> 視角是「10 年資深全端工程師」。Code Review 做**兩次**：
+> - **實作完成、回報「完成」之前**：照下方「Code Review 流程」審查本次修改（**沒被要求 commit 也要做**；🛡️ 這一輪改了程式、回覆卻沒有 6 面向的結果時，[require-code-review.mjs](../../hooks/require-code-review.mjs) 會要求補上）
+> - **每次 commit 前**：照下面的順序做前置作業，步驟 8 再對 staged diff 審查一次
 > 適用 AI 與人工 commit；只改文件的 commit 也要做（檢查項目依內容調整）。
 
 ## Commit 前置作業（照順序）
@@ -23,14 +25,14 @@
 - 【填寫：本地 CI 指令，例 `pnpm ci:local`；沒有就刪掉這行】
 - ❌ 不可 `--force`、不可 `--no-verify`
 
-## Code Review 流程（步驟 8 的細節）
+## Code Review 流程（實作完成時、commit 前的步驟 8）
 
 ```
-1. 審查    → 依下方 6 個面向檢查本次 diff（git diff --staged）
+1. 審查    → 依下方 6 個面向檢查本次修改（實作完成時看 git diff，commit 前看 git diff --staged）
 2. 驗證    → 每個疑似問題都要「實際證明屬實」才算問題（見「驗證方式」）
 3. 修正    → 只修已驗證屬實的問題；推測但無法證明的，列為「待觀察」並說明原因
 4. 再驗證  → 修正後重跑相關檢查（typecheck / lint / test / build / 實測），確認問題消失且沒引入新問題
-5. 回報    → 列出審查結果（含「沒發現問題」的面向），再 commit
+5. 回報    → 列出審查結果（含「沒發現問題」的面向），再回報完成或 commit
 ```
 
 **禁止**：
@@ -64,7 +66,7 @@
 ## 回報格式
 
 ```markdown
-### Commit 前 Code Review：<commit 主題>
+### Code Review（實作完成 / commit 前）：<主題>
 
 | 面向 | 結果 |
 |---|---|
