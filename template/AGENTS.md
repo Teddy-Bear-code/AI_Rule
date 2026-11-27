@@ -45,5 +45,5 @@ Cursor 會讀 `.claude/settings.json` 並執行 Claude Code 的 hook（2026-11-2
 - ⚠ Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor CLI 的問題），請從 PowerShell 啟動
 - 開工前要自己 `git fetch` 確認沒有落後遠端（見 `.claude/rules/shared.md`「與遠端同步」）
 - git hooks 不分工具都會執行，在 commit 時把關：
-  - `scripts/git-hooks/pre-commit`：機密掃描、`.claude` 與 `.cursor` 是否同步
+  - `scripts/git-hooks/pre-commit`：機密掃描、程式碼檢查、防護機制自我檢查、`.claude` 與 `.cursor` 是否同步
   - `scripts/git-hooks/commit-msg`：commit message 不可有 AI 署名

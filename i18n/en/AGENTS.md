@@ -45,5 +45,5 @@ Cursor reads `.claude/settings.json` and runs Claude Code's hooks (tested 2026-1
 - ⚠ On Windows, when the Cursor CLI is launched from Git Bash, any PreToolUse hook makes every terminal command get blocked (a Cursor CLI issue). Launch it from PowerShell
 - Before starting work, run `git fetch` yourself to confirm you're not behind the remote (see "Sync with the remote" in `.claude/rules/shared.md`)
 - git hooks run regardless of the tool and act as the gate at commit time:
-  - `scripts/git-hooks/pre-commit`: secret scan, whether `.claude` and `.cursor` are in sync
+  - `scripts/git-hooks/pre-commit`: secret scan, code checks, guardrail self-check, whether `.claude` and `.cursor` are in sync
   - `scripts/git-hooks/commit-msg`: commit messages must not contain AI attribution

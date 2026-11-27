@@ -51,6 +51,7 @@ backend/src/
 - The response format is wrapped uniformly by a global interceptor / exception filter; the Controller returns only `data`
 - Every endpoint must have complete Swagger: `@ApiTags`, `@ApiOperation`, request / response schema, error responses, permission notes, `@ApiBearerAuth`
 - After changing an endpoint, always run `pnpm gen:api`
+- Breaking changes go expand → migrate → contract: add the new field first, switch the frontend to it, keep the old field for at least one release cycle, then remove it
 - Details in [api-conventions.md](../docs/backend/api-conventions.md)
 
 ## Permissions and Data Scope (CRITICAL)
@@ -113,3 +114,9 @@ Write an audit log entry for every CREATE / UPDATE / DELETE / status change of b
 
 - Create: send the header and lines together (same transaction)
 - Edit: lines go through their own endpoints; the detail GET expands `lines[]`
+
+## Performance
+
+- List APIs always paginate + sort (default `limit=20`, max `100`)
+- Avoid N+1 queries (use joins or batch queries). Don't await writes one by one inside a loop; use a batch API
+- Measure before optimizing. Don't add caching without data to back it up

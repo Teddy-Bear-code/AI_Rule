@@ -3,7 +3,7 @@ description: "全平台共用規則（驗證、Git、型別同步、安全、時
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:7d258ad3c767 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:c877c1c6f868 -->
 
 # Shared Development Rules
 
@@ -54,12 +54,6 @@ alwaysApply: true
 - Code Review 以「10 年資深全端工程師」角度審查 6 個面向：**耦合、冪等、孤兒、重造輪子、BUG、風險**
 - 問題**先驗證屬實**才修；修完重跑驗證才 commit
 
-## API 型別同步
-
-- 後端 endpoint 新增或修改後跑 `pnpm gen:api`（【填寫：實際指令】），產物與 API 變更同一個 commit
-- 前端 API 型別**不可手寫猜測**，以產生的型別或實際 curl 回應為準
-- 破壞性變更走 expand → 改用 → contract：先加新欄位、前端改用、舊欄位至少保留一個發佈週期再移除
-
 ## Security
 
 - 權限檢查**以後端為準**，前端隱藏按鈕只是 UX；不信任前端傳入的 user id / tenant id
@@ -107,9 +101,3 @@ alwaysApply: true
 - 註解寫「為什麼」與不直覺的地方（踩過的坑、看似多餘其實必要的 code）
 - 不寫改動歷史（交給 git）；不為顯而易見的 code 加註解
 - 改程式時順手核對描述它的註解，值與行為要一致
-
-## Performance
-
-- 列表 API 一律分頁 + 排序（預設 `limit=20`，上限 `100`）
-- 避免 N+1 query（join 或批次查詢）；迴圈內不逐筆 await 寫入，改用批次 API
-- 先量測再優化，不做沒有數據支撐的快取

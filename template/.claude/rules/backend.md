@@ -51,6 +51,7 @@ backend/src/
 - 回應格式統一由全域 interceptor / exception filter 包裝，Controller 只回傳 `data`
 - 每個 endpoint 都要有完整 Swagger：`@ApiTags`、`@ApiOperation`、request / response schema、錯誤回應、權限說明、`@ApiBearerAuth`
 - 改完 endpoint 必跑 `pnpm gen:api`
+- 破壞性變更走 expand → 改用 → contract：先加新欄位、前端改用、舊欄位至少保留一個發佈週期再移除
 - 細節見 [api-conventions.md](../docs/backend/api-conventions.md)
 
 ## 權限與資料範圍（CRITICAL）
@@ -113,3 +114,9 @@ throw new UnprocessableEntityException({ code: 'ORDER_OVER_PAID', message: '付�
 
 - 新增：主單與明細一次送出（同一個 transaction）
 - 編輯：明細走獨立 endpoint；詳情 GET 展開 `lines[]`
+
+## Performance
+
+- 列表 API 一律分頁 + 排序（預設 `limit=20`，上限 `100`）
+- 避免 N+1 query（join 或批次查詢）；迴圈內不逐筆 await 寫入，改用批次 API
+- 先量測再優化，不做沒有數據支撐的快取

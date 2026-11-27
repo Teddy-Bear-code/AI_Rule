@@ -37,7 +37,7 @@ paths:
 
 ## Programs without a console (`pythonw`, `console=False` when packaging)
 
-- `sys.stdout` / `sys.stderr` are **`None`**: `print` doesn't fail, but libraries that write to them do (e.g. uvicorn raises `ValueError` while configuring logging; the server never starts and nothing appears on screen)
+- `sys.stdout` / `sys.stderr` are **`None`**: `print` doesn't fail, but libraries that write to them do (e.g. uvicorn raises `ValueError` while configuring logging; the server never starts; `pythonw` shows nothing, and a PyInstaller exe only shows an "Unhandled exception in script" error window)
 - Always write errors to a log file (in the user's data folder); ❌ error messages must not say "details were printed to the console"
 - Run it once with `pythonw.exe` before packaging; launching from a terminal reuses the terminal's output, so the problem doesn't show (see [gotchas/windows.md](../docs/gotchas/windows.md))
 

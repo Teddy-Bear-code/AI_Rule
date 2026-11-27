@@ -51,12 +51,6 @@ Confirm you were asked → fetch to check the branch against the remote → veri
 - Code Review from the viewpoint of a "full-stack engineer with 10 years of experience", covering 6 areas: **coupling, idempotency, orphans, reinventing the wheel, bugs, risks**
 - **Verify a problem is real** before fixing it. After fixing, re-run verification before committing
 
-## API Type Sync
-
-- After adding or changing a backend endpoint, run `pnpm gen:api` ([FILL IN: actual command]); the generated output goes in the same commit as the API change
-- **Don't hand-write or guess** frontend API types. Use the generated types or the actual curl response
-- Breaking changes go expand → migrate → contract: add the new field first, switch the frontend to it, keep the old field for at least one release cycle, then remove it
-
 ## Security
 
 - **The backend is the source of truth** for permission checks. Hiding a button in the frontend is only UX. Don't trust user id / tenant id sent from the frontend
@@ -104,9 +98,3 @@ How to test for real:
 - Comments explain "why" and anything non-obvious (pitfalls we've hit, code that looks redundant but is necessary)
 - Don't write change history (that's git's job). Don't comment obvious code
 - When changing code, check the comments that describe it; values and behavior must match
-
-## Performance
-
-- List APIs always paginate + sort (default `limit=20`, max `100`)
-- Avoid N+1 queries (use joins or batch queries). Don't await writes one by one inside a loop; use a batch API
-- Measure before optimizing. Don't add caching without data to back it up

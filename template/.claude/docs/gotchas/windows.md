@@ -89,6 +89,6 @@ description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、
 
 ### 從終端機啟動 `pythonw`，測不出無主控台的問題
 
-- **症狀**：在終端機用 `pythonw` 測都正常，打包成 `console=False` 的 exe 雙擊後卻直接結束、沒有任何畫面
+- **症狀**：在終端機用 `pythonw` 測都正常，打包成 `console=False` 的 exe 雙擊後，伺服器沒有起來，只跳出英文的「Unhandled exception in script」錯誤視窗
 - **原因**：從終端機啟動會沿用終端機的輸出，`sys.stdout` 不是 `None`；雙擊啟動時才是 `None`
 - **解法**：用 PowerShell `Start-Process pythonw -ArgumentList app.py` 或檔案總管雙擊測試；處理方式見 [packaging.md](../python/packaging.md)

@@ -9,6 +9,24 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.14.1] - 2026-11-27
+
+### Changed
+
+- 每次載入的規則從 298 行降到 286 行（上限 300），之後補規則才有空間：`shared.md` 只跟後端有關、而且大部分重複的兩段移出
+  - 「API 型別同步」：前兩條與同檔的驗證表、`frontend.md` 重複，刪掉；「破壞性變更 expand → contract」移到 `backend.md` 的 API Design
+  - 「Performance」（分頁、N+1、先量測再優化）整段移到 `backend.md`
+  - `shared.md` 的【填寫】少一處（實際指令寫在 CLAUDE.md 的 Essential Commands）
+
+### Fixed
+
+- `python.md`、`gotchas/windows.md`：沒有主控台時「畫面上什麼都沒有」只適用於 `pythonw`；實際打包 PyInstaller exe 測試，會跳出英文的「Unhandled exception in script」錯誤視窗
+- `AGENTS.md`：pre-commit 實際有 4 個步驟（機密掃描、程式碼檢查、防護機制自我檢查、同步檢查），原本只寫了 2 個
+
+### 合併到既有專案時
+
+- 照上面搬移 `rules/shared.md` 與 `rules/backend.md` 的兩段；沒有後端的專案，把 Performance 留在自己的規則裡
+
 ## [1.14.0] - 2026-11-27
 
 ### Added

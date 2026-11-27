@@ -200,7 +200,7 @@ describe('同步腳本的【填寫】提醒', () => {
     for (const args of [[], ['--check']]) {
       const r = sync(dir, ...args);
       assert.equal(r.code, 0, r.out);
-      assert.match(r.out, /還有 41 處【填寫】沒填/);
+      assert.match(r.out, /還有 40 處【填寫】沒填/);
     }
   });
 

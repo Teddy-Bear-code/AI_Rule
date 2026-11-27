@@ -62,7 +62,7 @@ OrderHub 是小型網路商店的內部訂單管理系統，給客服查單、�
 - 客戶的電話、地址是個資：不進 log、列表頁遮罩顯示
 ```
 
-## `.claude/rules/shared.md`（7 處）
+## `.claude/rules/shared.md`（6 處）
 
 ```markdown
 | backend | `pnpm --filter backend typecheck` + `pnpm --filter backend build` |
@@ -72,7 +72,6 @@ OrderHub 是小型網路商店的內部訂單管理系統，給客服查單、�
 - 有 CI（GitHub Actions 跑 `pnpm check:all`），但 push 前仍要在本機跑過，不要把 CI 當成第一道檢查
 ```
 
-- API 型別同步：`pnpm gen:api`（產 `backend/openapi.json` → `frontend/src/api/schema.d.ts`）
 - 業務時區：`Asia/Taipei`
 - Testing：保留「策略 A」，刪掉「策略 B」
 

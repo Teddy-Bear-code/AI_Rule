@@ -37,7 +37,7 @@ paths:
 
 ## 沒有主控台的程式（`pythonw`、打包時 `console=False`）
 
-- `sys.stdout` / `sys.stderr` 是 **`None`**：`print` 不會出錯，但會寫入它們的函式庫會（例：uvicorn 設定 log 時直接拋 `ValueError`，伺服器起不來，畫面上什麼都沒有）
+- `sys.stdout` / `sys.stderr` 是 **`None`**：`print` 不會出錯，但會寫入它們的函式庫會（例：uvicorn 設定 log 時直接拋 `ValueError`，伺服器起不來；`pythonw` 什麼都不顯示，PyInstaller 的 exe 只跳出英文的「Unhandled exception in script」錯誤視窗）
 - 錯誤一律寫進 log 檔（放使用者資料夾）；❌ 錯誤訊息不要寫「詳細資訊已輸出到主控台」
 - 打包前先用 `pythonw.exe` 跑一次；從終端機啟動會沿用終端機的輸出，測不出來（見 [gotchas/windows.md](../docs/gotchas/windows.md)）
 

@@ -89,6 +89,6 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 
 ### Launching `pythonw` from a terminal hides missing-console problems
 
-- **Symptom**: tests with `pythonw` in a terminal work, but the `console=False` exe exits right after a double-click with nothing on screen
+- **Symptom**: tests with `pythonw` in a terminal work, but after a double-click the `console=False` exe never starts the server and only shows an "Unhandled exception in script" error window
 - **Cause**: launched from a terminal, it reuses the terminal's output, so `sys.stdout` is not `None`; it is `None` only when double-clicked
 - **Fix**: test with PowerShell `Start-Process pythonw -ArgumentList app.py` or a double-click in File Explorer; how to handle it: see [packaging.md](../python/packaging.md)
