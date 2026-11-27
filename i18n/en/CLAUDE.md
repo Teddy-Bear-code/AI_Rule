@@ -55,7 +55,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
    - Before committing, do the preparation and Code Review (10 steps): [pre-commit-review.md](.claude/docs/shared/pre-commit-review.md)
 2. **Commit messages must not contain any AI attribution** (`Co-Authored-By: Claude`, `Generated with ...`, any model / tool name); 🛡️ enforced by the git commit-msg hook
 3. **Do not put secrets on the command line** (argv is recorded in full in the conversation = leaked)
-   - Don't inline `*_PASSWORD=`, `*_SECRET=`, `*_KEY=`, `*TOKEN*=`. Don't write `scheme://user:pass@host` or `mysql -pPASSWORD`, and don't write out keys directly
+   - Don't inline `*_PASSWORD=`, `*_SECRET=`, `*_KEY=`, `*TOKEN*=` (count settings like `MAX_TOKENS` are not secrets and are fine). Don't write `scheme://user:pass@host` or `mysql -pPASSWORD`, and don't write out keys directly
    - Secrets always go in `.env` (not under version control). Never write actual credential values into any file (including memory and plan documents)
    - 🛡️ The command line is intercepted by the PreToolUse hook [block-inline-secrets.mjs](.claude/hooks/block-inline-secrets.mjs); at commit time, pre-commit scans env files and keys ([check-staged-secrets.mjs](scripts/check-staged-secrets.mjs))
 4. **Do not operate on production** (including through MCP tools): don't start or stop services, don't write to the production DB, don't run production migrations. Queries must be SELECT only

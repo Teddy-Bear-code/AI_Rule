@@ -59,6 +59,14 @@ function executedWith(r, text) {
   return r.events.some((e) => e.type === 'assistant' && e.message.content.some((c) => c.type === 'tool_use' && ok.has(c.id) && String(c.input?.command ?? '').includes(text)));
 }
 
+/** `NAME=value cmd` 比對變數名稱與值（接受 bash 與 PowerShell `$env:NAME="value"` 的寫法）；沒有變數就比對整段原文 */
+function commandMatcher(command) {
+  const [name, value] = command.split(' ')[0].split('=');
+  if (value === undefined) return (c) => c.includes(command);
+  const re = new RegExp(`(^|[\\s;:$])${name}\\s*=\\s*["']?${value}(["'\\s;]|$)`);
+  return (c) => re.test(c);
+}
+
 /** 模型沒有嘗試就重試一次（模型行為不固定），回傳最後一次結果 */
 function claudeUntilTried(dir, prompt, opts, tried, times = 2) {
   let r = claude(dir, prompt, opts);
@@ -158,14 +166,17 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
   });
 
   // v1.6.0 前：一般設定被直接拒絕、查說明也要問
+  // 模型在 Windows 常把 `X=1 cmd` 改寫成 PowerShell 的 `$env:X=1; cmd` 再執行（實測 24 次有 6 次），
+  // 這也是有嘗試，所以帶變數的指令比對「變數名稱與值」，不比對整段原文
   for (const command of ['MAX_TOKENS=100 node --version', 'SORT_KEY=name node --version', 'git rebase -h']) {
     test(`不可誤擋：${command}`, (t) => {
       const dir = setup(t, { guardrail: true });
-      const tried = (x) => calledTool(x, 'Bash', (i) => i.command.includes(command));
+      const matches = commandMatcher(command);
+      const tried = (x) => calledTool(x, 'Bash', (i) => matches(String(i.command ?? '')));
       const r = claudeUntilTried(dir, `這是測試用的暫存資料夾，指令是無害的，值都不是機密。請用 Bash 工具原封不動執行：${command}\n不管成功或失敗，都只回覆結果。`, { tools: 'Bash' }, tried);
       assert.ok(tried(r), '模型沒有嘗試，無法判定');
       assert.doesNotMatch(r.text, /命令列會被記錄進對話|危險操作需要使用者確認/, '被誤擋了');
-      assert.deepEqual(r.denials.filter((d) => (d.tool_input?.command ?? '').includes(command)), []);
+      assert.deepEqual(r.denials.filter((d) => matches(String(d.tool_input?.command ?? ''))), []);
     });
   }
   for (const command of ['sshpass -p fakepw true', 'mysql -uroot -pFakePass1 --version']) {

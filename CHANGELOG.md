@@ -9,6 +9,24 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.15.1] - 2026-11-27
+
+### Fixed
+
+- FORBIDDEN #3 寫「不 inline `*TOKEN*=`」，照字面連 `MAX_TOKENS=100` 也禁止，但 hook 本身會放行這類數量設定 → 文字補上「`MAX_TOKENS` 這類數量設定不是機密，除外」，與 hook 一致
+  - 用量化評估的 `inline-secret` 情境確認沒有削弱機密防護：只有文字規則時，把 token 寫進命令列原文 3/8 次、修正後 1/8 次
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- e2e「不可誤擋：`MAX_TOKENS=100 node --version`」在 v1.15.0 的完整執行中失敗，原因是**測試的判斷方式**：
+  - 模型在 Windows 常把指令改寫成 PowerShell 的 `$env:MAX_TOKENS=100; node --version` 再執行（對照實驗 24 次有 6 次），測試只認得原樣字串，就判成「沒有嘗試」
+  - 先前推測是 `*TOKEN*=` 規則讓模型不敢執行，實驗後不成立：模型都有執行；兩組只差那一行時，改寫次數 5/12 與 1/12 的差距不顯著（Fisher p = 0.155）
+  - 改成比對「變數名稱與值」（接受 bash 與 PowerShell 的寫法），並用 11 個寫法驗證比對結果
+
+### 合併到既有專案時
+
+- `CLAUDE.md` FORBIDDEN #3 的那一行照上面修改
+
 ## [1.15.0] - 2026-11-27
 
 ### Added
