@@ -56,7 +56,8 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     const dir = setupRepo(t);
     write(dir, '.cursor/plans/a.plan.md', 'v1\n');
     git(dir, 'add', '-A');
-    assert.equal(commit(dir, 'chore: plan').code, 0);
+    const plan = commit(dir, 'chore: plan');
+    assert.equal(plan.code, 0, plan.out);
     write(dir, '.cursor/plans/a.plan.md', 'v2（沒有 add）\n');
     append(dir, '.claude/rules/backend.md', '- 新規則\n');
     sync(dir);
@@ -157,14 +158,16 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     }
     write(dir, '.env.example', 'DB_HOST=\nDB_PASSWORD=\n');
     git(dir, 'add', '.env.example');
-    assert.equal(commit(dir, 'chore: env example').code, 0);
+    const env = commit(dir, 'chore: env example');
+    assert.equal(env.code, 0, env.out);
   });
 
   test('一般程式碼與文件裡的機密「說明」→ 放行', (t) => {
     const dir = setupRepo(t);
     write(dir, 'docs/setup.md', '把 API_KEY 放在 .env，例：API_KEY=<你的金鑰>\n連線字串：postgres://user:$PGPASSWORD@db/app\n');
     git(dir, 'add', 'docs/setup.md');
-    assert.equal(commit(dir, 'docs: setup').code, 0);
+    const setup = commit(dir, 'docs: setup');
+    assert.equal(setup.code, 0, setup.out);
   });
 
   // ── commit-msg：AI 署名（check-commit-msg.mjs）──
