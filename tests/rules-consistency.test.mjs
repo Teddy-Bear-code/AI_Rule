@@ -81,6 +81,11 @@ describe('規則檔結構', () => {
       'frontend/src/App.tsx': ['frontend'],
       'mobile/src/App.tsx': ['frontend', 'mobile'],
       'packages/shared/src/money.ts': ['frontend'],
+      'ios/App/Info.plist': ['mobile-native'],
+      'android/app/build.gradle': ['mobile-native'],
+      'app.json': ['mobile-native'],
+      'app.config.ts': ['mobile-native'],
+      'eas.json': ['mobile-native'],
       'docs/plan/feature-x.md': ['plan-docs'],
       'README.md': [],
     };

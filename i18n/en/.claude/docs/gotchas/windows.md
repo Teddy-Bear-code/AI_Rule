@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks
+description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks, Gradle daemon
 ---
 
 # Windows / Git Bash Gotchas
@@ -74,3 +74,9 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 - **Symptom**: `EPERM` when regenerating the ORM client; the temp folder keeps growing
 - **Cause**: a dev server that is still running locks the native module (`.dll`), and the failed regeneration leaves temp files behind
 - **Fix**: stop the dev server before regenerating; delete leftover temp files with the project's cleanup script
+
+### Gradle build hangs or runs out of memory
+
+- **Symptom**: the Android build runs for a long time and then fails, or the next build keeps hanging
+- **Cause**: Gradle and Kotlin daemons stay in the background holding memory and file locks
+- **Fix**: raise the memory in `org.gradle.jvmargs` in `gradle.properties`; when it hangs, run `gradlew --stop` first, then kill the leftover Kotlin daemon process

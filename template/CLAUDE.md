@@ -172,7 +172,7 @@ node scripts/sync-cursor-rules.mjs --check  # 只檢查是否同步
 | 寫後端 | [.claude/rules/backend.md](.claude/rules/backend.md) |
 | 改 schema / migration | [.claude/rules/database.md](.claude/rules/database.md) |
 | 寫前端（桌機 + 手機共用） | [.claude/rules/frontend.md](.claude/rules/frontend.md) |
-| 寫手機 PWA | [.claude/rules/mobile.md](.claude/rules/mobile.md) |
+| 寫手機版 | PWA：[mobile.md](.claude/rules/mobile.md)；原生 App（iOS / Android）：[mobile-native.md](.claude/rules/mobile-native.md)，發佈見 [native-release.md](.claude/docs/mobile/native-release.md) |
 | 寫計畫文件 | [.claude/rules/plan-docs.md](.claude/rules/plan-docs.md)，寫完跑 `/validate-plan` |
 | 改規則本身 | [.claude/docs/shared/rules-maintenance.md](.claude/docs/shared/rules-maintenance.md) |
 

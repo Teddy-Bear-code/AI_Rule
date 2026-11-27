@@ -1,5 +1,5 @@
 ---
-description: Rules only for the mobile PWA (mobile/); delete this file if the project has no mobile version
+description: Rules only for the mobile PWA (mobile/); delete this file if the project has no mobile version; for a native app use mobile-native.md instead
 paths:
   - "mobile/**"
 ---

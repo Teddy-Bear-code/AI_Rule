@@ -1,5 +1,5 @@
 ---
-description: 手機 PWA（mobile/）專屬規則；專案沒有手機版就刪掉本檔
+description: 手機 PWA（mobile/）專屬規則；專案沒有手機版就刪掉本檔，原生 App 改用 mobile-native.md
 paths:
   - "mobile/**"
 ---

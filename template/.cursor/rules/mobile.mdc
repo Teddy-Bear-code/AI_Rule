@@ -1,9 +1,9 @@
 ---
-description: "手機 PWA（mobile/）專屬規則；專案沒有手機版就刪掉本檔"
+description: "手機 PWA（mobile/）專屬規則；專案沒有手機版就刪掉本檔，原生 App 改用 mobile-native.md"
 globs: mobile/**
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/mobile.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:4186235cd6ad -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/mobile.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b826f95d4ae7 -->
 
 # Mobile（手機 PWA）Core Rules
 

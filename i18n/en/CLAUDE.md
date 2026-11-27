@@ -172,7 +172,7 @@ node scripts/sync-cursor-rules.mjs --check  # only check whether they are in syn
 | Write backend code | [.claude/rules/backend.md](.claude/rules/backend.md) |
 | Change schema / migrations | [.claude/rules/database.md](.claude/rules/database.md) |
 | Write frontend code (shared by desktop + mobile) | [.claude/rules/frontend.md](.claude/rules/frontend.md) |
-| Write the mobile PWA | [.claude/rules/mobile.md](.claude/rules/mobile.md) |
+| Write the mobile app | PWA: [mobile.md](.claude/rules/mobile.md); native app (iOS / Android): [mobile-native.md](.claude/rules/mobile-native.md), releasing: [native-release.md](.claude/docs/mobile/native-release.md) |
 | Write plan documents | [.claude/rules/plan-docs.md](.claude/rules/plan-docs.md), then run `/validate-plan` |
 | Change the rules themselves | [.claude/docs/shared/rules-maintenance.md](.claude/docs/shared/rules-maintenance.md) |
 

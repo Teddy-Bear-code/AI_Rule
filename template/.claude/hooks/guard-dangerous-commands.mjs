@@ -100,6 +100,8 @@ const SHELL_RULES = [
     re: /\bgh\s+(repo\s+(delete|archive|rename)|pr\s+merge|release\s+(create|delete|edit|upload)|secret\s+(set|delete|remove)|api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST))\b|\bgh\s+repo\s+edit\b[^;|&\n]*--visibility|\bglab\s+(repo\s+delete|mr\s+merge|release\s+(create|delete))\b/i,
     reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回） / merging, deleting or releasing on GitHub / GitLab',
   },
+  // 行動 App：OTA 推給所有使用者、送審上架（2026-11-27 實測：原本不經詢問就執行）
+  { re: /\beas(-cli)?\s+(update(?!:(list|view)\b)|submit)\b|\beas(-cli)?\s+build\b[^;|&\n]*--auto-submit\b|\bfastlane\s+(deliver|supply|pilot|upload_to_app_store|upload_to_play_store|upload_to_testflight)\b/i, reason: 'OTA 更新或送審上架（直接影響所有使用者，很難收回） / publishes an OTA update or a store release' },
   { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5） / downloads and runs a package' },
 
   // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──

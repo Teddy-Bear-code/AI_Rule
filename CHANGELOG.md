@@ -9,6 +9,26 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.13.0] - 2026-11-27
+
+### Added
+
+- **原生 App 規則**（`rules/mobile-native.md`，碰到 `ios/**`、`android/**`、app 設定、`eas.json` 時載入）：原生設定、權限、只在實機才會出現的問題（R8 / ProGuard、手勢）、啟動與生命週期、Deep link、小工具與上架文字
+  - 來源：一個實際上架的 Expo / React Native 專案踩過的坑，只收「因為是原生 App 才有」的規則；共用的畫面規則仍在 `frontend.md`
+- `docs/mobile/native-release.md`：OTA 更新（指紋、哪些不能走 OTA）、上架、建置環境、檢查清單
+- 🛡️ guard 新增：`eas update`（含 `update:republish` / `update:rollback`）、`eas submit`、`eas build --auto-submit`、`fastlane deliver / supply / pilot` 先詢問（直接影響所有使用者、很難收回）；`eas update:list`、`eas update:view`、一般 `eas build` 不問
+  - 先驗證：用真的 Claude Code 重現，修正前 `eas update` / `eas submit` 會直接執行，修正後兩個都先詢問
+- `gotchas/windows.md`：Gradle 建置卡住或記憶體不足
+
+### Changed
+
+- CLAUDE.md「規則檔導覽」的手機版合成一列（PWA / 原生 App），每次載入的內容維持 298 行（上限 300）
+
+### 合併到既有專案時
+
+- 原生 App 專案：複製 `rules/mobile-native.md`、`docs/mobile/native-release.md`，並在 `paths` 補上程式碼目錄（例：`app/**`、`src/**`）
+- 複製 `hooks/guard-dangerous-commands.mjs`
+
 ## [1.12.0] - 2026-11-26
 
 ### Added

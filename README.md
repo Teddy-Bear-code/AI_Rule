@@ -75,7 +75,8 @@ rule/
     │   │   ├── backend.md    #   backend/**
     │   │   ├── database.md   #   **/migrations/**, **/*.sql, **/entities/**
     │   │   ├── frontend.md   #   frontend/**, mobile/**, packages/*/src/**
-    │   │   ├── mobile.md     #   mobile/** (delete if not needed)
+    │   │   ├── mobile.md     #   mobile/** (mobile PWA; delete if not needed)
+    │   │   ├── mobile-native.md # ios/**, android/**, app config (native app; delete if not needed)
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # Detailed guides, read on demand
     │   │   ├── shared/       #   pre-commit-review, commit-split, money-and-time,
@@ -84,7 +85,7 @@ rule/
     │   │   ├── backend/      #   api-conventions, migration, audit-log, dev-server-testing,
     │   │   │                 #   file-handling, web-security, points-and-rewards
     │   │   ├── frontend/     #   forms-and-input, ui-mockups
-    │   │   └── mobile/       #   pwa
+    │   │   └── mobile/       #   pwa, native-release
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
     │   ├── check-guardrails.mjs        # Self-check: feeds test commands to the hooks (called by pre-commit)
@@ -180,7 +181,7 @@ Then, inside your project:
    ```bash
    grep -rn "【填寫" CLAUDE.md .claude/
    ```
-2. **Remove what you don't need** — no mobile app → delete `rules/mobile.md` and `docs/mobile/`; no i18n → delete the i18n section in `frontend.md`; pick one testing strategy.
+2. **Remove what you don't need** — no mobile app → delete `rules/mobile.md`, `rules/mobile-native.md` and `docs/mobile/`; PWA only → delete `rules/mobile-native.md` and `docs/mobile/native-release.md`; native app only → delete `rules/mobile.md` and `docs/mobile/pwa.md`; no i18n → delete the i18n section in `frontend.md`; pick one testing strategy.
 3. **Adjust `paths`** in `.claude/rules/*.md` to match your directory layout (e.g. frontend lives in `web/` → `"web/**"`).
 4. **Sync to Cursor:**
    ```bash
@@ -253,6 +254,7 @@ The **examples are written for NestJS + React + PostgreSQL**. When your stack di
 | `rules/database.md`, `docs/backend/migration.md`, `docs/gotchas/postgresql.md` | PostgreSQL types, TypeORM migrations |
 | `rules/frontend.md`, `docs/frontend/forms-and-input.md`, `docs/gotchas/frontend.md` | React, TanStack Query, React Hook Form, Radix / shadcn |
 | `rules/mobile.md`, `docs/mobile/pwa.md` | Vite PWA (delete if you have no mobile app) |
+| `rules/mobile-native.md`, `docs/mobile/native-release.md` | Expo / EAS, React Native (delete if you have no native app) |
 
 Keep each rule's intent (e.g. "money is a string in the API", "the user's input must survive a re-render") and replace the library-specific how-to.
 
@@ -276,9 +278,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.12.0 — 2026-11-26, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.13.0 — 2026-11-27, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.12.0 — 2026-11-26, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.13.0 — 2026-11-27, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).

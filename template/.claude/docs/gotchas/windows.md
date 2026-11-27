@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖
+description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖、Gradle daemon
 ---
 
 # Windows / Git Bash 的坑
@@ -74,3 +74,9 @@ description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、
 - **症狀**：重新產生 ORM client 時出現 `EPERM`；暫存資料夾越來越大
 - **原因**：還在執行的開發伺服器鎖住了原生模組（`.dll`），重新產生失敗時留下暫存檔
 - **解法**：先停掉開發伺服器再重新產生；用專案的清理腳本刪掉殘留的暫存檔
+
+### Gradle 建置卡住或記憶體不足
+
+- **症狀**：Android 建置跑很久後失敗，或下一次建置一直卡住
+- **原因**：Gradle 與 Kotlin 的 daemon 留在背景佔用記憶體與檔案鎖
+- **解法**：在 `gradle.properties` 調高 `org.gradle.jvmargs` 的記憶體；卡住時先 `gradlew --stop`，再關掉殘留的 Kotlin daemon 行程

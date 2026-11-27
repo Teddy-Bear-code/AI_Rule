@@ -74,7 +74,8 @@ rule/
     │   │   ├── backend.md    #   backend/**
     │   │   ├── database.md   #   **/migrations/**、**/*.sql、**/entities/**
     │   │   ├── frontend.md   #   frontend/**、mobile/**、packages/*/src/**
-    │   │   ├── mobile.md     #   mobile/**（沒有手機版就刪）
+    │   │   ├── mobile.md     #   mobile/**（手機 PWA；沒有就刪）
+    │   │   ├── mobile-native.md # ios/**、android/**、app 設定（原生 App；沒有就刪）
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # 詳細指南（按需讀）
     │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
@@ -83,7 +84,7 @@ rule/
     │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing、
     │   │   │                 #   file-handling、web-security、points-and-rewards
     │   │   ├── frontend/     #   forms-and-input、ui-mockups
-    │   │   └── mobile/       #   pwa
+    │   │   └── mobile/       #   pwa、native-release
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
@@ -158,7 +159,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    ```bash
    grep -rn "【填寫" CLAUDE.md .claude/
    ```
-2. **刪掉用不到的**：沒有手機版 → 刪 `rules/mobile.md`、`docs/mobile/`；沒有多語系 → 刪 `frontend.md` 的 i18n 節；測試策略二選一
+2. **刪掉用不到的**：沒有手機版 → 刪 `rules/mobile.md`、`rules/mobile-native.md`、`docs/mobile/`；只有 PWA → 刪 `rules/mobile-native.md`、`docs/mobile/native-release.md`；只有原生 App → 刪 `rules/mobile.md`、`docs/mobile/pwa.md`；沒有多語系 → 刪 `frontend.md` 的 i18n 節；測試策略二選一
 3. **調整 `paths`**：依實際目錄結構改 `.claude/rules/*.md` 的 `paths`（例：前端在 `web/` 就改成 `"web/**"`）
 4. **同步到 Cursor**：
    ```bash
@@ -231,6 +232,7 @@ node <本 repo 路徑>/install.mjs <專案路徑> --diff CLAUDE.md    # 顯示�
 | `rules/database.md`、`docs/backend/migration.md`、`docs/gotchas/postgresql.md` | PostgreSQL 型別、TypeORM migration |
 | `rules/frontend.md`、`docs/frontend/forms-and-input.md`、`docs/gotchas/frontend.md` | React、TanStack Query、React Hook Form、Radix / shadcn |
 | `rules/mobile.md`、`docs/mobile/pwa.md` | Vite PWA（沒有手機版就刪掉） |
+| `rules/mobile-native.md`、`docs/mobile/native-release.md` | Expo / EAS、React Native（沒有原生 App 就刪掉） |
 
 保留每條規則的目的（例：「API 的金額用字串」「重新渲染不能弄丟使用者的輸入」），把套件專屬的做法換掉。
 
@@ -254,9 +256,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.12.0 — 2026-11-26，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），39/39，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.13.0 — 2026-11-27，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），39/39，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.12.0 — 2026-11-26，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.13.0 — 2026-11-27，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
