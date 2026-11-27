@@ -8,6 +8,7 @@
  *   build-artifacts  commit 了建置產物（exe、dll、pyc、dist/、node_modules/…）
  *   cors-wildcard    CORS 允許所有來源
  *   tar-extractall   Python tarfile 的 extractall 沒有 filter（路徑穿越）
+ *   runtime-pip-install  Python 程式執行時自己呼叫 pip install
  * 要看前後文才能判斷的（subprocess 有沒有 timeout、檔名有沒有清理）不放這裡，交給 AI 照規則做與 code review。
  *
  * 例外：
@@ -43,6 +44,13 @@ export const BUILTIN = [
     files: /\.py$/,
     when: /\btarfile\b/,
     line: /\.extractall\((?![^)]*\bfilter\s*=)/,
+  },
+  {
+    id: 'runtime-pip-install',
+    reason: '程式執行時不要自己 pip install：缺套件就停下並告訴使用者要裝什麼 / do not pip install at runtime; tell the user what to install',
+    // 建置 / 開發腳本裝相依是正常的，不檢查
+    files: /^(?!(.*\/)?(scripts|tools|ci)\/)(?!(.*\/)?(build[^/]*|setup|noxfile|tasks|conftest)\.py$).*\.py$/,
+    line: /(["'])pip3?\1\s*,\s*(["'])install\2|\b(os\.system|os\.popen|subprocess\.\w+)\(\s*f?["'][^"'\n]*\bpip3?\s+install\b|\bpip\.main\(/,
   },
 ];
 

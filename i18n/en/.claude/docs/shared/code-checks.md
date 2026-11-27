@@ -9,6 +9,7 @@
 | `build-artifacts` | Build artifacts such as exe, dll, msi, pyc, pyz, apk, ipa, `node_modules/`, `__pycache__/` | Once in git history they can't be removed, and the repo stays large |
 | `cors-wildcard` | `Access-Control-Allow-Origin: *`, `allow_origins=["*"]`, `origin: '*'` | Any website can call the API with the user's identity (see [web-security.md](../backend/web-security.md)) |
 | `tar-extractall` | In Python files that use `tarfile`, `extractall()` without `filter` | A `../` path inside the archive writes anywhere (see [file-handling.md](../backend/file-handling.md)) |
+| `runtime-pip-install` | Python code that calls `pip install` (build scripts such as `scripts/`, `tools/`, `ci/`, `build*.py`, `setup.py` are not checked) | You can't control what version ends up on the user's computer, and a packaged exe can't install anything (see [python.md](../../rules/python.md)) |
 
 - Only patterns that **almost never misfire** are included: checked against the full git history of real projects with no false positives; examples inside Markdown and other docs are not checked
 - Things that need context (does subprocess have a timeout, is the file name sanitized, is claiming a reward atomic) are not here; they rely on the AI following the rules, code review, and tests

@@ -30,6 +30,20 @@ describe('內建規則（判斷）', () => {
     assert.equal(lineHits('tar-extractall', 'a.js', 'x.extractall(out)', tar), 0);
   });
 
+  test('runtime-pip-install：擋程式裡的 pip install，不擋建置腳本與其他 pip 指令', () => {
+    for (const l of ['    [sys.executable, "-m", "pip", "install", "pywin32", "-q"],', "subprocess.run(['pip3', 'install', name])", 'os.system("pip install requests")', 'subprocess.check_call(f"pip install {pkg}", shell=True)', 'pip.main(["install", "x"])']) assert.equal(lineHits('runtime-pip-install', 'converter/word2pdf.py', l), 1, l);
+    for (const l of ['[sys.executable, "-m", "pip", "list"]', '# 缺少 pywin32，請執行 pip install pywin32', 'print("請先執行：pip install pywin32")', 'raise RuntimeError("missing package")']) assert.equal(lineHits('runtime-pip-install', 'converter/word2pdf.py', l), 0, l);
+    const install = '[sys.executable, "-m", "pip", "install", "-r", "requirements-build.txt"]';
+    for (const f of ['build_oneclick.py', 'scripts/build_oneclick.py', 'tools/setup_env.py', 'ci/prepare.py', 'setup.py', 'noxfile.py', 'tests/conftest.py']) assert.equal(lineHits('runtime-pip-install', f, install), 0, f);
+    assert.equal(lineHits('runtime-pip-install', 'app/install.js', install), 0, '只看 .py');
+  });
+
+  test('check-guardrails 認得的內建規則 id = 實際的內建規則', () => {
+    const src = fs.readFileSync(path.join(TEMPLATE, 'scripts', 'check-guardrails.mjs'), 'utf8');
+    const listed = JSON.parse(src.match(/const builtin = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+    assert.deepEqual(listed, BUILTIN.map((r) => r.id));
+  });
+
   test('文件裡的範例不檢查；code-check:allow 放行那一行', () => {
     assert.equal(lineHits('cors-wildcard', 'docs/a.md', 'Access-Control-Allow-Origin: "*"'), 0);
     assert.equal(lineHits('cors-wildcard', '.cursor/rules/a.mdc', "origin: '*'"), 0);

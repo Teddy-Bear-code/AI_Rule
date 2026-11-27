@@ -11,7 +11,7 @@ description: 踩坑紀錄索引：依主題找對應檔案、新增紀錄的格�
 
 | 檔案 | 涵蓋 |
 |---|---|
-| [windows.md](windows.md) | Windows / Git Bash：行程關不掉、heredoc、控制字元、路徑轉換、檔案鎖、換行符、PowerShell 編碼、非 ASCII 路徑、Gradle |
+| [windows.md](windows.md) | Windows / Git Bash：行程關不掉、heredoc、控制字元、路徑轉換、檔案鎖、換行符、PowerShell 編碼、非 ASCII 路徑、Gradle、os.replace、pythonw |
 | [javascript-typescript.md](javascript-typescript.md) | JS / TS / 建置：`String.replace` 的 `$$`、日期、tsBuildInfo、esbuild、`\b` 遇到中文、monorepo 解析 |
 | [nestjs.md](nestjs.md) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.md) | PostgreSQL：bigint、字串比較、function overload、snake_case |

@@ -9,6 +9,31 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.14.0] - 2026-11-27
+
+### Added
+
+- **Python 規則**（`rules/python.md`，碰到 `*.py`、`pyproject.toml`、`requirements*.txt`、PyInstaller `.spec`、Inno Setup `.iss` 時載入）：環境與相依、文字編碼、桌面 GUI 執行緒、沒有主控台的程式
+  - 來源：一個實際的 Python 桌面轉檔工具；每條都回原專案確認過證據，並實測了關鍵行為：Big5 檔用 `errors="replace"` 讀會整份變亂碼、Windows 沒寫 `encoding=` 時是 cp950、沒有主控台時 `sys.stdout` 是 `None` 而 uvicorn 設定 log 會直接失敗（以及把 `None` 換成 log 檔就能解決）
+- `docs/python/packaging.md`：動態載入的模組、建置環境、沒有主控台的 exe、安裝程式 `AppId`、批次檔、檢查清單
+- 🛡️ commit 檢查新增 `runtime-pip-install`：Python 程式執行時自己 `pip install`
+  - 先驗證：用 4 個 repo 的完整 git 歷史重播，第一版抓到 2 處，其中打包腳本裝建置相依是誤判 → 排除 `scripts/`、`tools/`、`ci/`、`build*.py`、`setup.py` 等建置腳本後，只剩真正的那一處、沒有誤判
+- `gotchas/windows.md`：檔案被讀取中時 `os.replace` 被拒、從終端機啟動 `pythonw` 測不出無主控台的問題（都是這次實測時遇到的）
+- FORBIDDEN #5 的套件安裝列出 `pip install`（guard 原本就會先詢問）
+
+### Changed
+
+- CLAUDE.md「規則檔導覽」的後端與 schema 合成一列，加上 Python 一列，每次載入的內容維持 298 行
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 測試檢查 `check-guardrails.mjs` 認得的內建規則 id 與實際的內建規則一致（新增規則時忘了改會被擋）
+
+### 合併到既有專案時
+
+- Python 專案：複製 `rules/python.md`、`docs/python/packaging.md`
+- 複製 `scripts/check-staged-code.mjs`、`scripts/check-guardrails.mjs`
+
 ## [1.13.0] - 2026-11-27
 
 ### Added

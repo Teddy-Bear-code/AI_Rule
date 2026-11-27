@@ -3,7 +3,7 @@ description: "踩坑紀錄索引：依主題找對應檔案、新增紀錄的格
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/README.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:5f9d4c725811 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/README.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b8a74d5ee403 -->
 
 # 踩過的坑（索引）
 
@@ -14,7 +14,7 @@ alwaysApply: false
 
 | 檔案 | 涵蓋 |
 |---|---|
-| [windows.md](windows.mdc) | Windows / Git Bash：行程關不掉、heredoc、控制字元、路徑轉換、檔案鎖、換行符、PowerShell 編碼、非 ASCII 路徑、Gradle |
+| [windows.md](windows.mdc) | Windows / Git Bash：行程關不掉、heredoc、控制字元、路徑轉換、檔案鎖、換行符、PowerShell 編碼、非 ASCII 路徑、Gradle、os.replace、pythonw |
 | [javascript-typescript.md](javascript-typescript.mdc) | JS / TS / 建置：`String.replace` 的 `$$`、日期、tsBuildInfo、esbuild、`\b` 遇到中文、monorepo 解析 |
 | [nestjs.md](nestjs.mdc) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.mdc) | PostgreSQL：bigint、字串比較、function overload、snake_case |

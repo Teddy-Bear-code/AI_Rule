@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks, Gradle daemon
+description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks, Gradle daemon, os.replace access denied, pythonw hides missing-console problems
 ---
 
 # Windows / Git Bash Gotchas
@@ -80,3 +80,15 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 - **Symptom**: the Android build runs for a long time and then fails, or the next build keeps hanging
 - **Cause**: Gradle and Kotlin daemons stay in the background holding memory and file locks
 - **Fix**: raise the memory in `org.gradle.jvmargs` in `gradle.properties`; when it hangs, run `gradlew --stop` first, then kill the leftover Kotlin daemon process
+
+### `os.replace` gives "Access is denied" while the file is being read
+
+- **Symptom**: atomic writes (write a temp file, then `os.replace`) sometimes fail with `PermissionError [WinError 5]`
+- **Cause**: on Windows, the target can't be replaced while something else still has it open (e.g. another request reading it)
+- **Fix**: a failed write must be retried or keep the old file, not end the program as a bug; close files you read as soon as possible
+
+### Launching `pythonw` from a terminal hides missing-console problems
+
+- **Symptom**: tests with `pythonw` in a terminal work, but the `console=False` exe exits right after a double-click with nothing on screen
+- **Cause**: launched from a terminal, it reuses the terminal's output, so `sys.stdout` is not `None`; it is `None` only when double-clicked
+- **Fix**: test with PowerShell `Start-Process pythonw -ArgumentList app.py` or a double-click in File Explorer; how to handle it: see [packaging.md](../python/packaging.md)

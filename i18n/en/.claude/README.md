@@ -21,11 +21,13 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 │   ├── frontend.md        # paths: frontend/**, mobile/** (shared frontend)
 │   ├── mobile.md          # paths: mobile/** (mobile PWA only)
 │   ├── mobile-native.md   # paths: ios/**, android/**, app config (native apps only)
+│   ├── python.md          # paths: **/*.py, packaging config (Python scripts, desktop tools)
 │   └── plan-docs.md       # paths: docs/plan/**
 ├── docs/                  # detailed guides (examples, reasons, checklists; read on demand, not loaded automatically)
 │   ├── backend/   api-conventions, audit-log, migration, dev-server-testing, file-handling, web-security, points-and-rewards
 │   ├── frontend/  forms-and-input, ui-mockups
 │   ├── mobile/    pwa, native-release
+│   ├── python/    packaging
 │   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability
 │   └── gotchas/   pitfalls we've hit: README (index) + one file per topic (windows, javascript-typescript, nestjs, postgresql, frontend, deploy-and-scripts)
 └── skills/

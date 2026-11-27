@@ -86,6 +86,12 @@ describe('規則檔結構', () => {
       'app.json': ['mobile-native'],
       'app.config.ts': ['mobile-native'],
       'eas.json': ['mobile-native'],
+      'converter/handlers/pdf.py': ['python'],
+      'backend/app/main.py': ['backend', 'python'],
+      'pyproject.toml': ['python'],
+      'requirements-build.txt': ['python'],
+      'scripts/app.spec': ['python'],
+      'scripts/installer.iss': ['python'],
       'docs/plan/feature-x.md': ['plan-docs'],
       'README.md': [],
     };

@@ -11,7 +11,7 @@ When you hit a strange build / runtime problem, **find the topic in the table be
 
 | File | Covers |
 |---|---|
-| [windows.md](windows.md) | Windows / Git Bash: processes that won't stop, heredoc, control characters, path conversion, file locks, line endings, PowerShell encoding, non-ASCII paths, Gradle |
+| [windows.md](windows.md) | Windows / Git Bash: processes that won't stop, heredoc, control characters, path conversion, file locks, line endings, PowerShell encoding, non-ASCII paths, Gradle, os.replace, pythonw |
 | [javascript-typescript.md](javascript-typescript.md) | JS / TS / build: `$$` in `String.replace`, dates, tsBuildInfo, esbuild, `\b` next to Chinese text, monorepo resolution |
 | [nestjs.md](nestjs.md) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.md) | PostgreSQL: bigint, string comparison, function overload, snake_case |

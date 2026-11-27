@@ -21,11 +21,13 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── frontend.md        # paths: frontend/**、mobile/**（前端共用）
 │   ├── mobile.md          # paths: mobile/**（手機 PWA 專屬）
 │   ├── mobile-native.md   # paths: ios/**、android/**、app 設定（原生 App 專屬）
+│   ├── python.md          # paths: **/*.py、打包設定（Python 腳本、桌面工具）
 │   └── plan-docs.md       # paths: docs/plan/**
 ├── docs/                  # 詳細指南（範例、原因、檢查清單；按需查閱，不自動載入）
 │   ├── backend/   api-conventions、audit-log、migration、dev-server-testing、file-handling、web-security、points-and-rewards
 │   ├── frontend/  forms-and-input、ui-mockups
 │   ├── mobile/    pwa、native-release
+│   ├── python/    packaging
 │   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability
 │   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
 └── skills/

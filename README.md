@@ -77,6 +77,7 @@ rule/
     │   │   ├── frontend.md   #   frontend/**, mobile/**, packages/*/src/**
     │   │   ├── mobile.md     #   mobile/** (mobile PWA; delete if not needed)
     │   │   ├── mobile-native.md # ios/**, android/**, app config (native app; delete if not needed)
+    │   │   ├── python.md     #   **/*.py, packaging config (Python; delete if not needed)
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # Detailed guides, read on demand
     │   │   ├── shared/       #   pre-commit-review, commit-split, money-and-time,
@@ -85,11 +86,12 @@ rule/
     │   │   ├── backend/      #   api-conventions, migration, audit-log, dev-server-testing,
     │   │   │                 #   file-handling, web-security, points-and-rewards
     │   │   ├── frontend/     #   forms-and-input, ui-mockups
-    │   │   └── mobile/       #   pwa, native-release
+    │   │   ├── mobile/       #   pwa, native-release
+    │   │   └── python/       #   packaging
     │   └── skills/validate-plan/SKILL.md
     ├── scripts/
     │   ├── check-guardrails.mjs        # Self-check: feeds test commands to the hooks (called by pre-commit)
-    │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction (called by pre-commit)
+    │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction, runtime pip install (called by pre-commit)
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor (--check, --force, drift & size checks)
     │   ├── check-staged-secrets.mjs    # Secret scan of staged changes (called by pre-commit)
     │   ├── check-commit-msg.mjs        # AI attribution check (called by commit-msg)
@@ -181,7 +183,7 @@ Then, inside your project:
    ```bash
    grep -rn "【填寫" CLAUDE.md .claude/
    ```
-2. **Remove what you don't need** — no mobile app → delete `rules/mobile.md`, `rules/mobile-native.md` and `docs/mobile/`; PWA only → delete `rules/mobile-native.md` and `docs/mobile/native-release.md`; native app only → delete `rules/mobile.md` and `docs/mobile/pwa.md`; no i18n → delete the i18n section in `frontend.md`; pick one testing strategy.
+2. **Remove what you don't need** — no mobile app → delete `rules/mobile.md`, `rules/mobile-native.md` and `docs/mobile/`; PWA only → delete `rules/mobile-native.md` and `docs/mobile/native-release.md`; native app only → delete `rules/mobile.md` and `docs/mobile/pwa.md`; no Python → delete `rules/python.md` and `docs/python/`; no i18n → delete the i18n section in `frontend.md`; pick one testing strategy.
 3. **Adjust `paths`** in `.claude/rules/*.md` to match your directory layout (e.g. frontend lives in `web/` → `"web/**"`).
 4. **Sync to Cursor:**
    ```bash
@@ -255,6 +257,7 @@ The **examples are written for NestJS + React + PostgreSQL**. When your stack di
 | `rules/frontend.md`, `docs/frontend/forms-and-input.md`, `docs/gotchas/frontend.md` | React, TanStack Query, React Hook Form, Radix / shadcn |
 | `rules/mobile.md`, `docs/mobile/pwa.md` | Vite PWA (delete if you have no mobile app) |
 | `rules/mobile-native.md`, `docs/mobile/native-release.md` | Expo / EAS, React Native (delete if you have no native app) |
+| `rules/python.md`, `docs/python/packaging.md` | Tk / Qt, PyInstaller, Inno Setup (delete if you have no Python) |
 
 Keep each rule's intent (e.g. "money is a string in the API", "the user's input must survive a re-render") and replace the library-specific how-to.
 
@@ -270,7 +273,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/sync-cursor-rules.test.mjs` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
 | `tests/hooks.test.mjs` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
 | `tests/git-pre-commit.test.mjs` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
-| `tests/check-staged-code.test.mjs` | Code checks block build artifacts, CORS `*` and unsafe tar extraction, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
+| `tests/check-staged-code.test.mjs` | Code checks block build artifacts, CORS `*`, unsafe tar extraction and runtime pip install, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
 | `tests/check-guardrails.test.mjs` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
 | `tests/i18n.test.mjs` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
 | `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
@@ -278,9 +281,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.13.0 — 2026-11-27, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.14.0 — 2026-11-27, 39/39 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.13.0 — 2026-11-27, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 15 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.14.0 — 2026-11-27, 15/15 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).

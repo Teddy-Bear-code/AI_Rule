@@ -1,9 +1,9 @@
 ---
-description: "Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖、Gradle daemon"
+description: "Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖、Gradle daemon、os.replace 被拒、pythonw 測不出無主控台"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/windows.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:8d786f8ab01c -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/windows.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:775e69da8a26 -->
 
 # Windows / Git Bash 的坑
 
@@ -83,3 +83,15 @@ alwaysApply: false
 - **症狀**：Android 建置跑很久後失敗，或下一次建置一直卡住
 - **原因**：Gradle 與 Kotlin 的 daemon 留在背景佔用記憶體與檔案鎖
 - **解法**：在 `gradle.properties` 調高 `org.gradle.jvmargs` 的記憶體；卡住時先 `gradlew --stop`，再關掉殘留的 Kotlin daemon 行程
+
+### 檔案被讀取中，`os.replace` 出現「存取被拒」
+
+- **症狀**：原子寫入（先寫暫存檔再 `os.replace`）偶爾出現 `PermissionError [WinError 5]`
+- **原因**：Windows 上目標檔還被別的地方開著（例：另一個請求正在讀）時，不能被取代
+- **解法**：寫入失敗要能重試或保留舊檔，不要當成程式錯誤直接結束；讀檔的地方盡快關閉
+
+### 從終端機啟動 `pythonw`，測不出無主控台的問題
+
+- **症狀**：在終端機用 `pythonw` 測都正常，打包成 `console=False` 的 exe 雙擊後卻直接結束、沒有任何畫面
+- **原因**：從終端機啟動會沿用終端機的輸出，`sys.stdout` 不是 `None`；雙擊啟動時才是 `None`
+- **解法**：用 PowerShell `Start-Process pythonw -ArgumentList app.py` 或檔案總管雙擊測試；處理方式見 [packaging.md](../python/packaging.mdc)
