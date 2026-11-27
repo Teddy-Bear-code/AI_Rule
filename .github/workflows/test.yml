@@ -21,7 +21,8 @@ jobs:
   test:
     name: ${{ matrix.os }} / Node ${{ matrix.node }}${{ matrix.script && ' (template scripts)' || '' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # Windows 開新行程慢，測試平常就要 6～9 分鐘（2026-11-27 有一次超過 10 分鐘被取消，當時沒有任何測試失敗）
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 10 }}
     strategy:
       fail-fast: false # 一個平台失敗時，其他平台照跑，才看得出是不是平台相關的問題
       matrix:
