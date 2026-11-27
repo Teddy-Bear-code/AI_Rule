@@ -28,7 +28,8 @@
 ## Code Review process (when the implementation is done, and step 8 before a commit)
 
 ```
-1. Review    → check this change against the 6 aspects below (git diff when the implementation is done, git diff --staged before a commit)
+1. Review    → first do the "Line-by-line review" of every changed line and check the callers of changed functions, then check the 6 aspects and "Extra checks by type of change"
+             (git diff when the implementation is done, git diff --staged before a commit)
 2. Verify    → a suspected problem counts only once it is "actually proven true" (see "Verification methods")
 3. Fix       → fix only verified problems; list suspected but unprovable ones as "to watch" with the reason
 4. Re-verify → after fixing, re-run the relevant checks (typecheck / lint / test / build / manual test) to confirm the problem is gone and nothing new was introduced
@@ -40,6 +41,28 @@
 - ❌ Committing after a fix without re-running verification
 - ❌ Refactoring unrelated code while passing the review (violates Surgical Changes)
 - ❌ Finding a problem in review and silently fixing it without reporting
+
+## Line-by-line review (look at every changed line)
+
+Aspect checks catch design problems but miss details hidden in a single line; do both:
+
+- First list **every file and function** this change touches and go through each one without skipping; for a large diff too, just start with the risky ones (money, permissions, writes, deletes)
+- For every line, ask:
+  - **Input edges**: what happens with `null` / `undefined` / empty string / empty array / `0` / negative / very large values
+  - **Error paths**: what happens on failure; is an error swallowed, an `await` missing, a Promise unhandled
+  - **Types and units**: money, dates and time zones, string / number conversion, page start and end (off by one)
+  - **Repeats and concurrency**: what happens when it runs twice at once, or on retry
+- **Check the callers**: changed a function's behavior, parameters, or return value → `grep` for every place that calls it and confirm none of them broke (many hidden problems are not in the changed lines; in tests, this was missed most often when reviewing changes someone else wrote)
+
+## Extra checks by type of change
+
+| What changed | Also check |
+|---|---|
+| Logic, calculations | **Test gaps**: is there a matching test; if not, add one or say "not tested" in the report |
+| API | request / response, DTO, Swagger, and generated frontend types agree; error responses are documented |
+| Screens | loading, disabled (with the reason), error messages, empty state |
+| Permissions, data scope | the backend checks it; a lookup by id includes the tenant / user condition |
+| Database | the migration can be rolled back, indexes exist, it won't lock tables on large data |
 
 ## 6 review aspects
 

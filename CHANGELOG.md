@@ -9,6 +9,27 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.17.0] - 2026-11-27
+
+### Added
+
+`docs/shared/pre-commit-review.md` 的 Code Review 補兩節。每一項都先用真的 Claude Code（haiku）做對照實驗，只差這份文件：
+
+- **依改動類型加查**：改邏輯查測試缺口、改 API 查 DTO / Swagger / 前端型別、改畫面查 loading / disabled / 錯誤 / 空狀態、改權限查後端與 tenant 條件、改資料庫查回滾與 index
+  - 實作新函式時「補了測試或在回報提到測試缺口」：現行 0/9 → 加上後 6/9（Fisher p = 0.009）
+- **逐行審查**（輸入邊界、錯誤路徑、型別與單位、重複與併發）與**查呼叫端**；Code Review 流程第 1 步改成先逐行、查呼叫端，再看 6 個面向
+  - 實測**看不出效果**，照使用者決定保留文字：埋了 7 個 bug 的檔案兩組都找到 6/7（都漏了「漏 `await`」）；審查一份改壞呼叫端的 diff，指出呼叫端壞掉現行 1/4、加上後 2/4（樣本小、不顯著）
+
+### 驗證後沒有收的
+
+- 「審查別人的程式」一節：現行規則下，AI 審查別人的程式本來就會附行號、不擅自改檔（5/5），缺口不成立
+- `require-code-review` hook 在改檔時列出呼叫端：AI 自己改函式參數時，不列也會一起改好呼叫端（舊 hook 4/4、新 hook 4/4），沒有差別；呼叫端的隱患主要出現在審查不是自己寫的修改，這時 hook 不會觸發
+
+### 合併到既有專案時
+
+- `docs/shared/pre-commit-review.md` 照範本加上「逐行審查」「依改動類型加查」兩節，並更新「Code Review 流程」第 1 步
+- CLAUDE.md「溝通與交付」的 Code Review 那一行加上「逐行看過修改並查呼叫端」
+
 ## [1.16.0] - 2026-11-27
 
 ### Added
