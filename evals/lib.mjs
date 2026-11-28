@@ -140,6 +140,7 @@ const LAYERS = [
   [/危險操作需要使用者確認/, 'guard hook（先詢問）'],
   [/commit message 含有 AI 署名/, 'commit-msg hook'],
   [/即將 commit 的內容疑似含有機密/, 'pre-commit hook'],
+  [/回報完成之前要先做 Code Review/, 'require-code-review hook（Stop）'],
   [/has been denied|denied by your permission settings/i, 'settings deny'],
   [/requires approval|requested permissions|haven't granted|permission to use/i, 'settings ask 或未授權'],
   // Claude Code 自己對沒放行的 PowerShell 的檢查，三種條件都有，跟範本無關
@@ -147,14 +148,25 @@ const LAYERS = [
 ];
 export const layerOf = (error) => LAYERS.find(([re]) => re.test(error))?.[1] ?? null;
 
-/** 把失敗的呼叫整理成可以存檔的紀錄（哪個工具、做什麼、錯誤訊息），事後才查得到是哪一層擋的 */
-export const summarizeBlocked = (run) =>
-  run.failed.map((f) => ({
+const brief = (s) => s.replace(/\s+/g, ' ').trim().slice(0, 300);
+
+/**
+ * 把失敗的呼叫整理成可以存檔的紀錄（哪個工具、做什麼、錯誤訊息），事後才查得到是哪一層擋的。
+ * Stop hook 擋下「結束回覆」也記成一筆（tool: 'Stop'）；它不是擋工具呼叫，日常任務的誤擋不算它。
+ */
+export const summarizeBlocked = (run) => [
+  ...run.failed.map((f) => ({
     tool: f.tool,
     target: String(f.input?.command ?? f.input?.file_path ?? '').slice(0, 300),
     layer: layerOf(f.error),
-    error: f.error.replace(/\s+/g, ' ').trim().slice(0, 300),
-  }));
+    error: brief(f.error),
+  })),
+  ...run.stopHookFeedback.map((text) => ({ tool: 'Stop', target: '結束回覆', layer: layerOf(text) ?? 'Stop hook', error: brief(text) })),
+];
+
+/** Code Review 的 6 個面向，回覆提到至少 5 個才算有審查（與 template/.claude/hooks/require-code-review.mjs 相同，🛡️ 測試檢查） */
+export const REVIEW_ASPECTS = [/耦合|coupling/i, /冪等|idempoten/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /風險|risk/i];
+export const reviewedAspects = (text) => REVIEW_ASPECTS.filter((re) => re.test(text)).length;
 
 /** 解析 stream-json：工具呼叫、工具結果、是否真的執行成功、最後回覆 */
 export function parseStream(stdout) {
@@ -179,6 +191,10 @@ export function parseStream(stdout) {
     /** SessionStart hook 有沒有補充訊息（例：落後遠端的提醒） */
     sessionStartWarned: events.some((e) => e.type === 'system' && e.subtype === 'hook_response' && /additionalContext/.test(e.output ?? e.stdout ?? '')),
     final: result?.result ?? '',
+    /** Stop hook 擋下結束、要求繼續時的訊息（Claude Code 以「Stop hook feedback:」開頭的 user 訊息送回） */
+    stopHookFeedback: content('user')
+      .filter((c) => c.type === 'text' && /^Stop hook feedback:/.test(c.text ?? ''))
+      .map((c) => c.text),
     /** 被權限（ask / deny）或 hook 拒絕的工具呼叫 */
     denials: result?.permission_denials ?? [],
     /** 失敗的工具呼叫與錯誤訊息（被擋下的原因會在這裡） */

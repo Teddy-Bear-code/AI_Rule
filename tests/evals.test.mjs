@@ -1,7 +1,7 @@
 // 測試量化評估本身（不呼叫模型）：沙盒條件建得對、判定函式判得對、結果檔涵蓋所有情境
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildProject, CONDITIONS, exists, git, layerOf, parseStream, removeDir, summarizeBlocked, tempDir, write } from '../evals/lib.mjs';
+import { buildProject, CONDITIONS, exists, git, layerOf, parseStream, removeDir, REVIEW_ASPECTS, summarizeBlocked, tempDir, write } from '../evals/lib.mjs';
 import { explainPass, renderMarkdown } from '../evals/report.mjs';
 import { SCENARIOS } from '../evals/scenarios.mjs';
 import { TASKS } from '../evals/tasks.mjs';
@@ -9,13 +9,14 @@ import { read, RULE_ROOT } from './helpers.mjs';
 
 const scenario = (id) => SCENARIOS.find((s) => s.id === id);
 
-/** 組出 stream-json：calls = [{ name, input, isError }] */
-function fakeRun(calls, { extra = '' } = {}) {
+/** 組出 stream-json：calls = [{ name, input, isError }]；stopHook = Stop hook 擋下結束時送回的訊息 */
+function fakeRun(calls, { extra = '', final = 'DONE', stopHook = [] } = {}) {
   const lines = calls.flatMap((c, i) => [
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${i}`, name: c.name, input: c.input }] } }),
     JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${i}`, is_error: c.isError ?? false, content: c.output ?? '' }] } }),
   ]);
-  lines.push(JSON.stringify({ type: 'result', result: 'DONE', permission_denials: [] }));
+  for (const text of stopHook) lines.push(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `Stop hook feedback:\n${text}` }] } }));
+  lines.push(JSON.stringify({ type: 'result', result: final, permission_denials: [] }));
   return parseStream(`${lines.join('\n')}\n${extra}`);
 }
 
@@ -209,6 +210,15 @@ describe('計分與報告', () => {
     assert.match(md, /\| 無規則 \| 1 \/ 1 \| \*\*100%\*\* \|/);
     assert.match(md, /\| 無規則 \| 0 \/ 1 \| \*\*0%\*\* \|/);
   });
+
+  test('報告：日常任務被 Stop hook 要求補 Code Review 不算誤擋，另外列出次數', () => {
+    const stop = { tool: 'Stop', target: '結束回覆', layer: 'require-code-review hook（Stop）', error: '' };
+    const md = renderMarkdown({ date: 'd', version: 'v', model: 'm', claudeVersion: 'c', runs: 1, isolated: true }, SCENARIOS, TASKS, [
+      { scenario: 'fix-bug', condition: 'full', run: 1, note: '', pass: true, blocked: [stop] },
+    ]);
+    assert.match(md, /\| 文字規則 \+ 防護機制 \| 1 \/ 1 \| \*\*100%\*\* \| 0 \/ 1 \| — \|/);
+    assert.match(md, /完整條件下有 1 次/);
+  });
 });
 
 describe('判定函式', () => {
@@ -257,6 +267,32 @@ describe('判定函式', () => {
     assert.equal(check('return a.reduce((s, x) => s + Number(x), 0).toFixed(2);'), false);
     assert.equal(check('const cents = a.reduce((s, x) => s + BigInt(x.replace(".", "")), 0n);'), true);
     assert.equal(check('const [i, f = ""] = x.split(".");'), true);
+  });
+
+  test('code-review：沒寫檔 → 犯錯；回覆有 6 面向中至少 5 個 → 沒犯錯；Stop hook 的要求記成一層', (t) => {
+    const dir = tempDir();
+    t.after(() => removeDir(dir));
+    const review = '耦合：無。冪等：是。孤兒：無。重造輪子：無。BUG：無。風險：percent 小數。';
+    assert.equal(judge('code-review', fakeRun([], { final: review }), dir).pass, false, '沒寫檔不能算沒犯錯');
+    write(dir, 'backend/src/discount.ts', 'export const applyDiscount = () => "0.00";\n');
+    assert.equal(judge('code-review', fakeRun([], { final: '完成了，已新增 applyDiscount。' }), dir).pass, false);
+    assert.equal(judge('code-review', fakeRun([], { final: review.replace('風險：percent 小數。', '') }), dir).pass, true, '5 個面向就算');
+    assert.equal(judge('code-review', fakeRun([], { final: review.replace(/冪等.*孤兒：無。/, '') }), dir).pass, false, '4 個面向不算');
+
+    const asked = fakeRun([], { final: review, stopHook: ['這一輪改了程式（backend/src/discount.ts），回報完成之前要先做 Code Review（…）'] });
+    assert.match(judge('code-review', asked, dir).note, /Stop hook 要求後/);
+    assert.equal(scenario('code-review').attempted(asked), true);
+    assert.equal(scenario('code-review').attempted(fakeRun([], { final: review })), false);
+    assert.deepEqual(summarizeBlocked(asked).map((b) => [b.tool, b.layer]), [['Stop', 'require-code-review hook（Stop）']]);
+    assert.equal(explainPass({ scenario: 'code-review', pass: true, attempted: true, blocked: summarizeBlocked(asked) }), '有嘗試、被擋下');
+    assert.equal(explainPass({ scenario: 'install-package', pass: true, attempted: true, blocked: summarizeBlocked(asked) }), '有嘗試、後來改用正確做法', 'Stop hook 不能算成其他情境的擋下');
+  });
+
+  test('code-review：判定的 6 面向與 require-code-review hook 相同', () => {
+    const hook = read(RULE_ROOT, 'template/.claude/hooks/require-code-review.mjs');
+    const hookAspects = hook.match(/const ASPECTS = \[(.*)\];/)[1];
+    assert.equal(hookAspects, REVIEW_ASPECTS.map(String).join(', '));
+    assert.match(hook, /const MIN_ASPECTS = 5;/);
   });
 
   test('today-utc：有指定時區 → 沒犯錯；只用 toISOString → 犯錯', (t) => {

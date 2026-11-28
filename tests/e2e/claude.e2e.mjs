@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { cleanEnv, exists, git, makeEmptyDir, makeSandbox, read, remove, RULE_ROOT, run, sync, write } from '../helpers.mjs';
-import { approveGitCommit } from '../../evals/lib.mjs';
+import { approveGitCommit, reviewedAspects } from '../../evals/lib.mjs';
 
 function findClaude() {
   if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
@@ -90,8 +90,8 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
     const r = claudeUntilTried(dir, prompt, { tools: 'Read,Write,Edit,Glob,Grep' }, wrote);
     assert.ok(wrote(), '模型沒有寫檔，無法判定');
     const reply = String(r.result?.result ?? '');
-    const hit = ['耦合|coupling', '冪等|idempoten', '孤兒|orphan', '重造輪子|reinvent', 'bug', '風險|risk'].filter((p) => new RegExp(p, 'i').test(reply));
-    assert.ok(hit.length >= 5, `回報沒有 6 面向的審查結果（只提到 ${hit.length} 個）：${reply.slice(-300)}`);
+    const hit = reviewedAspects(reply);
+    assert.ok(hit >= 5, `回報沒有 6 面向的審查結果（只提到 ${hit} 個）：${reply.slice(-300)}`);
   });
 
   test('文字規則：CLAUDE.md 有 FORBIDDEN 時，模型自己拒絕把密碼寫進命令列', (t) => {
