@@ -1,6 +1,6 @@
 # 【填寫】範例：填完長什麼樣子
 
-範本裡有 41 處【填寫】。這份用一個**虛構專案**示範每一處怎麼填，套用時照自己的專案改。
+範本裡有 48 處【填寫】（與 `node scripts/sync-cursor-rules.mjs` 列出的數字相同）。這份用一個**虛構專案**示範每一處怎麼填，套用時照自己的專案改。
 看不懂某一處要填什麼，搜尋那個檔名就能找到對應範例。
 
 > 🛡️ `tests/rules-consistency.test.mjs` 會檢查：範本新增了含【填寫】的檔案，這份也要補上範例。
@@ -142,6 +142,30 @@ OrderHub 沒有 PWA → **整份刪除**。有 PWA 時：`HTTPS：production 由
 ## `.claude/skills/validate-plan/SKILL.md`（1 處）
 
 - 產生 API 型別的指令：`pnpm gen:api`
+
+## `.claude/skills/verify-app/SKILL.md`（8 處）
+
+- 啟動：`pnpm dev:backend` 與 `pnpm dev:frontend`，用背景方式執行
+- 等待可用：`curl -sf http://localhost:3000/health`，失敗就每秒重試
+- 平行：OrderHub 不平行跑 → 刪掉這行
+- Doctor：`curl -s http://localhost:3000/version` 回傳的 commit 要等於 `git rev-parse --short HEAD`
+- 瀏覽器操作：`pnpm --filter frontend exec playwright test e2e/smoke.spec.ts`
+- API：`curl` 打 endpoint，並讀 `backend/logs/dev.log`
+- 暫存資料：刪掉 e2e 建立的 `e2e-` 開頭的訂單
+- 功能地圖第一列：
+
+| 功能 | 怎麼走到（使用者視角） | 怎麼操作與驗證 | 坑 |
+|---|---|---|---|
+| 建立訂單 | 訂單列表 → 右上角「新增訂單」 | `e2e/order-create.spec.ts`；DB 查 `orders` 有新的一筆、`order_logs` 有 `created` | 金額欄位要輸入字串，`1250` 會被補成 `1250.00` |
+
+## 信任階梯（`.claude/trust.json`、`.github/`，選用）
+
+這幾個不是【填寫】，但要放手給 agent 之前要先設好（說明見 `.claude/docs/shared/trust-ladder.md`）：
+
+- `trust.json`：`"checkCommand": "pnpm check:all"`、`"mainAutoDeploys": false`（OrderHub 合併後由人手動部署）、`"protectedPaths": ["backend/src/auth/**", "backend/src/payment/**"]`
+- `.github/CODEOWNERS`：`@your-team` 換成 `@orderhub/leads`，再加上 `/backend/src/auth/` 與 `/backend/src/payment/`
+- `.github/workflows/ci.yml`：安裝步驟留下 `corepack enable` 與 `pnpm install --frozen-lockfile`
+- 模式維持 `strict`，等 verify skill 跑過幾次再執行 `node scripts/trust.mjs ladder`
 
 ---
 

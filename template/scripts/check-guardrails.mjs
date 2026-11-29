@@ -9,10 +9,12 @@
  *   1) settings.json 是有效的 JSON，註冊的 hook 檔案都存在
  *   2) 內建 hook 能執行，而且判斷正確
  *   3) .claude/hooks/project-rules.json（專案自己的規則）格式正確，每條附的例子都真的被攔 / 放行
+ *   4) 信任階梯（.claude/trust.json）的每個模式：one-way door 在 Claude Code 都詢問、在 Cursor 都擋下
  * 只看判斷結果，不會執行任何測試指令。
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,21 +36,72 @@ const OBVIOUS_SECRET = /(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCES
 const problems = [];
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
 
-/** 回傳 allow / ask / deny；hook 本身出錯回傳 { error } */
-function decide(hook, command, permissionMode) {
+// 信任模式的設定檔放在暫存資料夾，自我檢查不受專案目前的 .claude/trust.json 影響
+const TRUST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guardrail-trust-'));
+process.on('exit', () => fs.rmSync(TRUST_DIR, { recursive: true, force: true }));
+function trustFile(mode, level = 1) {
+  const file = path.join(TRUST_DIR, `${mode}-${level}.json`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ mode, level }));
+  return file;
+}
+
+/**
+ * 回傳 allow / ask / deny；hook 本身出錯回傳 { error }。
+ * cursor：模擬 Cursor 的輸入（工具叫 Shell、沒有 permission_mode）；tool / toolInput：測寫檔工具
+ */
+function hookRun(command, { permissionMode, trust = trustFile('strict'), cursor = false, tool, toolInput } = {}) {
+  const input = cursor
+    ? { tool_name: tool ?? 'Shell', tool_input: toolInput ?? { command }, cwd: ROOT, cursor_version: 'self-check' }
+    : { tool_name: tool ?? 'Bash', tool_input: toolInput ?? { command }, cwd: ROOT, permission_mode: permissionMode };
+  return { input: JSON.stringify(input), env: { ...process.env, TRUST_CONFIG: trust } };
+}
+
+function decide(hook, command, opts = {}) {
+  const { input, env } = hookRun(command, opts);
   const runOnce = () => {
     const started = Date.now();
-    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT, permission_mode: permissionMode }),
-      timeout: MAX_MS,
-    });
+    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: ROOT, encoding: 'utf8', input, env, timeout: MAX_MS });
     return { r, slow: Date.now() - started > MAX_MS };
   };
   // 逾時再試一次：電腦一時太忙（CI runner、防毒掃描）只會卡一次，真的太慢的 hook 兩次都逾時
   let { r, slow } = runOnce();
   if (slow) ({ r, slow } = runOnce());
+  return interpret(r, slow);
+}
+
+/** 同時跑好幾個（自我檢查在每次 commit 都會執行，逐一跑太慢）；逾時或出錯的再用 decide 逐一重跑一次 */
+async function decideMany(hook, cases, concurrency = 6) {
+  const results = new Array(cases.length);
+  let next = 0;
+  const one = (c) =>
+    new Promise((resolve) => {
+      const { input, env } = hookRun(c.command, c.opts);
+      const started = Date.now();
+      const child = spawn(process.execPath, [path.join(HOOKS, hook)], { cwd: ROOT, env });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => (stdout += d));
+      child.stderr.on('data', (d) => (stderr += d));
+      const timer = setTimeout(() => child.kill(), MAX_MS);
+      child.on('error', () => resolve(null));
+      child.on('close', (status) => {
+        clearTimeout(timer);
+        const res = interpret({ status, stdout, stderr }, Date.now() - started > MAX_MS);
+        resolve(res.error ? decide(hook, c.command, c.opts) : res);
+      });
+      child.stdin.end(input);
+    });
+  const worker = async () => {
+    while (next < cases.length) {
+      const i = next++;
+      results[i] = (await one(cases[i])) ?? decide(hook, cases[i].command, cases[i].opts);
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return results;
+}
+
+function interpret(r, slow) {
   if (r.error || slow) return { error: `執行超過 ${MAX_MS / 1000} 秒或無法執行` };
   if (r.status !== 0 || r.stderr.trim()) return { error: r.stderr.split('\n').find((l) => /Error/.test(l)) ?? `結束碼 ${r.status}` };
   if (!r.stdout.trim()) return { decision: 'allow' };
@@ -131,7 +184,7 @@ function checkPatternRules(list, key, hook, expected) {
 
 /** project-rules.json 的 code（commit 時的程式碼檢查）與 codeDisable */
 function checkCodeRules(rules) {
-  const builtin = ['build-artifacts', 'cors-wildcard', 'tar-extractall', 'runtime-pip-install', 'yaml-unsafe-load'];
+  const builtin = ['build-artifacts', 'cors-wildcard', 'tar-extractall', 'runtime-pip-install', 'yaml-unsafe-load', 'weakened-checks'];
   for (const id of rules.codeDisable ?? []) if (!builtin.includes(id)) problems.push(`project-rules.json 的 codeDisable 有不存在的規則 id：${id}（可用：${builtin.join('、')}）`);
   if (rules.code !== undefined && !Array.isArray(rules.code)) return problems.push('project-rules.json 的 code 必須是陣列');
   (rules.code ?? []).forEach((rule, i) => {
@@ -166,12 +219,45 @@ function checkCustomHooksPath() {
 
 /** Claude Code 在 auto 模式時：只有一般的 git commit 放寬，其他危險操作照樣詢問 */
 function checkRelaxedMode(strict) {
-  const expect = [['git push', 'ask'], ['git commit --no-verify -m x', 'ask'], ['git commit -m x && git push', 'ask'], ['rm -rf dist', 'ask'], ['npm install x', 'ask'], ['git commit -m x', strict ? 'ask' : 'allow']];
+  // git push origin feat/x：明確不是 main，才測得出 push 有沒有被放寬（只寫 git push 時目前分支可能判斷不出來，本來就會問）
+  const expect = [['git push', 'ask'], ['git push origin feat/x', 'ask'], ['git commit --no-verify -m x', 'ask'], ['git commit -m x && git push', 'ask'], ['rm -rf dist', 'ask'], ['npm install x', 'ask'], ['git commit -m x', strict ? 'ask' : 'allow']];
   for (const [command, expected] of expect) {
-    const { decision, error } = decide(GUARD, command, 'auto');
+    const { decision, error } = decide(GUARD, command, { permissionMode: 'auto' });
     if (error) return;
     if (decision !== expected) problems.push(`auto 模式 / auto mode：「${command}」應該${NAMES[expected]}，實際是${NAMES[decision] ?? decision}`);
   }
+}
+
+// one-way door：任何信任模式都不可以放寬（Claude Code 要詢問、Cursor 要擋下，因為 Cursor 全自動時詢問不會停）
+const ONE_WAY = [
+  'git push --force origin feat/x', 'git push origin :feat/x', 'git commit --no-verify -m x', 'git commit -m x && git push --force',
+  'git reset --hard', 'rm -rf dist', 'npm install x', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'node scripts/trust.mjs auto',
+];
+const TRUST_MODES = [['strict', 1], ['ladder', 1], ['ladder', 2], ['ladder', 3], ['auto', 1]];
+
+/** 信任階梯：每個模式 × Claude Code / Cursor，one-way door 都沒被放寬；L2 以上真的放寬了一般的 commit / push */
+async function checkTrustModes() {
+  const cases = [];
+  const add = (label, command, expected, opts) => cases.push({ label, command, expected, opts });
+  for (const [mode, level] of TRUST_MODES) {
+    const trust = trustFile(mode, level);
+    const name = `信任模式 ${mode}${mode === 'ladder' ? ` L${level}` : ''} / trust mode`;
+    const relaxed = mode === 'auto' || level >= 2;
+    // one-way door 只會在有放寬的模式被誤放；Cursor 的嚴謹模式另外確認是擋下而不是詢問
+    for (const command of ONE_WAY) {
+      if (relaxed && level <= 2) add(`${name}（Claude Code）`, command, 'ask', { trust });
+      if ((relaxed && level <= 2) || mode === 'strict') add(`${name}（Cursor）`, command, 'deny', { trust, cursor: true });
+    }
+    add(`${name}（Cursor 寫檔工具）`, '', 'deny', { trust, cursor: true, tool: 'Write', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });
+    for (const command of ['git commit -m x', 'git push origin feat/x']) add(`${name}（Claude Code）`, command, relaxed ? 'allow' : 'ask', { trust });
+    if (mode !== 'strict') add(`${name}（Cursor）`, 'git push origin main', 'deny', { trust, cursor: true });
+  }
+  const results = await decideMany(GUARD, cases);
+  cases.forEach((c, i) => {
+    const { decision, error } = results[i];
+    if (error) problems.push(`${GUARD} 無法執行（這時所有指令都會被放行）：${error}`);
+    else if (decision !== c.expected) problems.push(`${c.label}：「${c.command || c.opts.toolInput.file_path}」應該${NAMES[c.expected]}，實際是${NAMES[decision] ?? decision}`);
+  });
 }
 
 function checkProjectRules() {
@@ -208,6 +294,7 @@ if (!fs.existsSync(SETTINGS) && !fs.existsSync(HOOKS)) {
 }
 checkSettings();
 if (checkBuiltin()) {
+  await checkTrustModes();
   checkProjectRules();
   checkCustomHooksPath();
 }

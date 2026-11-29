@@ -1,0 +1,9 @@
+#!/bin/sh
+# git post-commit hook：記下這個 commit 是 agent（Claude Code / Cursor）還是人做的，給信任階梯算升降級的證據。
+# 紀錄在 .git/trust-ledger.jsonl（不進版控）；只記錄，不會擋下 commit，出錯也不影響。
+# 啟用方式與 pre-commit 相同：git config core.hooksPath scripts/git-hooks
+
+if [ -f scripts/trust.mjs ]; then
+  node scripts/trust.mjs record-commit >/dev/null 2>&1
+fi
+exit 0

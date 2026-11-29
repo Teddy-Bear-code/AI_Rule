@@ -58,6 +58,8 @@
 | `package.json` scripts | `CLAUDE.md` Essential Commands、`shared.md` 驗證表、docs 裡的指令 | 手動（grep `pnpm <指令名>`） |
 | 共用元件 / hook / util 的 API | 引用它的規則檔（同一個 commit） | 手動 |
 | lint 規則、檢查腳本、hook | 規則旁的「🛡️ 由 X 擋」、`.claude/README.md`、`AGENTS.md` | 手動 |
+| 新增 / 改變啟動、操作 app 的方式 | `.claude/skills/verify-app/SKILL.md` 的 Launch、Drive 與功能地圖 | 手動；地圖過時，驗證就會漏 |
+| `.claude/trust.json` 的 `protectedPaths` | `.github/CODEOWNERS` | 手動 |
 | controller / DTO | 產生的 OpenAPI 與前端型別 | `pnpm gen:api`（【填寫：有 drift 檢查就寫「🛡️ 由 X 擋」】） |
 | 環境變數 | `.env.example`（前後端各自） | 手動 |
 | migration | schema 文件、DB 驗證斷言 | 手動 |

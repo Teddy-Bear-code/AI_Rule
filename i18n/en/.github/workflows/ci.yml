@@ -1,0 +1,32 @@
+# CI: runs the checks on every PR. Auto-merge at trust ladder L3 / full auto waits for it to pass (see .claude/docs/shared/trust-ladder.md).
+# It runs the same checks as pre-commit; if checkCommand is set in .claude/trust.json, that runs too.
+# To enable: in GitHub Settings → Branches, protect main and pick this job (checks) under Require status checks.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # [FILL IN: install steps checkCommand needs, e.g. corepack enable and pnpm install --frozen-lockfile; delete these three lines if not needed]
+      # - run: corepack enable
+      # - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-guardrails.mjs
+      - run: node scripts/sync-cursor-rules.mjs --check
+      - run: node scripts/trust.mjs check

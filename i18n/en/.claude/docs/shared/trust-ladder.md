@@ -1,0 +1,131 @@
+# Trust Ladder
+
+> Origin: how Poteto (author of pstack) merges thousands of PRs a month: first let the agent verify its own work, then let go one step at a time; the more you trust it, the bigger and more numerous the tasks you hand it.
+> Applying these rules does not mean you can stop looking: each step of letting go is earned with evidence, and one-way doors are always the user's call.
+> Config file: [trust.json](../../trust.json); view status and switch: `node scripts/trust.mjs`
+
+## Three modes
+
+| Mode | Fits | Allowed without asking |
+|---|---|---|
+| `strict` (default) | Just applied, verification not built yet, big changes to payments and the like | Nothing (same as before 1.17) |
+| `ladder` L1 | Starting to let go, collecting evidence | Nothing; the agent verifies its own work and reports with evidence |
+| `ladder` L2 | Enough evidence at L1 | Plain commits, pushes to non-main branches, opening PRs |
+| `ladder` L3 | Enough evidence at L2, GitHub set up | L2 + merging low-risk PRs |
+| `auto` (full auto) | Personal projects, prototypes, when you're sure verification is enough | Everything except one-way doors |
+
+- Verification ("L1" below) is the same in every mode and is never loosened by letting go: the less a person looks, the more verification is the only check
+- Ladder vs full auto: the ladder makes you earn the next step with evidence and suggests going down when something goes wrong; full auto jumps straight to the top, and the user owns that judgment
+
+## One-way doors: the user decides, in every mode
+
+| Category | Examples |
+|---|---|
+| Production, deploys | Starting / stopping services, production migrations; merging when main deploys automatically |
+| Deleting data | `DROP` / `TRUNCATE` / `DELETE`, `docker volume rm`, `rm -rf`, deleting cloud resources, `git reset --hard` |
+| Rewriting shared history | Force push, push to main, deleting remote branches, `push --tags`, `--no-verify` |
+| Messages to others | Issue / PR comments, reviews, Slack, email, MCP tools of the send / post kind |
+| Installing or upgrading packages | `npm install`, `pip install`… (`postinstall` runs arbitrary code at install time) |
+| Leaking secrets | Secrets on the command line, in files, in logs |
+| Changing the guardrails themselves | hooks, check scripts, settings, `trust.json`, switching the trust mode |
+| Merges that always need a human review | PRs touching dependencies, CI, guardrail settings, migrations, `protectedPaths` |
+
+| Tool | On a one-way door |
+|---|---|
+| Claude Code | Asks first (works in default, acceptEdits, auto and bypassPermissions modes, tested 2026-11-29) |
+| Cursor | Blocks; the user runs it (in Cursor's full auto, "ask" does not stop, tested 2026-11-29) |
+
+### "Waiting on you" (ladder / auto)
+
+In trust mode, a one-way door does not stall the whole task (pstack's "Never block on the human"):
+1. Finish the work that does not depend on this step first
+2. Leave the parts that depend on it where they are; don't rewrite the command to get around it
+3. At the end of the report, list "waiting on you"; for each item: what to do (the exact command), why it's needed, your pick, evidence, risk, what happens if it's not done
+
+`strict` and L1 don't defer; they ask on the spot: the user is right there anyway.
+
+## Switching: only the user can
+
+```bash
+node scripts/trust.mjs                 # current mode, level, evidence, suggestion
+node scripts/trust.mjs ladder          # enter the trust ladder (L1)
+node scripts/trust.mjs up | down       # one level up / down
+node scripts/trust.mjs auto            # full auto
+node scripts/trust.mjs strict          # back to strict mode
+```
+
+- The AI editing `trust.json` or running a switch: Claude Code asks first, Cursor blocks (🛡️ guard hook, the Edit ask in settings.json)
+- Before switching up, the prerequisites are listed; if any are unmet or need your own confirmation, review them and add `--yes` to the command
+- Switching down needs no confirmation
+- The tool's own permission mode has to match, or L2 and above will still interrupt you:
+  - Claude Code: Shift+Tab to auto mode, or `claude --permission-mode auto` (setting `defaultMode` to `auto` in settings has no effect, tested 2026-11-29)
+  - Cursor: turn on Run Everything (auto-run)
+
+### Evidence and moving up or down
+
+- The post-commit hook records whether each commit was made by an agent (commands run by Claude Code carry `CLAUDECODE`, Cursor's carry `CURSOR_AGENT`); pre-commit records the checkCommand result
+- Records live in `.git/trust-ledger.jsonl`: not under version control, shared by worktrees; reverts are found from "This reverts commit" in git log
+- The thresholds are `promote` in `trust.json` (starting values; adjust after using it a while): L1 → L2 needs 10 and L2 → L3 needs 20 agent commits at the current level, none of them reverted
+- An agent commit gets reverted → `node scripts/trust.mjs` suggests going down a level
+- Moving up or down is only ever suggested; the user runs it
+
+### Before L3 / full auto
+
+Following pstack's "Earn the trust before the loop", switching lists each item:
+1. `checkCommand` is set and passes now (the baseline is green)
+2. The verify skill is filled in and was actually run once
+3. CI runs checks on every PR; main has branch protection
+4. You did this kind of work once yourself, or watched an agent do it, and know what good looks like
+5. You read a few agent transcripts and repeated mistakes have become checks
+6. Full auto: `mainAutoDeploys` is filled in
+
+## L1: the agent verifies its own work (every mode)
+
+- **checkCommand**: put the check command in `trust.json` (e.g. `pnpm check:all`)
+  - Claude Code runs it before ending the turn (🛡️ Stop hook; on failure it asks for a fix before finishing)
+  - pre-commit runs it again at commit time (🛡️ Cursor does not run the Stop hook, so this is its gate), and CI runs it again
+- **verify skill**: fill in [verify-app](../../skills/verify-app/SKILL.md); after UI or API changes, use it to start the app, drive it like a user, and collect evidence
+- **Reports carry evidence**: the commands run and the last lines of output, screenshot paths; for a bug fix, both outputs, "fails before the fix, passes after"; if it wasn't actually run, say "not tested"
+- **Test behavior, not implementation**: don't write tests that copy the implementation (tautological tests); they prove nothing
+- **Don't loosen checks to pass**: skipping tests (`.only`, `.skip`), adding `eslint-disable` / `@ts-ignore`, lowering thresholds, turning failures into warnings; if it's really needed, list it under "waiting on you" (🛡️ blocked at commit time in trust mode by `weakened-checks`)
+- **The same kind of mistake twice → build it into the structure**: architecture → types → lint (the error message says how to fix it) → tests, and docs last ("Gotcha Feedback" in CLAUDE.md)
+
+## L2: independent review and parallel work
+
+- **reviewer subagent** ([reviewer.md](../../agents/reviewer.md), read-only): the agent that wrote the code reviewing itself doesn't count; ask it to look before committing and before opening a PR
+- **Parallel work uses worktrees**: one worktree and branch per task (Claude Code: `claude --worktree <name>`), cleaned up when done
+- The agent commits, pushes to non-main branches and opens PRs itself; pushing to main and merging still need the user
+
+## L3: sampling
+
+Merge flow:
+1. Open the PR; CI runs the checks
+2. A reviewer that did not write the code actually verifies it (runs the app, drives it, reads the diff) and records the result: `node scripts/trust.mjs verdict <PR> PASS|FAIL`
+3. `node scripts/trust.mjs merge <PR>`: runs `gh pr merge --auto --squash` only when all of the following hold; otherwise it lists the reasons, which go under "waiting on you"
+   - Only `lowRiskPaths` are touched (default: docs, tests)
+   - No files that always need a human review (dependencies, CI, `.claude/`, migrations, `protectedPaths`)
+   - There is a reviewer PASS for the **current head**; once the PR gets a new commit, the old PASS no longer counts
+- Green CI is not a verdict: it never drove the change the way a user would
+
+GitHub settings (the gate that actually holds; set by the user, or by the AI with `gh` after the user agrees):
+- Settings → General → Pull Requests: turn on Allow auto-merge
+- Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick CI), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default)
+- Templates: [ci.yml](../../../.github/workflows/ci.yml), [CODEOWNERS](../../../.github/CODEOWNERS)
+
+Daily sampling (the human's job changes from "look at every one" to "sample, fix the environment"):
+- Read `git log`, pick a few merged PRs and actually use them
+- If something is wrong, revert it and turn that kind of mistake into a check
+- Several agents making the same mistake → fix the environment (rules, lint, types), not just that one instance
+- Background agents only record, never change, e.g.: "Scan src/ for useEffect dependency array problems, give file:line and a reason for each finding, append them to docs/agent-findings.md, don't change any code"
+
+## Full auto
+
+L3's permissions, plus: when `mainAutoDeploys` is `false` (main does not deploy automatically), PRs with ordinary code can merge too (a reviewer PASS is still required). No evidence needs to be collected, but unmet prerequisites are listed so the user decides knowing what is missing.
+
+## Limits
+
+- The verdict is recorded by an agent; the hook can't tell whether the reviewer is the one that wrote the code; what actually holds is GitHub's required checks and CODEOWNERS
+- "Leave it for last" is a written rule: hooks can block but can't set the order; if it's not followed, the worst case is stopping earlier to wait for you
+- The Cursor CLI does not run the Stop hook (tested 2026-11-29); Cursor's gates are pre-commit and CI
+- Command matching is best-effort: writing a script first and running it, or calling git from code, can't be seen (see [ai-agent-security.md](ai-agent-security.md))
+- "Thousands of PRs a month" is self-reported, with no cost or revert rate; PR count is no basis for granting authority, what matters is the evidence and whether you can go back

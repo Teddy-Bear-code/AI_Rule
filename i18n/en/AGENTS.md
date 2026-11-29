@@ -14,6 +14,7 @@ This project uses the same rule set in **Cursor** and **Claude Code**.
 | `.claude/rules/<name>.md` (with `paths`) | `.cursor/rules/<name>.mdc` | `paths` becomes `globs`; attached automatically when editing matching files |
 | `.claude/docs/**/*.md` | `.cursor/rules/docs/**/*.mdc` | Agent reads on demand based on description |
 | `.claude/skills/<s>/SKILL.md` | Not generated (Cursor 2.4+ reads `.claude/skills/` directly) | Cursor slash command (e.g. `/validate-plan`); generating `.cursor/commands/` as well would create duplicates |
+| `.claude/agents/<a>.md` | Not generated (Cursor reads `.claude/agents/` directly; tested 2026-11-29 with the CLI, delegation works) | subagent (e.g. `reviewer`) |
 
 ## Sync (always run after editing `CLAUDE.md` or `.claude/`)
 
@@ -34,17 +35,20 @@ For other "if you change A, also update B" cases (scripts, directories, shared c
 
 - Don't edit the `.mdc` files in `.cursor/rules/` directly; edit `CLAUDE.md` / `.claude/` and sync instead
   - If you did edit them: sync detects it and **does not overwrite**; it tells you to move the edits back to `.claude/` and then run `--force`
-- Don't commit on your own, don't add AI attribution to commits, don't put secrets on the command line (see FORBIDDEN in CLAUDE.md)
+- Don't commit on your own (except in trust mode L2 and above, see `.claude/docs/shared/trust-ladder.md`), don't add AI attribution to commits, don't put secrets on the command line (see FORBIDDEN in CLAUDE.md)
 
 ## What the Guardrails Cover in Cursor
 
 Cursor reads `.claude/settings.json` and runs Claude Code's hooks (tested 2026-11-25 with the Cursor CLI on Windows; the Cursor editor was not tested):
 - ✅ Blocks: secrets on the command line (the deny in `block-inline-secrets.mjs`); file-read tools reading secret files (`.cursorignore`); auto-sync after editing rules
-- ✅ Finishing a code change without a Code Review gets a request to add it (`require-code-review.mjs`; tested 2026-11-27 with the Cursor CLI: with the hook 2/2 reviewed, without it 0/1)
-- ❌ **Does not stop to ask**: the "ask first" in `guard-dangerous-commands.mjs` has no effect in Cursor's fully automatic mode (`--force` / Run Everything). Dangerous commands rely only on the written rules and Cursor's own approval settings. **Don't turn on fully automatic mode**
+- ✅ **One-way doors are always blocked**: "ask first" does not stop in Cursor's fully automatic mode (`--force` / Run Everything; tested 2026-11-29), so `guard-dangerous-commands.mjs` returns deny in Cursor and the user runs the step; editing guardrail files or `.claude/trust.json` with the file-write tool is blocked too
+- ⚠ In strict mode a plain commit / push still "asks", which does not stop in fully automatic mode: don't turn on fully automatic mode in strict mode; for full automation use a trust mode (`node scripts/trust.mjs ladder` or `auto`), and the mode decides how much is relaxed
+- ❌ **The Stop hook does not run** (tested 2026-11-29 with the real template: after changing code it only replied DONE; the "2/2 reviewed" recorded on 2026-11-27 did not reproduce and was most likely the written rule's effect): the Code Review and checkCommand after a code change are not requested by the hook; checkCommand is enforced by pre-commit and CI instead
 - ❌ The `ask` / `deny` in settings.json are Claude Code permissions; Cursor doesn't recognize them
+- ⚠ Cursor only runs hook entries that have a `matcher` (tested 2026-11-29: a PreToolUse entry without a matcher never runs)
 - ⚠ On Windows, when the Cursor CLI is launched from Git Bash, any PreToolUse hook makes every terminal command get blocked (a Cursor CLI issue). Launch it from PowerShell
 - Before starting work, run `git fetch` yourself to confirm you're not behind the remote (see "Sync with the remote" in `.claude/rules/shared.md`)
 - git hooks run regardless of the tool and act as the gate at commit time:
-  - `scripts/git-hooks/pre-commit`: secret scan, code checks, guardrail self-check, whether `.claude` and `.cursor` are in sync
+  - `scripts/git-hooks/pre-commit`: secret scan, code checks, guardrail self-check, whether `.claude` and `.cursor` are in sync, the checkCommand in `trust.json`
   - `scripts/git-hooks/commit-msg`: commit messages must not contain AI attribution
+  - `scripts/git-hooks/post-commit`: records whether the commit was made by an agent (evidence for the trust ladder)

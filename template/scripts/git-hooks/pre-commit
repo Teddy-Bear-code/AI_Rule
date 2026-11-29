@@ -4,6 +4,7 @@
 # 2. 即將 commit 的程式碼有沒有文字就看得出來的問題（建置產物、CORS 全開、不安全的解壓縮）
 # 3. 防護 hook 是否還能執行、判斷正確（改壞了 Claude Code 會放行所有指令，而且沒有錯誤訊息）
 # 4. .claude 與 .cursor 是否同步、規則檔有沒有超過大小上限或含控制字元、.mdc 有沒有被手動改過
+# 5. .claude/trust.json 格式正確；有設 checkCommand 就跑一次（Cursor 不會執行 Stop hook，這裡是它的檢查關卡）
 #
 # 啟用（每個 clone 設一次）：git config core.hooksPath scripts/git-hooks
 # 專案已經用 husky 等工具時，改成把下面的 node 指令加進既有的 pre-commit。
@@ -13,6 +14,10 @@ node scripts/check-staged-secrets.mjs || exit 1
 node scripts/check-staged-code.mjs || exit 1
 
 node scripts/check-guardrails.mjs || exit 1
+
+if [ -f scripts/trust.mjs ]; then
+  node scripts/trust.mjs check || exit 1
+fi
 
 node scripts/sync-cursor-rules.mjs --check || {
   echo "" >&2

@@ -58,6 +58,8 @@ Must every conversation know it? (forbidden items, top principles, project facts
 | `package.json` scripts | `CLAUDE.md` Essential Commands, the verification table in `shared.md`, commands in docs | Manual (grep `pnpm <script-name>`) |
 | API of a shared component / hook / util | Rule files that reference it (same commit) | Manual |
 | Lint rules, check scripts, hooks | "🛡️ enforced by X" next to the rule, `.claude/README.md`, `AGENTS.md` | Manual |
+| Adding / changing how the app is started or driven | Launch, Drive and the feature map in `.claude/skills/verify-app/SKILL.md` | Manual; an outdated map means verification misses things |
+| `protectedPaths` in `.claude/trust.json` | `.github/CODEOWNERS` | Manual |
 | controller / DTO | Generated OpenAPI and frontend types | `pnpm gen:api` ([FILL IN: if there's a drift check, write "🛡️ enforced by X"]) |
 | Environment variables | `.env.example` (backend and frontend each) | Manual |
 | migration | Schema docs, DB verification assertions | Manual |

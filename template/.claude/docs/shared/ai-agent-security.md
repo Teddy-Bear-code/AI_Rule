@@ -82,6 +82,8 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 套件 | `npm` / `pnpm` / `yarn` / `bun` 的 install、add、remove、ci（含 `npm --prefix backend install`）；`pip`、`uv`、`poetry`、`cargo`、`go get`、`gem`、`composer`、`dotnet add package`、`apt`、`brew` 等 |
 | 執行沒裝的套件 | `npx` / `bunx` / `npm exec` 執行專案 `node_modules` 沒有的套件、`pnpm dlx`、`yarn dlx` |
 | 對外發佈 | `npm publish`、`cargo publish`、`twine upload`、`gem push`、`docker push`；`gh` 的 `pr merge`、`repo delete`、`release create`、`secret set`、`api -X DELETE` 等 |
+| 對外發訊息 | `gh issue create` / `comment`、`gh pr comment` / `review`、Slack / Discord webhook、名稱是 send / post / reply 或建立 issue、留言的 MCP 工具 |
+| 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down`（只有使用者可以切換，見 [trust-ladder.md](trust-ladder.md)） |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
 | 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE`；`prisma migrate reset`、`db:drop`、`db:reset`、`migrate:fresh`、`dropdb`、`redis-cli FLUSHALL` |
@@ -91,6 +93,8 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 **跟著 Claude Code 的模式**：在 auto、acceptEdits、bypassPermissions 模式下，一般的 `git commit` 不再詢問（做錯還能 reset，git hooks 仍會檢查機密與 AI 署名）；其他操作照樣詢問，包括 `commit --amend` / `--no-verify` 與安裝套件（AI 可能幻想出不存在的套件名）。要永遠詢問，在 `project-rules.json` 設 `"guardMode": "strict"`。文字規則不變：AI 仍然只在使用者要求時才 commit。
 
+**跟著信任模式**（`.claude/trust.json`，見 [trust-ladder.md](trust-ladder.md)）：ladder L2 以上與 auto 不再詢問一般的 `git commit`、push 到非 main 分支、開 PR；force push、push 到 main、`--no-verify`、merge、刪除、安裝套件、對外發訊息在任何模式都照樣詢問。🛡️ 自我檢查會逐一確認每個模式都沒有放寬這些。
+
 **擋不到的**（仍要靠文字規則與使用者把關）：
 - **沒列在上面的工具與指令**：這是列舉清單，不可能涵蓋所有工具。專案用到別的套件管理、雲端、部署、資料庫工具 → 照第 7 節加進 `project-rules.json`
 - 先下載成檔案再執行（`curl -o x.sh` 之後 `bash x.sh`）、包在 npm script 裡的指令
@@ -99,7 +103,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）
 - **hook 本身跑不起來時會放行**（已實測：找不到 `node`、hook 語法錯誤、逾時，指令都照常執行；輸入讀不懂也放行）。刻意的取捨：不讓 hook 的 bug 卡住所有工作；🛡️ 改壞了由 pre-commit 的 `check-guardrails.mjs` 擋下 commit。settings.json 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
 - 只查說明（`git rebase --help`）不會問；但列在 settings.json `ask` 的指令是前綴比對，`npm install --help` 在 Bash 仍會問
-- **Cursor 不會「先詢問」**：Cursor 會執行這些 hook，deny 會擋，但「先詢問」在全自動模式不生效（範圍見 [AGENTS.md](../../../AGENTS.md)「Cursor 的防護範圍」）；git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
+- **Cursor 不會「先詢問」**：Cursor 會執行這些 hook，但「先詢問」在全自動模式不會停（2026-11-29 實測 `--force` 照樣執行），所以 one-way door 在 Cursor 一律改成擋下（deny），由使用者自己執行；嚴謹模式的一般 commit / push 仍是「詢問」，全自動時不會停（範圍見 [AGENTS.md](../../../AGENTS.md)「Cursor 的防護範圍」）；git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
 
 hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能出錯的地方要靠**權限本身**：資料庫帳號只給 `SELECT`、production 的金鑰不放在開發機、CI / 分支保護擋住直接 push 到 main。
 
@@ -109,11 +113,11 @@ hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能
 
 | 防護檔案 | 用 Edit / Write 改 | 用 shell 改 |
 |---|---|---|
-| `.claude/settings.json`、`.claude/hooks/` | Claude Code 內建保護（修改要確認） | 🛡️ guard hook 先詢問 |
-| `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/check-guardrails.mjs`、`scripts/sync-cursor-rules.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具） | 🛡️ guard hook 先詢問 |
+| `.claude/settings.json`、`.claude/hooks/`、`.claude/trust.json` | Claude Code 內建保護＋🛡️ settings.json `ask` 的 `Edit(...)`（固定的 `ask` 在 bypassPermissions 模式也有效，2026-11-29 實測）；Cursor：🛡️ guard hook 擋下 | 🛡️ guard hook 先詢問（Cursor 擋下） |
+| `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/check-guardrails.mjs`、`scripts/sync-cursor-rules.mjs`、`scripts/trust.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具）；Cursor：🛡️ guard hook 擋下 | 🛡️ guard hook 先詢問（Cursor 擋下） |
 | `core.hooksPath` | — | 🛡️ guard hook 先詢問；專案自訂的 hooks 目錄（不是 `scripts/git-hooks/`）也會自動保護 shell 修改，但 Edit 工具要自己在 settings.json 加 `Edit(./<目錄>/**)`（自我檢查會提醒） |
 
-需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改。
+需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改（Cursor 會擋下，由使用者自己改）。
 
 ## 7. 補充防護清單（漏攔或誤擋時）
 

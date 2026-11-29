@@ -25,6 +25,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 **MUST NOT**：
 - ❌ commit dead code、註解掉的程式碼區塊、`.env` 或任何機密
 - ❌ 用 `--no-verify` 繞過 git hook
+- ❌ 為了通過而放寬檢查：跳過測試（`.only`、`.skip`）、加 `eslint-disable` / `@ts-ignore`、調低門檻、把失敗改成警告；真的需要就先問使用者（🛡️ 信任模式下 commit 時擋，見 [trust-ladder.md](../docs/shared/trust-ladder.md)）
 
 ## Git
 
@@ -74,6 +75,8 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 【填寫：二選一，刪掉另一個】
 - **策略 A（領域計算寫單元測試）**：金額計算、狀態判斷、彙總等純函式 MUST 寫單元測試；修這類 bug 先寫出會失敗的測試。Endpoint 與畫面靠實測
 - **策略 B（不寫單元測試）**：使用者明確要求才寫測試檔；驗證靠實測。純函式在上方用註解寫「行為對照表」（輸入 → 輸出＋邊界）
+
+- 測行為，不測實作：不寫照抄實作的測試（tautological test），它證明不了任何事；測使用者看得到的結果
 
 實測方式：
 - Endpoint：dev server + curl + **讀 log** + SQL 對答案（見 [dev-server-testing.md](../docs/backend/dev-server-testing.md)）

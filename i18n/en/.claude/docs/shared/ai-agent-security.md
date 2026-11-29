@@ -82,6 +82,8 @@ Before proposing a new package:
 | Packages | install, add, remove, ci for `npm` / `pnpm` / `yarn` / `bun` (including `npm --prefix backend install`); `pip`, `uv`, `poetry`, `cargo`, `go get`, `gem`, `composer`, `dotnet add package`, `apt`, `brew`, etc. |
 | Running packages that aren't installed | `npx` / `bunx` / `npm exec` running a package that isn't in the project's `node_modules`, `pnpm dlx`, `yarn dlx` |
 | Publishing | `npm publish`, `cargo publish`, `twine upload`, `gem push`, `docker push`; `gh` `pr merge`, `repo delete`, `release create`, `secret set`, `api -X DELETE`, etc. |
+| Messages to others | `gh issue create` / `comment`, `gh pr comment` / `review`, Slack / Discord webhooks, MCP tools named send / post / reply or that create issues or comments |
+| Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` (only the user may switch, see [trust-ladder.md](trust-ladder.md)) |
 | Infrastructure | `kubectl delete` / `drain`, `helm uninstall`, `terraform apply` / `destroy`, deletes in `aws` / `gcloud` / `az` |
 | docker | `docker compose down -v`, `docker volume rm` / `prune`, `docker system prune --volumes` |
 | Database | `psql` / `mysql` / `sqlite3` and similar commands containing `DROP`, `TRUNCATE`, `DELETE FROM`, `ALTER TABLE`; `prisma migrate reset`, `db:drop`, `db:reset`, `migrate:fresh`, `dropdb`, `redis-cli FLUSHALL` |
@@ -91,6 +93,8 @@ Before proposing a new package:
 
 **Follows Claude Code's mode**: in auto, acceptEdits and bypassPermissions modes a plain `git commit` no longer asks (a mistake can still be reset, and the git hooks still check secrets and AI attribution). Everything else still asks, including `commit --amend` / `--no-verify` and package installs (AI can hallucinate package names). To always ask, set `"guardMode": "strict"` in `project-rules.json`. The text rule does not change: the AI still commits only when the user asks.
 
+**Follows the trust mode** (`.claude/trust.json`, see [trust-ladder.md](trust-ladder.md)): ladder L2 and above and auto no longer ask for a plain `git commit`, a push to a non-main branch, or opening a PR; force push, push to main, `--no-verify`, merges, deletes, package installs and messages to others still ask in every mode. 🛡️ The self-check confirms, mode by mode, that none of these are relaxed.
+
 **Not covered** (still relies on text rules and the user's review):
 - **Tools and commands not listed above**: this is an enumerated list and can't cover every tool. If the project uses other package manager, cloud, deployment, or database tools → add them to `project-rules.json` per section 7
 - Downloading to a file and then running it (`curl -o x.sh` then `bash x.sh`), commands wrapped in npm scripts
@@ -99,7 +103,7 @@ Before proposing a new package:
 - Non-SQL database operations (e.g. MongoDB `deleteMany`)
 - **When the hook itself fails to run, the command is allowed** (tested: `node` not found, hook syntax error, timeout — the command runs normally in each case; unreadable input is also allowed). A deliberate trade-off: a hook bug shouldn't block all work; 🛡️ a broken hook is caught by `check-guardrails.mjs` in pre-commit, which blocks the commit. settings.json `ask` / `deny` and git hooks are separate mechanisms and aren't affected
 - Help-only commands (`git rebase --help`) don't ask; but commands listed in settings.json `ask` use prefix matching, so `npm install --help` still asks in Bash
-- **Cursor does not "ask first"**: Cursor runs these hooks and deny blocks, but "ask first" has no effect in fully automatic mode (scope in [AGENTS.md](../../../AGENTS.md) "What the Guardrails Cover in Cursor"); git hooks (commit-msg, pre-commit) work the same in Cursor
+- **Cursor does not "ask first"**: Cursor runs these hooks, but "ask first" does not stop in fully automatic mode (tested 2026-11-29: `--force` runs it anyway), so one-way doors are always blocked (deny) in Cursor and the user runs them; in strict mode a plain commit / push still "asks", which does not stop in fully automatic mode (scope in [AGENTS.md](../../../AGENTS.md) "What the Guardrails Cover in Cursor"); git hooks (commit-msg, pre-commit) work the same in Cursor
 
 Hooks are best-effort text matching; a determined attempt to bypass them will succeed. Where nothing may go wrong, rely on **the permissions themselves**: give the database account only `SELECT`, keep production keys off dev machines, and use CI / branch protection to block direct pushes to main.
 
@@ -109,11 +113,11 @@ If the guardrails are modified, deleted, or turned off, there is no protection (
 
 | Guardrail file | Changed with Edit / Write | Changed with shell |
 |---|---|---|
-| `.claude/settings.json`, `.claude/hooks/` | Claude Code built-in protection (changes need confirmation) | 🛡️ guard hook asks first |
-| `scripts/git-hooks/**`, `scripts/check-staged-secrets.mjs`, `scripts/check-commit-msg.mjs`, `scripts/check-guardrails.mjs`, `scripts/sync-cursor-rules.mjs` | 🛡️ `Edit(...)` in settings.json `ask` (tested to also cover the Write tool) | 🛡️ guard hook asks first |
+| `.claude/settings.json`, `.claude/hooks/`, `.claude/trust.json` | Claude Code built-in protection + 🛡️ `Edit(...)` in settings.json `ask` (a fixed `ask` also works in bypassPermissions mode, tested 2026-11-29); Cursor: 🛡️ guard hook blocks | 🛡️ guard hook asks first (Cursor blocks) |
+| `scripts/git-hooks/**`, `scripts/check-staged-secrets.mjs`, `scripts/check-commit-msg.mjs`, `scripts/check-guardrails.mjs`, `scripts/sync-cursor-rules.mjs`, `scripts/trust.mjs` | 🛡️ `Edit(...)` in settings.json `ask` (tested to also cover the Write tool); Cursor: 🛡️ guard hook blocks | 🛡️ guard hook asks first (Cursor blocks) |
 | `core.hooksPath` | — | 🛡️ guard hook asks first; a custom hooks directory (not `scripts/git-hooks/`) is also protected from shell changes automatically, but for the Edit tool add `Edit(./<dir>/**)` to settings.json yourself (the self-check reminds you) |
 
-When you need to change these files (e.g. adjusting the line limit in `sync-cursor-rules.mjs`), propose it as usual; once the user confirms, you can change them.
+When you need to change these files (e.g. adjusting the line limit in `sync-cursor-rules.mjs`), propose it as usual; once the user confirms, you can change them (Cursor blocks this; the user changes them).
 
 ## 7. Extending the guardrails (missed commands or false blocks)
 

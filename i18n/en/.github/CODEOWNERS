@@ -1,0 +1,22 @@
+# PRs touching these paths always need a review from the listed owners (together with Require review from Code Owners in branch protection).
+# Auto-merge at trust ladder L3 / full auto stops here and waits for a person; see .claude/docs/shared/trust-ladder.md.
+# [FILL IN: replace @your-team with GitHub accounts or teams; add the protectedPaths from .claude/trust.json (e.g. /src/auth/, /src/payment/)]
+
+# The guardrails themselves: changing them loosens the gates
+/.github/                 @your-team
+/.claude/                 @your-team
+/.cursor/                 @your-team
+/scripts/                 @your-team
+/CLAUDE.md                @your-team
+/AGENTS.md                @your-team
+
+# Dependencies: a common entry point for supply-chain attacks
+package.json              @your-team
+package-lock.json         @your-team
+pnpm-lock.yaml            @your-team
+yarn.lock                 @your-team
+requirements*.txt         @your-team
+pyproject.toml            @your-team
+
+# Database: can't cleanly go back
+**/migrations/            @your-team

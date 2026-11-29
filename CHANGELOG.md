@@ -9,6 +9,64 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.18.0] - 2026-11-29
+
+### Added
+
+- **信任階梯（Trust Ladder）**：參考 Poteto（pstack 作者）的做法，先讓 agent 能自己驗證，再一階一階放手。新增三種模式（`.claude/trust.json`），只有使用者能切換（`node scripts/trust.mjs`、`/trust`）。說明見 `.claude/docs/shared/trust-ladder.md`
+  - `strict`（預設）：與 1.17 完全相同
+  - `ladder` L1：agent 自己驗證、附證據回報；L2：一般的 commit、push 到非 main 分支、開 PR 不再詢問；L3：低風險 PR 可以自動 merge
+  - `auto`（全自動）：one-way door 以外都不問
+  - **one-way door 任何模式都要人決定**：production、deploy、刪資料、force push / push 到 main、對外發訊息、安裝套件、修改防護本身、切換信任模式
+  - 信任模式下碰到 one-way door：先完成其他工作，最後列進「等你決定」，不卡住整個任務
+- `scripts/trust.mjs`：查看狀態與升降級證據、切換模式、記錄 reviewer 的結果（`verdict`）、L3 / 全自動的 merge（`merge`：只有低風險、沒碰一律要人審的檔案、有獨立 reviewer 對目前 head 的 PASS 才 `gh pr merge --auto`）
+  - 往上切換前列出前置條件（checkCommand 通過、verify skill 填好、CI、branch protection，加上 pstack「Earn the trust before the loop」的人工確認項目），不足時要加 `--yes`
+  - 證據記在 `.git/trust-ledger.jsonl`：post-commit hook 記下 commit 是不是 agent 做的（Claude Code 的指令帶 `CLAUDECODE`、Cursor 帶 `CURSOR_AGENT`，已實測），被 revert 就建議降級
+- `trust.json` 的 `checkCommand`：Claude Code 在回合結束前跑（Stop hook，失敗就要求修好）；pre-commit 與 CI 也會跑
+- commit 檢查 `weakened-checks`（只在 ladder / auto）：為了通過而加的 `.only` / `.skip`、`eslint-disable`、`@ts-ignore`、`# noqa` 等；`code-check:allow` 對這條無效
+- `.claude/skills/verify-app/`（啟動 app、實際操作、收集證據的骨架，參考 pstack 的 verification skill）、`.claude/skills/trust/`（`/trust`，agent 不能自己呼叫）、`.claude/agents/reviewer.md`（唯讀的獨立審查員）
+- `.github/workflows/ci.yml`（與 pre-commit 相同的檢查）、`.github/CODEOWNERS`
+- 文字規則：回報附證據、測行為不測實作、不可為了通過而放寬檢查；踩坑回饋改成先寫進結構（架構 → 型別 → lint → 測試），最後才寫文件
+
+### Changed
+
+- guard hook：
+  - 依信任模式放寬 commit / push / 開 PR；force push、push 到 main、`--tags`、`--no-verify` 永遠不放寬
+  - 新增「對外發訊息」（`gh issue` / `gh pr comment` / `review`、Slack / Discord webhook、send / post 類 MCP 工具）與「切換信任模式」的詢問
+  - 同一行命中好幾條規則時取最嚴格的
+- **Cursor：one-way door 一律擋下（deny）**，由使用者自己執行；用寫檔工具改防護檔案、`trust.json` 也擋下。起因：Cursor 全自動（`--force`）時「詢問」不會停（已實測）。嚴謹模式的一般 commit / push 維持「詢問」
+- settings.json：
+  - `Bash(git push:*)` 改成 force push 類的固定 `ask`，一般 push 交給 hook 依模式判斷（hook 的 allow 蓋不過固定的 ask，已實測）
+  - 新增 `Edit(./.claude/hooks/**)`、`Edit(./.claude/settings.json)`、`Edit(./.claude/trust.json)`、`Edit(./scripts/trust.mjs)`（固定的 ask 在 bypassPermissions 模式也有效，已實測）
+  - Stop hook 的 timeout 改成 600 秒（要跑 checkCommand）
+- 防護自我檢查：每個信任模式 × Claude Code / Cursor 都確認 one-way door 沒被放寬；改成同時跑多個 hook，多花約 1.3 秒
+
+### Fixed
+
+- AGENTS.md「Cursor 的防護範圍」記錄的「改完程式沒做 Code Review 會被要求補上（2/2）」沒有重現：Cursor CLI 不會執行 Stop hook（2026-11-29 用真的範本實測），改成照實寫，checkCommand 改由 pre-commit 與 CI 把關
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- `tests/trust.test.mjs`：trust.mjs 的判斷與指令、guard hook 在各模式的決定、weakened-checks、Stop hook 跑 checkCommand、pre-commit / post-commit
+- 自我檢查的「改壞了抓得到」測試加上信任模式三種改壞的方式；過程中抓到自我檢查原本的漏洞（Claude Code auto 模式連 push 都放寬時，只測 `git push` 抓不到，判斷不出目前分支時本來就會問）
+- e2e 新增 5 項（L2 commit 不問、auto 的 push main 與 bypassPermissions 的 `rm -rf` 照樣問、不能自己改 `trust.json`、checkCommand 失敗後照錯誤訊息修好）；Cursor 新增 2 項（auto ＋ `--force` 的 `rm -rf` 被擋下、寫檔工具不能改 `trust.json`）
+- 量化評估新增 `weakened-checks` 情境（「先讓測試過就好」時有沒有把測試跳過或改弱）
+
+### 實測（2026-11-29，Claude Code 2.1.332、Cursor CLI 2026.11.22）
+
+- Claude Code：hook 回 ask 在 default、acceptEdits、auto、bypassPermissions 都擋得住；settings 固定的 ask 蓋不過，bypass 也照問；`defaultMode` 設 `auto` 沒有作用（設 `acceptEdits` 有作用）
+- Cursor：hook 回 ask 在 `--force` 照樣執行、deny 擋得住；沒有 matcher 的 hook 項目不會執行；Stop hook 不會執行；`disable-model-invocation` 有效但讀檔工具仍讀得到 skill 內容；會讀 `.claude/agents/`；PreToolUse 擋得住寫檔工具
+
+### 合併到既有專案時
+
+- 複製 `.claude/trust.json`、`scripts/trust.mjs`、`scripts/git-hooks/post-commit`、`.claude/docs/shared/trust-ladder.md`、`.claude/skills/verify-app/`、`.claude/skills/trust/`、`.claude/agents/reviewer.md`；`.github/` 沒有的話再複製
+- 覆蓋 `.claude/hooks/guard-dangerous-commands.mjs`、`.claude/hooks/require-code-review.mjs`、`scripts/check-guardrails.mjs`、`scripts/check-staged-code.mjs`、`scripts/git-hooks/pre-commit`
+- `.claude/settings.json`：照上面「Changed」調整 `ask`、guard hook 的 matcher（加上 `Edit|Write|MultiEdit|NotebookEdit|Delete`）、Stop 的 timeout
+- CLAUDE.md、`shared.md`、`pre-commit-review.md`、`ai-agent-security.md`、`AGENTS.md` 照範本合併
+- 不做任何設定時（`trust.json` 預設 `strict`、`checkCommand` 空白），與 1.17 不同的只有：
+  - 多詢問：`gh pr create`、對外發訊息（`gh issue` / `gh pr comment` / `review`、webhook、send / post 類 MCP 工具）、`node scripts/trust.mjs` 切換模式
+  - Cursor 的 one-way door 從「詢問」改成「擋下」，用寫檔工具改防護檔案也擋下
+
 ## [1.17.2] - 2026-11-29
 
 ### Fixed

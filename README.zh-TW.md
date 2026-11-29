@@ -39,6 +39,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 | **Single Source of Truth** | 規則只在 `.claude/` 維護一次，同步腳本自動產生 `.cursor/rules/*.mdc` |
 | **Context Engineering** | 規則用 `paths` frontmatter 限定範圍，碰到後端檔案才載入後端規則——干擾更少、token 更省 |
 | **AI Guardrails** | `PreToolUse` hook 擋下寫進命令列、認得出來的機密（金鑰格式、常見密碼參數），並讓危險操作先詢問，涵蓋 **Bash、PowerShell、MCP 工具**（git commit / push、改寫歷史、遞迴刪除、安裝套件、破壞型 SQL、常見的雲端 / 叢集刪除）；`SessionStart` hook 在分支落後遠端時提醒 AI；`settings.json` 禁止讀取機密檔 |
+| **信任階梯（Trust Ladder）** | 參考 pstack 作者 Poteto 的做法：`strict` → `ladder` L1–L3 → `auto`，用證據一階一階放手（agent 自己驗證、自己 commit、低風險 PR 自動 merge）；**one-way door（deploy、刪資料、force push、對外發訊息、裝套件）任何模式都要人決定**。只有你能切換：`node scripts/trust.mjs`（[說明](template/.claude/docs/shared/trust-ladder.md)） |
 | **AI 專屬資安** | 明確規範 **prompt injection（提示注入）**、MCP 權限、AI 幻想出來的套件名（slopsquatting） |
 | **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
 | **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
@@ -67,6 +68,7 @@ rule/
     ├── .claude/
     │   ├── README.md
     │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀機密檔（deny）
+    │   ├── trust.json        # 信任模式（strict / ladder / auto）與 checkCommand
     │   ├── TEMPLATE_VERSION  # 這個專案套用的範本版本
     │   ├── hooks/            # check-remote-on-start（開工時檢查遠端）、block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、require-code-review（改完程式先 code review）、sync-cursor-rules-on-edit（改完自動同步）、project-rules.json（你自己的防護規則）
     │   ├── rules/            # 核心規則（用 paths 限定載入範圍）
@@ -80,21 +82,24 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # 詳細指南（按需讀）
     │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
-    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability
+    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability、trust-ladder
     │   │   ├── gotchas/      #   踩過的坑：README 索引 + 依主題分檔（每份 ≤150 行）
     │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing、
     │   │   │                 #   file-handling、web-security、points-and-rewards
     │   │   ├── frontend/     #   forms-and-input、ui-mockups
     │   │   ├── mobile/       #   pwa、native-release
     │   │   └── python/       #   packaging
-    │   └── skills/validate-plan/SKILL.md
+    │   ├── agents/reviewer.md  # 唯讀的獨立審查員（L3 的 merge 需要它的 PASS）
+    │   └── skills/           # validate-plan、verify-app（啟動 app 收集證據）、trust（/trust 切換模式）
+    ├── .github/              # ci.yml（與 pre-commit 相同的檢查）、CODEOWNERS（一律要人審的路徑）
     ├── scripts/
+    │   ├── trust.mjs                   # 信任模式：狀態、切換、證據、L3 的 merge 判斷
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
     │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
     │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
-    │   └── git-hooks/                  # pre-commit（機密掃描 + 程式碼檢查 + 防護自我檢查 + 同步檢查）、commit-msg（Claude、Cursor、手動都會擋）
+    │   └── git-hooks/                  # pre-commit（機密掃描 + 程式碼檢查 + 防護自我檢查 + 同步檢查 + checkCommand）、commit-msg（Claude、Cursor、手動都會擋）、post-commit（記錄信任階梯的證據）
     └── .cursor/              # 由 sync 產生，不要手改
         └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/
 ```
@@ -132,6 +137,22 @@ flowchart LR
 | 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`）；`require-code-review.mjs`（`PostToolUse` + `Stop`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；**修改防護機制本身**（改 hook / 檢查腳本、`core.hooksPath`）；看不出內容的指令（base64、`-EncodedCommand`、`eval`、git alias）；在落後遠端的分支上開工；改完程式沒做 code review 就結束 | Claude Code |
 | 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
+
+### 信任階梯：一階一階放手
+
+預設是 `strict`（跟以前一樣，什麼都先問）。驗證建好之後，由你決定要放手多少：
+
+| 模式 | 不用問就能做 | 進入條件 |
+|---|---|---|
+| `ladder` L1 | 沒有；agent 自己驗證（`checkCommand`、verify skill）、附證據回報 | 隨時 |
+| `ladder` L2 | 一般的 commit、push 到非 main 分支、開 PR | 10 個 agent commit 沒被 revert、checkCommand 通過 |
+| `ladder` L3 | L2 ＋ 低風險 PR（只改文件、測試）在獨立 reviewer PASS 後自動 merge | 20 個 agent commit 沒被 revert、CI、branch protection、verify skill |
+| `auto` | one-way door 以外全部 | 你確認前置條件 |
+
+- **one-way door 任何模式都停下**：Claude Code 先問你；Cursor 擋下，由你自己執行（Cursor 全自動時「詢問」不會停，已實測）
+- 信任模式下，碰到 one-way door 不卡住整個任務：先做完其他工作，最後列在「等你決定」
+- 放手不等於不看：人的工作從「每筆都看」變成「每天抽樣、出錯就 revert 並把那類錯誤寫成檢查」
+- 切換：`node scripts/trust.mjs ladder | up | down | auto | strict`（AI 執行會先問你，Cursor 擋下）；細節見 [trust-ladder.md](template/.claude/docs/shared/trust-ladder.md)
 
 ### 載入機制（為什麼這樣分層）
 
@@ -259,9 +280,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.17.2 — 2026-11-29，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），40/40，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.18.0 — 2026-11-29，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 15 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.17.2 — 2026-11-29，15/15，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.18.0 — 2026-11-29，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段

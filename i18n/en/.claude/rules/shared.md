@@ -25,6 +25,7 @@ description: Rules shared across all platforms (verification, Git, type sync, se
 **MUST NOT**:
 - ❌ Commit dead code, commented-out code blocks, `.env`, or any secret
 - ❌ Bypass git hooks with `--no-verify`
+- ❌ Loosen checks just to pass: skipping tests (`.only`, `.skip`), adding `eslint-disable` / `@ts-ignore`, lowering thresholds, turning failures into warnings; if it's really needed, ask the user first (🛡️ blocked at commit time in trust mode, see [trust-ladder.md](../docs/shared/trust-ladder.md))
 
 ## Git
 
@@ -74,6 +75,8 @@ See [money-and-time.md](../docs/shared/money-and-time.md). The bottom line:
 [FILL IN: pick one and delete the other]
 - **Strategy A (unit tests for domain calculations)**: pure functions for money calculations, status checks, aggregation, etc. MUST have unit tests; when fixing such a bug, write a failing test first. Endpoints and screens are tested manually
 - **Strategy B (no unit tests)**: write test files only when the user explicitly asks; verify by actually running it. Above pure functions, write a "behavior table" in a comment (input → output + edge cases)
+
+- Test behavior, not implementation: don't write tests that just copy the implementation (tautological tests); they prove nothing. Test results the user can see
 
 How to test for real:
 - Endpoint: dev server + curl + **read the log** + check the answer with SQL (see [dev-server-testing.md](../docs/backend/dev-server-testing.md))

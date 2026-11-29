@@ -1,0 +1,32 @@
+# CI：每個 PR 都跑檢查。信任階梯 L3 / 全自動的 auto-merge 要等它通過（見 .claude/docs/shared/trust-ladder.md）。
+# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑。
+# 啟用方式：GitHub 的 Settings → Branches 保護 main，Require status checks 選這個 job（checks）。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # 【填寫：checkCommand 需要的安裝步驟，例 corepack enable 與 pnpm install --frozen-lockfile；不需要就刪掉這三行】
+      # - run: corepack enable
+      # - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-guardrails.mjs
+      - run: node scripts/sync-cursor-rules.mjs --check
+      - run: node scripts/trust.mjs check

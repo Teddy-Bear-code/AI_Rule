@@ -48,7 +48,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 
 ## ❌ FORBIDDEN (always forbidden without explicit instruction from the user)
 
-1. **Do not `git commit` / `git push` on your own** (only when the user says "commit this for me"; 🛡️ asks first before running; in Claude Code's auto mode a plain commit no longer asks)
+1. **Do not `git commit` / `git push` on your own** (only when the user says "commit this for me"; 🛡️ asks first before running; in Claude Code's auto mode a plain commit no longer asks; in trust mode L2 and above you may commit, push to non-main branches and open PRs yourself, see [trust-ladder.md](.claude/docs/shared/trust-ladder.md))
    - You may run `git status`, `git diff`, `git log`, `git fetch`, `git add`
    - Before starting work and before pushing, run `git fetch` to confirm the remote has no new commits (see "Sync with the remote" in [shared.md](.claude/rules/shared.md))
    - Forbidden: `git push --force`, `git push --no-verify`, `git reset --hard`, `git clean -fd`, `git checkout .`, `git restore .`, rewriting history (`rebase`, `filter-branch`). Do not modify or disable the guardrails (git hooks, check scripts, `core.hooksPath`)
@@ -79,6 +79,8 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 - When reporting changes, classify them honestly: **bug fix / visual preference / new feature**. Leave preference items to the user
 - **After changing code, do a Code Review before reporting done** (even if nobody asked for a commit): read every changed line and check the callers, then check coupling, idempotency, orphans, reinventing the wheel, bugs, and risks; verify a problem is real before fixing it; include the results for these 6 in your reply ([process](.claude/docs/shared/pre-commit-review.md); 🛡️ the Stop hook asks for it if you skip it)
 - If you haven't actually run it in a browser, on a real device, or with curl, say "not tested". Don't write "should work"
+- Attach evidence to reports: the commands you ran and their output, screenshot paths; for a bug fix, attach both outputs, "fails before the fix, passes after" (for UI / API changes use [verify-app](.claude/skills/verify-app/SKILL.md))
+- In trust mode (ladder / auto), when you hit a one-way door: finish the other work first, then list it under "waiting on you" at the end (with your pick, evidence and risk); don't rewrite the command to get around it ([trust-ladder.md](.claude/docs/shared/trust-ladder.md))
 - When challenged, re-read the diff first. If you were wrong, admit it and fix it directly. Don't argue first and back down later
 - When evaluating commits, comments, or docs, don't take the author's word as fact. Check the code first. If you can't verify it, say "not verified"
 - Business facts the user states directly are accepted as-is; don't re-verify them. If in doubt, ask in one sentence
@@ -93,7 +95,7 @@ In any of the following cases, **you must record it after fixing**. Don't fix wi
 - The cause was a rule that was missing, wrong, or didn't match the current code
 - The user corrected your approach ("don't do that", "I told you before")
 
-How to record: odd tool / environment behavior → the matching topic file in [gotchas/](.claude/docs/gotchas/README.md); wrong approach or missing rule → the matching `.claude/rules/*.md` (propose the wording to the user first); can be enforced in code → propose adding a check; a guardrail hook missed something / blocked by mistake → first read section 7 of [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md), **propose** adding an entry to [project-rules.json](.claude/hooks/project-rules.json), and change it only after the user approves. Don't change the hook itself or rewrite the command to get around it.
+How to record: the same kind of mistake happens a second time → first propose building it into the structure, in this order: architecture → types → lint (the error message says how to fix it) → tests, because agents don't always follow rules written in docs; odd tool / environment behavior → the matching topic file in [gotchas/](.claude/docs/gotchas/README.md); wrong approach or missing rule → the matching `.claude/rules/*.md` (propose the wording to the user first); a guardrail hook missed something / blocked by mistake → first read section 7 of [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md), **propose** adding an entry to [project-rules.json](.claude/hooks/project-rules.json), and change it only after the user approves. Don't change the hook itself or rewrite the command to get around it.
 Record it in the repo (so Cursor and other computers can see it), not only in the AI's personal memory. When reporting, say "where it was recorded". Process: "Update rules after a gotcha" in [rules-maintenance.md](.claude/docs/shared/rules-maintenance.md)
 
 ---
@@ -113,6 +115,7 @@ Record it in the repo (so Cursor and other computers can see it), not only in th
 | Receiving files, login, webhooks, fetching external URLs, points and rewards | The must-read table in the backend rules ([backend.md](.claude/rules/backend.md)) | Writes to arbitrary paths, brute-force attacks, the server used to attack the internal network, rewards claimed twice |
 | Going live, background jobs, backups | [observability.md](.claude/docs/shared/observability.md) | Nobody notices when something breaks, scheduled jobs run twice, backups can't be restored |
 | Splitting commits | [commit-split.md](.claude/docs/shared/commit-split.md) | Can't roll back one change on its own when something goes wrong |
+| Trust mode (committing, opening PRs, merging yourself) | [trust-ladder.md](.claude/docs/shared/trust-ladder.md) | A one-way door is treated as something you can do yourself; merging without an independent verdict |
 | Odd build / runtime problems | [gotchas/README.md](.claude/docs/gotchas/README.md) (read the index first, then only the relevant topics) | Hitting known pitfalls again |
 
 ---

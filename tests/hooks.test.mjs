@@ -690,9 +690,10 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       assert.ok(isAsk(decide('mcp__db__query', input)), JSON.stringify(input));
     });
   }
+  // 用不會對外發訊息的工具名稱：這裡只測內容不會被誤判成 SQL（create_issue 這類工具本身就要詢問，見 trust.test.mjs）
   for (const input of ALLOW_MCP) {
     test(`MCP 放行：${JSON.stringify(input)}`, () => {
-      assert.equal(decide('mcp__github__create_issue', input).json, null, JSON.stringify(input));
+      assert.equal(decide('mcp__db__query', input).json, null, JSON.stringify(input));
     });
   }
 

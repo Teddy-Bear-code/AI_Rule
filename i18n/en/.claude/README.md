@@ -7,13 +7,14 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 ```
 .claude/
 ├── settings.json          # registers hooks, dangerous commands that need confirmation, secret files that must not be read
+├── trust.json             # trust mode (strict / ladder / auto); only the user can switch it: node scripts/trust.mjs
 ├── TEMPLATE_VERSION       # template version applied (compare with install.mjs --diff when upgrading)
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart: runs git fetch automatically; if local is behind the remote, tells the AI to stop and report first
 │   ├── block-inline-secrets.mjs        # PreToolUse: blocks commands that put passwords / tokens on the command line
-│   ├── guard-dangerous-commands.mjs    # PreToolUse: asks first for dangerous commands (including PowerShell), destructive SQL, write SQL via MCP, changes to the guardrails, and commands whose content can't be read
+│   ├── guard-dangerous-commands.mjs    # PreToolUse: asks first for dangerous commands (including PowerShell), destructive SQL, write SQL via MCP, messages to others, changes to the guardrails, and commands whose content can't be read (Cursor blocks); relaxes commit / push by trust mode
 │   ├── project-rules.json              # this project's own guardrail rules (read by the hooks; kept when the template is upgraded)
-│   ├── require-code-review.mjs         # PostToolUse + Stop: if code was changed without the 6-aspect Code Review, asks for the review before finishing
+│   ├── require-code-review.mjs         # PostToolUse + Stop: runs checkCommand after code changes; if the 6-aspect Code Review is missing, asks for the review before finishing
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse: syncs to .cursor/ automatically after editing CLAUDE.md / .claude/
 ├── rules/                 # core rules (short; only MUST / MUST NOT)
 │   ├── shared.md          # all platforms (no paths → always loaded)
@@ -29,10 +30,14 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 │   ├── frontend/  forms-and-input, ui-mockups
 │   ├── mobile/    pwa, native-release
 │   ├── python/    packaging
-│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability
+│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability, trust-ladder
 │   └── gotchas/   pitfalls we've hit: README (index) + one file per topic (windows, javascript-typescript, nestjs, postgresql, frontend, deploy-and-scripts)
+├── agents/
+│   └── reviewer.md        # independent reviewer (read-only): reviews before commits, PRs and merges; an L3 merge needs its PASS
 └── skills/
-    └── validate-plan/     # /validate-plan <plan file>
+    ├── validate-plan/     # /validate-plan <plan file>
+    ├── verify-app/        # starts the app, drives it, collects evidence (a skeleton: done only once every placeholder is filled in)
+    └── trust/             # /trust: view or switch the trust mode (only the user runs it)
 ```
 
 ## Loading

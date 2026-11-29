@@ -9,7 +9,7 @@
 
 | # | 步驟 | 做法 | 不通過時 |
 |---|---|---|---|
-| 1 | 確認有被要求 commit | 使用者明確說「幫我 commit」才進行（CLAUDE.md FORBIDDEN） | 停下，只回報改了什麼 |
+| 1 | 確認有被要求 commit | 使用者明確說「幫我 commit」才進行（CLAUDE.md FORBIDDEN）；信任模式 L2 以上、全自動可以自己 commit，步驟 8 另外請 [reviewer](../../agents/reviewer.md) 審查一次（[trust-ladder.md](trust-ladder.md)） | 停下，只回報改了什麼 |
 | 2 | 確認分支與遠端 | `git fetch` → `git status -sb`；確認目前分支是否正確、是否在 `main` 上 | `behind N` → 停下回報，不在舊基礎上 commit；分支不對 → 先問使用者 |
 | 3 | 驗證通過 | 依 [shared.md](../../rules/shared.md)「改完 code 的驗證」跑 check + build；改了 API → 產生的型別已更新；改了 migration → dev 驗證過；改了規則 → `node scripts/sync-cursor-rules.mjs --check` | 如實回報錯誤輸出，修好前不 commit |
 | 4 | 分清楚哪些變更是本次的 | `git status` 列出全部變更，區分「本次修改」與「不是本次的」（使用者自己改的、別的 session 還在改的） | 不是本次的不收、不動、不還原，回報給使用者 |

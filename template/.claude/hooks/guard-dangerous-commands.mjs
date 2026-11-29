@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// PreToolUse hook（matcher: Bash|PowerShell|mcp__.*）
+// PreToolUse hook（matcher: Bash|PowerShell|mcp__.*|Edit|Write|MultiEdit|NotebookEdit|Delete）
 // 危險操作先詢問使用者（permissionDecision: ask），對應 CLAUDE.md FORBIDDEN #1、#4、#5、#6。
+// Cursor 全自動時「詢問」不會停（2026-11-29 實測 --force 照樣執行），所以在 Cursor 一律改成擋下（deny），由使用者自己執行；
+// Cursor 用寫檔工具改防護機制本身的檔案也擋下（Claude Code 由 settings.json 的 Edit ask 負責）。
 // 這是機器閘門（Guardrail），不依賴 AI 記得規則。
 //
 // 為什麼不只靠 settings.json 的 ask：
@@ -18,8 +20,11 @@
 //   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
 //   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
 //   8) 看不出實際內容的指令：base64 解碼後執行、下載後直接執行、PowerShell -EncodedCommand、eval / iex、git alias
-// 模式：Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，標記 relaxable 的規則（目前只有一般的 git commit）不再詢問；
-// 其他危險操作照樣詢問。project-rules.json 的 guardMode: "strict" 可以強制永遠詢問。
+// 模式：
+//   - 信任階梯（.claude/trust.json）：ladder L2 以上與 auto 放寬一般的 git commit、push 到非 main 分支、開 PR（relax）；
+//     其他全是 one-way door，任何模式都詢問（Cursor 擋下）。force push、push 到 main、--no-verify 永遠不放寬。
+//   - Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，一般的 git commit 也不再詢問（relax: 'commit'）；
+//     project-rules.json 的 guardMode: "strict" 可以關掉這一項（信任階梯的設定優先）。
 // 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import { spawnSync } from 'node:child_process';
@@ -27,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules)\.mjs|\.claude[\\/](settings(\.local)?\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -61,8 +66,20 @@ const SHELL_RULES = [
   // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
   { re: git(String.raw`commit\b[^;|&\n]*\s(--amend|--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --amend / --no-verify（改寫歷史或跳過 git hooks） / rewrites history or skips git hooks' },
   { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*-c\s+\S+\s+(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
-  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relaxable: true },
-  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push' },
+  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit' },
+  // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
+  {
+    re: git(String.raw`push\b[^;|&\n]*\s(--force(-with-lease|-if-includes)?(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|--delete|-d|--mirror|--all|--tags|--prune|--no-verify|[+:]\S+)(?=[\s;|&)]|$)`),
+    reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
+  },
+  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push', relax: 'push', unless: pushesToDefaultBranch },
+  { re: /\bgh\s+pr\s+create\b/i, reason: '開 PR（團隊看得到） / opens a pull request others can see', relax: 'push' },
+  // 對外發訊息：別人已經看到就收不回來（pstack 讓 team chat 直接執行，這裡刻意更嚴格）
+  {
+    re: /\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)/i,
+    reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
+  },
+  { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
   { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
@@ -257,15 +274,62 @@ function projectSetting(key) {
   }
 }
 
+/** 信任階梯設定（.claude/trust.json，由 scripts/trust.mjs 切換）；讀不到 ＝ strict。TRUST_CONFIG 只給自我檢查與測試用 */
+function trustConfig() {
+  try {
+    const file = process.env.TRUST_CONFIG || new URL('../trust.json', import.meta.url);
+    const t = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+    return { mode: ['ladder', 'auto'].includes(t.mode) ? t.mode : 'strict', level: [1, 2, 3].includes(t.level) ? t.level : 1 };
+  } catch {
+    return { mode: 'strict', level: 1 };
+  }
+}
+
 // 跟著 Claude Code 的權限模式放寬：使用者已經選擇少一點確認
 const RELAXED_MODES = new Set(['auto', 'acceptEdits', 'bypassPermissions']);
 const isRelaxed = (permissionMode) => RELAXED_MODES.has(permissionMode) && projectSetting('guardMode') !== 'strict';
 
-function checkShell(cmd, cwd, relaxed = false) {
+/** 這次可以不問的種類：commit（一般的 git commit）、push（push 到非 main 分支、開 PR） */
+function relaxedKinds(trust, permissionMode) {
+  const kinds = new Set(isRelaxed(permissionMode) ? ['commit'] : []);
+  if (trust.mode === 'auto' || (trust.mode === 'ladder' && trust.level >= 2)) ['commit', 'push'].forEach((k) => kinds.add(k));
+  return kinds;
+}
+
+function gitOut(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** push 的目的地是不是 main / master / 遠端預設分支（沒寫 refspec 或寫 HEAD → 看目前分支）。判斷不出來就當作是（寧可多問） */
+function pushesToDefaultBranch(cmd, cwd) {
+  const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
+  const m = cmd.match(/\bgit\s+(?:-[cC]\s+\S+\s+)*push\b([^;|&\n]*)/i);
+  // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
+  if (!m || /\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
+  // 引號拿掉再比對：git push origin "main" 也是 main
+  const refspecs = m[1].replace(/["'`]/g, '').trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
+  const current = () => gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop().replace(/^refs\/heads\//, '')) : ['HEAD'];
+  return targets.some((t) => {
+    const branch = /^HEAD$/i.test(t) ? current() : t;
+    return !branch || branch === 'HEAD' || defaults.has(branch);
+  });
+}
+
+/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
+function checkShell(cmd, cwd, relaxed = new Set()) {
   if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
-  // 放寬時跳過 relaxable 的規則，但同一行裡的其他危險操作（例：git commit && git push）照樣詢問
-  const hit = SHELL_RULES.find((r) => r.re.test(cmd) && !(relaxed && r.relaxable));
-  if (hit) return hit.reason;
+  // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
+  // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
+  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
+  const strictest = hits.find((r) => !r.relax);
+  if (strictest) return strictest;
+  const more = checkShellMore(cmd, cwd);
+  return more ? { reason: more } : (hits[0] ?? null);
+}
+
+function checkShellMore(cmd, cwd) {
   // 會改檔案的指令才去讀 git 設定，避免每個指令都多跑一次 git
   if (new RegExp(`>|${MODIFY}|\\b(checkout|restore|update-index)\\b`, 'i').test(cmd)) {
     const custom = customHooksPattern(cwd);
@@ -280,41 +344,79 @@ function checkShell(cmd, cwd, relaxed = false) {
   return own ? `${own.reason}（專案規則 / project rule）` : null;
 }
 
-function checkMcp(toolInput) {
+// MCP 工具名稱裡的動作（mcp__slack__slack_post_message、mcp__github__add_issue_comment、mcp__x__send_email）。
+// 只看動詞：get_message、list_comments 這類讀取不算
+const MCP_SEND = new Set(['send', 'post', 'reply', 'publish', 'notify', 'broadcast', 'tweet', 'dm']);
+const MCP_CREATE = new Set(['add', 'create', 'write', 'submit']);
+const MCP_VISIBLE = new Set(['comment', 'issue', 'pull', 'discussion', 'review', 'message', 'email']);
+
+/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
+function checkMcp(tool, toolInput, relaxed = new Set()) {
+  const words = tool.split('__').slice(2).join('_').toLowerCase().split(/[_\-.]+/);
+  const creates = words.some((w) => MCP_CREATE.has(w)) && words.some((w) => MCP_VISIBLE.has(w));
+  if (creates && words.includes('pull') && !words.some((w) => ['comment', 'review'].includes(w))) {
+    return relaxed.has('push') ? null : { reason: `MCP 工具 ${tool} 會開 PR（團隊看得到） / opens a pull request`, relax: 'push' };
+  }
+  if (words.some((w) => MCP_SEND.has(w)) || creates) {
+    return { reason: `MCP 工具 ${tool} 會對外發訊息或建立別人看得到的內容（收不回來） / the MCP tool ${tool} sends a message or creates content others will see` };
+  }
   for (const text of stringsOf(toolInput)) {
     for (const stmt of sqlStatements(text)) {
       if (WRITE_SQL.some((re) => re.test(stmt))) {
-        return 'MCP 工具要執行寫入型 / 破壞型 SQL（FORBIDDEN #4、#6：無法判斷連的是 dev 還是 production，先確認） / an MCP tool is about to run write / destructive SQL (dev or production is unknown; confirm first)';
+        return { reason: 'MCP 工具要執行寫入型 / 破壞型 SQL（FORBIDDEN #4、#6：無法判斷連的是 dev 還是 production，先確認） / an MCP tool is about to run write / destructive SQL (dev or production is unknown; confirm first)' };
       }
     }
   }
   return null;
 }
 
-let reason = null;
+// Cursor 的寫檔工具（2026-11-29 實測：編輯既有檔案也叫 Write）；Claude Code 的 Edit 由 settings.json 的 Edit ask 負責
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'StrReplace', 'Delete', 'ApplyPatch']);
+const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
+
+function checkEdit(toolInput) {
+  const file = String(toolInput?.file_path ?? toolInput?.path ?? toolInput?.notebook_path ?? '');
+  return file && PROTECTED_FILE.test(file) ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
+}
+
+/** Claude Code 詢問；Cursor 的「詢問」在全自動時不會停，所以 one-way door 一律擋下，信任階梯模式下沒放寬的也擋下 */
+function decide(hit, cursor, trust) {
+  if (!cursor) return 'ask';
+  return hit.relax && trust.mode === 'strict' ? 'ask' : 'deny';
+}
+
+function message(decision, reason, trust) {
+  const later = trust.mode === 'strict' ? '' : '\n信任模式：先完成不依賴這一步的工作，這一步留到最後，並列進回報的「等你決定」（附建議、證據、風險）。\nTrust mode: finish the work that does not depend on this step first, leave it for last, and list it under "waiting on you" (with your pick, evidence and risk).';
+  if (decision === 'deny') {
+    return `⛔ 這一步要由使用者自己執行（Cursor 不會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor does not stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
+  }
+  return `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.${later}`;
+}
+
+let output = null;
 try {
   const input = JSON.parse(readStdin() || '{}');
   const tool = String(input.tool_name ?? '');
-  // Cursor 會執行 Claude Code 的 hook，它的終端機工具叫 Shell
+  // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
+  const cursor = input.cursor_version !== undefined;
+  const trust = trustConfig();
+  const relaxed = relaxedKinds(trust, input.permission_mode);
+  let hit = null;
   if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
     const cmd = String(input.tool_input?.command ?? '');
-    if (cmd) reason = checkShell(cmd, String(input.cwd || process.cwd()), isRelaxed(input.permission_mode));
+    if (cmd) hit = checkShell(cmd, String(input.cwd || process.cwd()), relaxed);
   } else if (tool.startsWith('mcp__')) {
-    reason = checkMcp(input.tool_input ?? {});
+    hit = checkMcp(tool, input.tool_input ?? {}, relaxed);
+  } else if (cursor && EDIT_TOOLS.has(tool)) {
+    hit = checkEdit(input.tool_input);
+  }
+  if (hit) {
+    const decision = decide(hit, cursor, trust);
+    output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) } };
   }
 } catch {
   process.exit(0);
 }
 
-if (reason) {
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'ask',
-        permissionDecisionReason: `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.`,
-      },
-    }),
-  );
-}
+if (output) process.stdout.write(JSON.stringify(output));
 process.exit(0);

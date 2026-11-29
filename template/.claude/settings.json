@@ -2,7 +2,10 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "ask": [
-      "Bash(git push:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push --no-verify:*)",
       "Bash(git reset --hard:*)",
       "Bash(git clean:*)",
       "Bash(git checkout .:*)",
@@ -28,7 +31,12 @@
       "Edit(./scripts/check-staged-code.mjs)",
       "Edit(./scripts/check-commit-msg.mjs)",
       "Edit(./scripts/check-guardrails.mjs)",
-      "Edit(./scripts/sync-cursor-rules.mjs)"
+      "Edit(./scripts/sync-cursor-rules.mjs)",
+      "Edit(./scripts/trust.mjs)",
+      "Edit(./.claude/trust.json)",
+      "Edit(./.claude/hooks/**)",
+      "Edit(./.claude/settings.json)",
+      "Edit(./.claude/settings.local.json)"
     ],
     "deny": [
       "Read(./**/.env)",
@@ -88,7 +96,7 @@
           {
             "type": "command",
             "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/require-code-review.mjs').href)\"",
-            "timeout": 5
+            "timeout": 600
           }
         ]
       }
@@ -105,7 +113,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|mcp__.*",
+        "matcher": "Bash|PowerShell|mcp__.*|Edit|Write|MultiEdit|NotebookEdit|Delete",
         "hooks": [
           {
             "type": "command",

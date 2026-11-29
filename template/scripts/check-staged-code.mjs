@@ -10,10 +10,13 @@
  *   tar-extractall   Python tarfile 的 extractall 沒有 filter（路徑穿越）
  *   runtime-pip-install  Python 程式執行時自己呼叫 pip install
  *   yaml-unsafe-load YAML 用會執行程式碼的讀法（unsafe_load、Loader=yaml.Loader）
+ *   weakened-checks  只在信任模式（.claude/trust.json 的 mode 是 ladder / auto）：為了通過而跳過測試或關掉 lint、型別檢查
+ *                    （.only / .skip、eslint-disable、@ts-ignore…）。agent 自己 commit 時，這是「不可放寬關卡」的機器檢查；
+ *                    code-check:allow 對這條無效（agent 自己就能加），不適用時由使用者在 codeDisable 關掉
  * 要看前後文才能判斷的（subprocess 有沒有 timeout、檔名有沒有清理）不放這裡，交給 AI 照規則做與 code review。
  *
  * 例外：
- *   - 同一行加上 code-check:allow
+ *   - 同一行加上 code-check:allow（weakened-checks 除外）
  *   - .claude/hooks/project-rules.json 的 codeDisable 列出要關掉的內建規則 id
  *   - project-rules.json 的 code 可以加專案自己的規則（格式見檔案裡的範例；scripts/check-guardrails.mjs 會驗證）
  */
@@ -59,6 +62,13 @@ export const BUILTIN = [
     files: /\.py$/,
     line: /\byaml\.unsafe_load(_all)?\(|\bLoader\s*=\s*(yaml\.)?C?(Unsafe)?Loader\b|\byaml\.load(_all)?\([^)]*,\s*(yaml\.)?C?(Unsafe)?Loader\b(?!\s*=)/,
   },
+  {
+    id: 'weakened-checks',
+    reason: '信任模式下不可為了通過而放寬檢查（跳過測試、關掉 lint / 型別檢查）；真的需要就列進「等你決定」由使用者決定 / in trust mode, do not skip tests or silence lint / type checks to pass; ask the user instead',
+    trustOnly: true,
+    noAllowMarker: true,
+    line: /\b(describe|it|test|context|suite)\.(only|skip)\s*\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\s*\(|eslint-disable|@ts-(ignore|nocheck|expect-error)\b|#\s*type:\s*ignore\b|#\s*noqa\b|@pytest\.mark\.(skip|xfail)\b|\bpytest\.skip\(|\bt\.skip\(/,
+  },
 ];
 
 function git(args) {
@@ -98,7 +108,7 @@ export function findProblems(files, rules) {
       if (r.file?.test(f.path)) problems.push(`${f.path}：${r.reason}`);
       if (!r.line || DOCS.test(f.path) || (r.files && !r.files.test(f.path)) || (r.when && !r.when.test(f.content ?? ''))) continue;
       for (const [n, text] of f.added) {
-        if (r.line.test(text) && !text.includes(ALLOW_MARKER)) problems.push(`${f.path}:${n}：${r.reason}`);
+        if (r.line.test(text) && (r.noAllowMarker || !text.includes(ALLOW_MARKER))) problems.push(`${f.path}:${n}：${r.reason}`);
       }
     }
   }
@@ -129,9 +139,20 @@ function stagedFiles() {
   return [...byPath.values()];
 }
 
+/** 信任模式（ladder / auto）才套用 trustOnly 的規則；trust.mjs 不存在（舊專案只升級了部分檔案）就當作 strict */
+async function trustMode() {
+  try {
+    const { readConfig } = await import('./trust.mjs');
+    return readConfig(ROOT).config.mode;
+  } catch {
+    return 'strict';
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { disable, own } = projectConfig();
-  const rules = [...BUILTIN.filter((r) => !disable.includes(r.id)), ...own.map(compile).filter(Boolean)];
+  const trusting = (await trustMode()) !== 'strict';
+  const rules = [...BUILTIN.filter((r) => !disable.includes(r.id) && (trusting || !r.trustOnly)), ...own.map(compile).filter(Boolean)];
   const problems = findProblems(stagedFiles(), rules);
   if (problems.length) {
     console.error('✗ 即將 commit 的程式碼有問題，commit 已取消 / Problems in the staged code. Commit cancelled:');

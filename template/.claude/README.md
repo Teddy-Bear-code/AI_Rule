@@ -7,13 +7,14 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 ```
 .claude/
 ├── settings.json          # 註冊 hooks、需要確認的危險指令、禁止讀取的機密檔
+├── trust.json             # 信任模式（strict / ladder / auto）；只有使用者能切換：node scripts/trust.mjs
 ├── TEMPLATE_VERSION       # 套用的範本版本（升級時用 install.mjs --diff 比對）
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart：自動 git fetch，本機落後遠端就提醒 AI 先停下來回報
 │   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令
-│   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL、修改防護機制、看不出內容的指令先詢問
+│   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL、對外發訊息、修改防護機制、看不出內容的指令先詢問（Cursor 擋下）；依信任模式放寬 commit / push
 │   ├── project-rules.json              # 本專案自己的防護規則（hook 會讀進來；範本升級時保留）
-│   ├── require-code-review.mjs         # PostToolUse + Stop：改了程式卻沒做 6 面向 Code Review，就要求先審查再結束
+│   ├── require-code-review.mjs         # PostToolUse + Stop：改了程式就跑 checkCommand；沒做 6 面向 Code Review，就要求先審查再結束
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse：改完 CLAUDE.md / .claude/ 後自動同步到 .cursor/
 ├── rules/                 # 核心規則（精簡、只放 MUST / MUST NOT）
 │   ├── shared.md          # 全平台（沒有 paths → 一律載入）
@@ -29,10 +30,14 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── frontend/  forms-and-input、ui-mockups
 │   ├── mobile/    pwa、native-release
 │   ├── python/    packaging
-│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability
+│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability、trust-ladder
 │   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
+├── agents/
+│   └── reviewer.md        # 獨立審查員（唯讀）：commit、開 PR、merge 前審查；L3 的 merge 需要它的 PASS
 └── skills/
-    └── validate-plan/     # /validate-plan <計畫檔>
+    ├── validate-plan/     # /validate-plan <計畫檔>
+    ├── verify-app/        # 啟動 app、實際操作、收集證據（骨架：佔位都填完才算完成）
+    └── trust/             # /trust：查看或切換信任模式（只有使用者能下）
 ```
 
 ## 載入機制

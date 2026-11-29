@@ -72,6 +72,15 @@ describe('英文版 i18n/en', () => {
     assert.equal(strip(en._examples), strip(zh['_範例']));
   });
 
+  test('trust.json：設定值與中文版相同，只有說明是英文', () => {
+    const zh = JSON.parse(read(TEMPLATE, '.claude/trust.json'));
+    const en = JSON.parse(read(EN, '.claude/trust.json'));
+    const { _說明: zhNotes, ...zhRest } = zh;
+    const { _notes: enNotes, ...enRest } = en;
+    assert.deepEqual(enRest, zhRest);
+    assert.equal(enNotes.length, zhNotes.length);
+  });
+
   test('.cursorignore 的規則與中文版相同', () => {
     const rules = (root) => lines(root, '.cursorignore').filter((l) => l && !l.startsWith('#'));
     assert.deepEqual(rules(EN), rules(TEMPLATE));

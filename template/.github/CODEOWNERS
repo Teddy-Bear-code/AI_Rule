@@ -1,0 +1,22 @@
+# 改到這些路徑的 PR，一定要指定的人審（搭配 branch protection 的 Require review from Code Owners）。
+# 信任階梯 L3 / 全自動的 auto-merge 會停在這裡等人，見 .claude/docs/shared/trust-ladder.md。
+# 【填寫：把 @your-team 換成 GitHub 帳號或團隊；再加上 .claude/trust.json 的 protectedPaths（例 /src/auth/、/src/payment/）】
+
+# 防護機制本身：改了等於放寬關卡
+/.github/                 @your-team
+/.claude/                 @your-team
+/.cursor/                 @your-team
+/scripts/                 @your-team
+/CLAUDE.md                @your-team
+/AGENTS.md                @your-team
+
+# 相依套件：供應鏈攻擊的常見入口
+package.json              @your-team
+package-lock.json         @your-team
+pnpm-lock.yaml            @your-team
+yarn.lock                 @your-team
+requirements*.txt         @your-team
+pyproject.toml            @your-team
+
+# 資料庫：不能乾淨回頭
+**/migrations/            @your-team

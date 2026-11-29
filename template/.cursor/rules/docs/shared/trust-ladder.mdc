@@ -1,0 +1,138 @@
+---
+description: "詳細指南：信任階梯（Trust Ladder）"
+globs:
+alwaysApply: false
+---
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/trust-ladder.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:cc4946e2c829 -->
+
+# 信任階梯（Trust Ladder）
+
+> 起源：Poteto（pstack 作者）一個月 merge 幾千個 PR 的做法：先讓 agent 能自己驗證，再一階一階放手，越信任就交給它越大、越多的工作。
+> 套用這份規則不等於可以不看：放手要用證據換，one-way door 永遠要人決定。
+> 設定檔：[trust.json](../../../../.claude/trust.json)；查看狀態與切換：`node scripts/trust.mjs`
+
+## 三種模式
+
+| 模式 | 適合 | 不用問就能做 |
+|---|---|---|
+| `strict`（預設） | 剛套用、驗證還沒建好、要大改金流這類地方 | 沒有（與 1.17 以前相同） |
+| `ladder` L1 | 開始放手、累積證據 | 沒有；agent 自己驗證、附證據回報 |
+| `ladder` L2 | L1 的證據夠了 | 一般的 commit、push 到非 main 分支、開 PR |
+| `ladder` L3 | L2 的證據夠了、GitHub 設好了 | L2 ＋ 低風險 PR 的 merge |
+| `auto`（全自動） | 個人專案、prototype、確定驗證夠用 | one-way door 以外全部 |
+
+- 驗證（下方「L1」）在所有模式都一樣，不會因為放手而放鬆：人看得越少，驗證越是唯一的檢查
+- 階梯和全自動的差別：階梯要用證據換下一階，出事時會建議降級；全自動直接跳到最上面，由使用者自己承擔判斷
+
+## one-way door：任何模式都要人決定
+
+| 類別 | 例子 |
+|---|---|
+| production、deploy | 啟停服務、production migration；main 會自動部署時的 merge |
+| 刪資料 | `DROP` / `TRUNCATE` / `DELETE`、`docker volume rm`、`rm -rf`、刪雲端資源、`git reset --hard` |
+| 改寫共用的歷史 | force push、push 到 main、刪遠端分支、`push --tags`、`--no-verify` |
+| 對外發訊息 | issue / PR 留言、review、Slack、email、MCP 的 send / post 類工具 |
+| 安裝或升級套件 | `npm install`、`pip install`…（`postinstall` 安裝當下就會執行任意程式） |
+| 機密外露 | 機密寫進命令列、檔案、log |
+| 修改防護本身 | hooks、檢查腳本、settings、`trust.json`、切換信任模式 |
+| 一律要人審的 merge | 改到相依套件、CI、防護設定、migration、`protectedPaths` 的 PR |
+
+| 工具 | 碰到 one-way door |
+|---|---|
+| Claude Code | 先詢問（default、acceptEdits、auto、bypassPermissions 模式都有效，2026-11-29 實測） |
+| Cursor | 擋下，由使用者自己執行（Cursor 全自動時「詢問」不會停下來，2026-11-29 實測） |
+
+### 「等你決定」（ladder / auto）
+
+信任模式下，one-way door 不卡住整個任務（pstack 的「Never block on the human」）：
+1. 先完成不依賴這一步的工作
+2. 依賴它的部分停在原地，不換寫法繞過
+3. 回報的最後列出「等你決定」，每一項寫：要做什麼（完整指令）、為什麼需要、建議、證據、風險、不做會怎樣
+
+`strict` 與 L1 不延後，當場詢問：使用者本來就在旁邊。
+
+## 切換：只有使用者可以
+
+```bash
+node scripts/trust.mjs                 # 目前模式、等級、證據、建議
+node scripts/trust.mjs ladder          # 進入信任階梯（L1）
+node scripts/trust.mjs up | down       # 升一級 / 降一級
+node scripts/trust.mjs auto            # 全自動
+node scripts/trust.mjs strict          # 回到嚴謹模式
+```
+
+- AI 改 `trust.json` 或執行切換：Claude Code 先詢問、Cursor 擋下（🛡️ guard hook、settings.json 的 Edit ask）
+- 往上切換前會列出前置條件；有沒滿足或要自己確認的項目時，看過之後在指令後面加 `--yes`
+- 往下切換不需要確認
+- 工具本身的權限模式也要配合，L2 以上才真的不會被打斷：
+  - Claude Code：Shift+Tab 切到 auto 模式，或 `claude --permission-mode auto`（settings 的 `defaultMode` 設 `auto` 沒有作用，2026-11-29 實測）
+  - Cursor：開 Run Everything（auto-run）
+
+### 證據與升降級
+
+- post-commit hook 記下每個 commit 是不是 agent 做的（Claude Code 執行的指令帶 `CLAUDECODE`、Cursor 帶 `CURSOR_AGENT`）；pre-commit 記下 checkCommand 的結果
+- 紀錄在 `.git/trust-ledger.jsonl`：不進版控、worktree 共用；revert 從 git log 的「This reverts commit」找
+- 升級門檻在 `trust.json` 的 `promote`（起始值，用一陣子再調）：L1 → L2 要 10 個、L2 → L3 要 20 個目前等級內的 agent commit，而且都沒有被 revert
+- agent 的 commit 被 revert → `node scripts/trust.mjs` 會建議降一級
+- 升級、降級都只會提議，由使用者執行
+
+### 進入 L3 / 全自動前
+
+照 pstack「Earn the trust before the loop」，切換時會逐項列出：
+1. `checkCommand` 已設定，而且現在通過（baseline 全綠）
+2. verify skill 填好，而且實際跑過一次
+3. CI 每個 PR 都跑檢查；main 有 branch protection
+4. 你自己做過一次這類工作，或看 agent 做過一次，知道「好」長什麼樣
+5. 讀過幾份 agent 的對話紀錄，重複出現的錯誤已經變成檢查
+6. 全自動：`mainAutoDeploys` 已填寫
+
+## L1：agent 自己驗證（所有模式）
+
+- **checkCommand**：在 `trust.json` 填上檢查指令（例 `pnpm check:all`）
+  - Claude Code 在回合結束前跑（🛡️ Stop hook，失敗就要求修好再結束）
+  - commit 時 pre-commit 再跑一次（🛡️ Cursor 不會執行 Stop hook，這裡是它的關卡），CI 再跑一次
+- **verify skill**：填好 [verify-app](../../../../.claude/skills/verify-app/SKILL.md)，改 UI 或 API 後用它啟動 app、像使用者一樣操作、收集證據
+- **回報附證據**：執行的指令與輸出的最後幾行、截圖路徑；修 bug 附「修正前失敗、修正後通過」兩份輸出；沒實際跑過就寫「未實測」
+- **測行為，不測實作**：不寫照抄實作的測試（tautological test），它證明不了任何事
+- **不可為了通過而放寬檢查**：跳過測試（`.only`、`.skip`）、加 `eslint-disable` / `@ts-ignore`、調低門檻、把失敗改成警告；真的需要就列進「等你決定」（🛡️ 信任模式下 commit 時由 `weakened-checks` 擋）
+- **同一類錯誤出現兩次 → 寫進結構**：架構 → 型別 → lint（錯誤訊息寫出修法）→ 測試，最後才是文件（CLAUDE.md「踩坑回饋」）
+
+## L2：獨立審查與平行
+
+- **reviewer subagent**（[reviewer.md](../../../../.claude/agents/reviewer.md)，唯讀）：寫程式的 agent 自己審查不算數；commit、開 PR 前請它看一次
+- **平行用 worktree**：每個任務一個 worktree 與分支（Claude Code：`claude --worktree <名稱>`），做完清掉
+- commit、push 到非 main 分支、開 PR 由 agent 自己做；push 到 main、merge 仍要使用者
+
+## L3：抽樣制
+
+merge 流程：
+1. 開 PR，CI 跑檢查
+2. 不是寫這段程式的 reviewer 實際驗證（跑 app、操作、看 diff），記下結果：`node scripts/trust.mjs verdict <PR> PASS|FAIL`
+3. `node scripts/trust.mjs merge <PR>`：符合下面全部才會 `gh pr merge --auto --squash`，否則列出原因，放進「等你決定」
+   - 只改 `lowRiskPaths`（預設：文件、測試）
+   - 沒有改到一律要人審的檔案（相依套件、CI、`.claude/`、migration、`protectedPaths`）
+   - 有 reviewer 對**目前 head** 的 PASS；PR 有新的 commit，舊的 PASS 就不算
+- CI 綠燈不算驗證結果：它沒有像使用者一樣操作過
+
+GitHub 設定（真正擋得住的關卡，由使用者自己設定，或同意後再請 AI 用 `gh` 設定）：
+- Settings → General → Pull Requests：開啟 Allow auto-merge
+- Settings → Branches（或 Rules → Rulesets）保護 main：Require status checks（選 CI）、Require review from Code Owners、Do not allow bypassing the above settings（admin 預設可以繞過）
+- 範本：[ci.yml](../../../../.github/workflows/ci.yml)、[CODEOWNERS](../../../../.github/CODEOWNERS)
+
+每天抽樣（人的工作從「每筆都看」變成「抽樣、修環境」）：
+- 看 `git log`、挑幾個已 merge 的 PR 實際操作
+- 有問題就 revert，並把那一類錯誤寫成檢查
+- 好幾個 agent 犯同一個錯 → 修環境（規則、lint、型別），不是只修那一次
+- 背景 agent 只記錄不修改，例：「掃描 src/ 的 useEffect 依賴陣列問題，每個發現附檔案:行號與理由，追加寫進 docs/agent-findings.md，不要修改程式碼」
+
+## 全自動
+
+L3 的權限，再加上：`mainAutoDeploys` 是 `false`（main 不會自動部署）時，一般程式的 PR 也可以 merge（仍要 reviewer 的 PASS）。不需要累積證據，但前置條件不足時會列出來，讓使用者在知道缺什麼的情況下決定。
+
+## 限制
+
+- verdict 由 agent 記錄，hook 分不出 reviewer 是不是寫程式的那一個；真正擋住的是 GitHub 的 required checks 與 CODEOWNERS
+- 「留到最後」是文字規則：hook 只能擋，不能排順序；沒照做最多是比較早停下來等你
+- Cursor CLI 不執行 Stop hook（2026-11-29 實測），Cursor 的檢查關卡是 pre-commit 與 CI
+- 指令比對是盡力防護：先寫成腳本再執行、程式碼裡呼叫 git 都看不到（見 [ai-agent-security.md](ai-agent-security.mdc)）
+- 「她一個月幾千個 PR」是自述、沒有成本與 revert 率；PR 數量不能當作放權的依據，該看的是證據與能不能回頭

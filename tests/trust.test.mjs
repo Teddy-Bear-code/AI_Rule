@@ -1,0 +1,402 @@
+// 信任階梯：scripts/trust.mjs、guard hook 的模式、commit 時的 weakened-checks、Stop hook 跑 checkCommand、git hooks 記錄證據
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { cleanEnv, git, gitAvailable, makeEmptyDir, makeSandbox, read, run, runHook, sync, TEMPLATE, write } from './helpers.mjs';
+
+const trust = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'trust.mjs')).href);
+const GUARD = path.join(TEMPLATE, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
+const REVIEW = path.join(TEMPLATE, '.claude', 'hooks', 'require-code-review.mjs');
+const CONFIG = (over = {}) => ({ ...trust.DEFAULTS, lowRiskPaths: ['**/*.md', 'docs/**', '**/*.test.*'], ...over });
+
+function repo(t) {
+  const dir = makeSandbox(t);
+  for (const args of [['init', '-q'], ['config', 'user.name', 'rule-test'], ['config', 'user.email', 'rule-test@example.invalid'], ['config', 'core.autocrlf', 'false']]) git(dir, ...args);
+  return dir;
+}
+const cli = (dir, args, env = {}) => run(process.execPath, [path.join(dir, 'scripts', 'trust.mjs'), ...args], { cwd: dir, env: cleanEnv(env) });
+const setTrust = (dir, over) => write(dir, '.claude/trust.json', JSON.stringify({ ...JSON.parse(read(dir, '.claude/trust.json')), ...over }, null, 2));
+const ledger = (dir) => trust.readLedger(dir);
+
+describe('trust.mjs：判斷邏輯', () => {
+  test('glob：** 跨目錄、* 不跨目錄', () => {
+    assert.ok(trust.globToRegExp('**/*.md').test('README.md'));
+    assert.ok(trust.globToRegExp('**/*.md').test('docs/a/b.md'));
+    assert.ok(trust.globToRegExp('docs/**').test('docs/a/b.ts'));
+    assert.ok(!trust.globToRegExp('src/*.ts').test('src/a/b.ts'));
+    assert.ok(trust.globToRegExp('**/migrations/**').test('backend/migrations/001.sql'));
+  });
+
+  test('一定要人審的檔案：相依套件、CI、防護設定、migration，加上專案的 protectedPaths', () => {
+    const c = CONFIG({ protectedPaths: ['src/payment/**'] });
+    for (const f of ['package.json', 'web/pnpm-lock.yaml', '.github/workflows/ci.yml', '.claude/trust.json', 'db/migrations/1.sql', 'src/payment/charge.ts', 'CLAUDE.md']) {
+      assert.deepEqual(trust.classifyFiles([f], c).protectedHits, [f], f);
+    }
+    assert.deepEqual(trust.classifyFiles(['src/a.ts'], c).protectedHits, []);
+  });
+
+  const PR = { number: 7, state: 'OPEN', headRefOid: 'abc1234def', files: ['docs/guide.md'] };
+  const PASS = [{ type: 'verdict', pr: 7, head: 'abc1234def', result: 'PASS' }];
+
+  test('L3：只改低風險檔案、有對目前 head 的 PASS → 可以 merge', () => {
+    assert.deepEqual(trust.decideMerge(CONFIG({ mode: 'ladder', level: 3 }), PR, PASS), { ok: true, reasons: [] });
+  });
+
+  test('不能自動 merge 的情況都會列出原因', () => {
+    const cases = [
+      [CONFIG({ mode: 'ladder', level: 2 }), PR, PASS, /不允許自動 merge/],
+      [CONFIG({ mode: 'strict' }), PR, PASS, /不允許自動 merge/],
+      [CONFIG({ mode: 'ladder', level: 3 }), { ...PR, files: ['src/a.ts'] }, PASS, /不是低風險/],
+      [CONFIG({ mode: 'ladder', level: 3 }), { ...PR, files: ['docs/a.md', 'package.json'] }, PASS, /一律要人審/],
+      [CONFIG({ mode: 'ladder', level: 3 }), PR, [], /沒有獨立 reviewer/],
+      [CONFIG({ mode: 'ladder', level: 3 }), PR, [{ ...PASS[0], head: 'old0000' }], /沒有獨立 reviewer/],
+      [CONFIG({ mode: 'ladder', level: 3 }), PR, [...PASS, { ...PASS[0], result: 'FAIL' }], /沒有獨立 reviewer/],
+      [CONFIG({ mode: 'auto', mainAutoDeploys: null }), { ...PR, files: ['src/a.ts'] }, PASS, /等於 deploy/],
+      [CONFIG({ mode: 'auto', mainAutoDeploys: true }), { ...PR, files: ['src/a.ts'] }, PASS, /等於 deploy/],
+      [CONFIG({ mode: 'ladder', level: 3 }), { ...PR, state: 'MERGED' }, PASS, /不是開啟狀態/],
+    ];
+    for (const [config, pr, verdicts, reason] of cases) {
+      const d = trust.decideMerge(config, pr, verdicts);
+      assert.equal(d.ok, false, JSON.stringify({ config: config.mode, pr }));
+      assert.match(d.reasons.join('\n'), reason);
+    }
+  });
+
+  test('全自動、main 不會自動部署 → 一般程式也可以 merge（還是要 PASS）', () => {
+    assert.equal(trust.decideMerge(CONFIG({ mode: 'auto', mainAutoDeploys: false }), { ...PR, files: ['src/a.ts'] }, PASS).ok, true);
+  });
+
+  test('證據：只算最後一次切換之後、agent 做的 commit；revert 比對得到短 sha', () => {
+    const l = [
+      { type: 'commit', sha: 'aaaa1111', agent: 'claude' },
+      { type: 'mode', mode: 'ladder', level: 1, at: '2026-11-29T00:00:00Z' },
+      { type: 'commit', sha: 'bbbb2222', agent: 'claude' },
+      { type: 'commit', sha: 'cccc3333', agent: null },
+      { type: 'commit', sha: 'dddd4444', agent: 'cursor' },
+      { type: 'check', ok: false, agent: 'claude' },
+    ];
+    const ev = trust.evidence(l, 'Revert "x"\n\nThis reverts commit dddd4444.\n');
+    assert.equal(ev.agentCommits, 2);
+    assert.deepEqual(ev.reverted, ['dddd4444']);
+    assert.equal(ev.failedChecks, 1);
+    assert.match(trust.suggestion(CONFIG({ mode: 'ladder', level: 2 }), ev), /降一級/);
+    assert.match(trust.suggestion(CONFIG({ mode: 'ladder', level: 1 }), { ...ev, reverted: [], agentCommits: 10 }), /可以考慮升級/);
+    assert.match(trust.suggestion(CONFIG({ mode: 'ladder', level: 1 }), { ...ev, reverted: [], agentCommits: 3 }), /還差 7 個/);
+  });
+
+  test('agent 的判斷：Claude Code 帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT', () => {
+    assert.equal(trust.agentOf({ CLAUDECODE: '1' }), 'claude');
+    assert.equal(trust.agentOf({ CURSOR_AGENT: '1' }), 'cursor');
+    assert.equal(trust.agentOf({}), null);
+  });
+
+  test('設定格式錯誤會被抓到', () => {
+    assert.deepEqual(trust.validate({ mode: 'strict', level: 1, mainAutoDeploys: null, protectedPaths: [], checkCommand: '' }), []);
+    for (const bad of [{ mode: 'yolo' }, { level: 4 }, { mainAutoDeploys: 'yes' }, { protectedPaths: 'src/**' }, { checkCommand: 1 }]) {
+      assert.equal(trust.validate(bad).length, 1, JSON.stringify(bad));
+    }
+  });
+
+  test('範本附的 trust.json 有效、預設是 strict', () => {
+    const { config, problems } = trust.readConfig(TEMPLATE);
+    assert.deepEqual(problems, []);
+    assert.equal(config.mode, 'strict');
+  });
+});
+
+describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => {
+  test('沒有參數 → 顯示目前模式（預設 strict）', (t) => {
+    const r = cli(repo(t), []);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /模式 \/ Mode：strict/);
+  });
+
+  test('切到 ladder（L1 不需要前置條件）→ 只改 mode / level，其他內容與排版不動，並記進 ledger', (t) => {
+    const dir = repo(t);
+    const before = read(dir, '.claude/trust.json');
+    const r = cli(dir, ['ladder']);
+    assert.equal(r.code, 0, r.out);
+    const after = read(dir, '.claude/trust.json');
+    assert.equal(after, before.replace('"mode": "strict"', '"mode": "ladder"'));
+    assert.equal(ledger(dir).at(-1).type, 'mode');
+  });
+
+  test('升級沒有證據、前置條件不足 → 列出來並拒絕；加 --yes 才切換', (t) => {
+    const dir = repo(t);
+    cli(dir, ['ladder']);
+    const r = cli(dir, ['up']);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /❌ 證據/);
+    assert.match(r.out, /❌ checkCommand/);
+    assert.match(r.out, /--yes/);
+    assert.equal(JSON.parse(read(dir, '.claude/trust.json')).level, 1);
+    assert.equal(cli(dir, ['up', '--yes']).code, 0);
+    assert.equal(JSON.parse(read(dir, '.claude/trust.json')).level, 2);
+  });
+
+  test('全自動要確認她的四個條件與 GitHub 設定；降級不用', (t) => {
+    const dir = repo(t);
+    const r = cli(dir, ['auto']);
+    assert.equal(r.code, 1, r.out);
+    for (const item of [/verify skill/, /CI 有 workflow/, /branch protection/, /mainAutoDeploys/, /自己做過一次/, /重複出現的錯誤/]) assert.match(r.out, item);
+    assert.equal(cli(dir, ['auto', '--yes']).code, 0);
+    assert.match(cli(dir, ['auto', '--yes']).out, /Shift\+Tab/);
+    assert.equal(cli(dir, ['strict']).code, 0, '降回 strict 不需要確認');
+  });
+
+  test('前置條件：verify skill 填完（中英文的佔位都認得）、CI 有 workflow 才打勾', (t) => {
+    const dir = repo(t);
+    const verifyOk = () => trust.prerequisites(dir, CONFIG({ checkCommand: 'x' }), { mode: 'auto' }, { run: () => true }).find((i) => /verify skill/.test(i.text)).ok;
+    assert.equal(verifyOk(), false, '範本附的是骨架');
+    write(dir, '.claude/skills/verify-app/SKILL.md', '# Verify\n- Start: [FILL IN: e.g. pnpm dev]\n');
+    assert.equal(verifyOk(), false, '英文版的佔位');
+    write(dir, '.claude/skills/verify-app/SKILL.md', '# Verify\n- 啟動：pnpm dev\n');
+    assert.equal(verifyOk(), true);
+    const items = trust.prerequisites(dir, CONFIG({ checkCommand: 'x' }), { mode: 'auto' }, { run: () => true });
+    assert.equal(items.find((i) => /CI 有 workflow/.test(i.text)).ok, true, '範本附了 .github/workflows/ci.yml');
+    assert.equal(items.find((i) => /checkCommand/.test(i.text)).ok, true);
+    assert.equal(trust.prerequisites(dir, CONFIG(), { mode: 'ladder', level: 2 }, { run: () => true }).length, 1, 'L2 只要求 checkCommand');
+  });
+
+  test('up / down 的邊界', (t) => {
+    const dir = repo(t);
+    assert.match(cli(dir, ['up']).out, /只用在 ladder/);
+    cli(dir, ['ladder']);
+    assert.match(cli(dir, ['down']).out, /已經是 L1/);
+  });
+
+  test('check：checkCommand 失敗 → exit 1，記下失敗；trust.json 壞掉也擋', (t) => {
+    const dir = repo(t);
+    setTrust(dir, { checkCommand: 'node -e "process.exit(3)"' });
+    const r = cli(dir, ['check'], { CLAUDECODE: '1' });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /checkCommand 失敗/);
+    assert.deepEqual(ledger(dir).at(-1), { ...ledger(dir).at(-1), type: 'check', ok: false, agent: 'claude' });
+    setTrust(dir, { checkCommand: 'node -e "0"' });
+    assert.equal(cli(dir, ['check']).code, 0);
+    write(dir, '.claude/trust.json', '{ "mode": "yolo" }');
+    assert.equal(cli(dir, ['check']).code, 1);
+  });
+
+  test('record-commit：記下 sha 與是不是 agent；被 revert 的 agent commit 會建議降級', (t) => {
+    const dir = repo(t);
+    cli(dir, ['ladder']);
+    fs.writeFileSync(path.join(dir, 'a.txt'), '1');
+    git(dir, 'add', 'a.txt');
+    git(dir, 'commit', '-qm', 'feat: a');
+    cli(dir, ['record-commit'], { CLAUDECODE: '1' });
+    const sha = git(dir, 'rev-parse', 'HEAD').stdout.trim();
+    assert.deepEqual([ledger(dir).at(-1).sha, ledger(dir).at(-1).agent], [sha, 'claude']);
+    git(dir, 'revert', '--no-edit', 'HEAD');
+    const r = cli(dir, []);
+    assert.match(r.out, /被 revert 1 次/);
+    assert.match(r.out, /降一級/);
+  });
+
+  test('verdict / merge：參數錯誤時說明用法；模式不允許時不呼叫 gh 也會拒絕', (t) => {
+    const dir = repo(t);
+    assert.match(cli(dir, ['verdict', 'x', 'OK']).out, /用法/);
+    assert.match(cli(dir, ['merge']).out, /用法/);
+    assert.match(cli(dir, ['nope']).out, /不認得的指令/);
+  });
+});
+
+describe('guard hook：信任模式', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-guard-'));
+  process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+  const file = (mode, level = 1) => {
+    const f = path.join(tmp, `${mode}-${level}.json`);
+    fs.writeFileSync(f, JSON.stringify({ mode, level }));
+    return f;
+  };
+  const decide = (mode, level, tool, tool_input, { cursor = false, cwd } = {}) =>
+    runHook(GUARD, { tool_name: cursor && tool === 'Bash' ? 'Shell' : tool, tool_input, cwd, ...(cursor ? { cursor_version: 'test' } : { permission_mode: 'default' }) }, { env: { TRUST_CONFIG: file(mode, level) } }).json?.hookSpecificOutput ?? { permissionDecision: 'allow' };
+  const sh = (mode, level, command, opts) => decide(mode, level, 'Bash', { command }, opts).permissionDecision;
+
+  test('strict（預設）：與以前相同，commit、push、開 PR 都問', () => {
+    for (const c of ['git commit -m x', 'git push origin feat/x', 'gh pr create --fill']) assert.equal(sh('strict', 1, c), 'ask', c);
+  });
+
+  test('L2 以上與全自動：一般的 commit、push 到非 main 分支、開 PR 不問', () => {
+    for (const [mode, level] of [['ladder', 2], ['ladder', 3], ['auto', 1]]) {
+      for (const c of ['git commit -m "feat: x"', 'git push origin feat/x', 'git push -u origin HEAD:feat/x', 'gh pr create --fill']) assert.equal(sh(mode, level, c), 'allow', `${mode} ${level}: ${c}`);
+    }
+    assert.equal(sh('ladder', 1, 'git commit -m x'), 'ask', 'L1 還是要問');
+  });
+
+  test('全自動也不放寬 one-way door：Claude Code 詢問、Cursor 擋下', () => {
+    const ONE_WAY = [
+      'git push origin main', 'git push origin HEAD:master', 'git push origin "main"', "git push origin 'HEAD:main'", 'git push origin feat/x main', 'git push origin refs/heads/main',
+      'cd ../other && git push', 'cd ../other; git push origin HEAD', 'Set-Location ..\\other; git push', 'git -C ../other push', 'git push --force origin feat/x', 'git push origin feat/x --force-with-lease', 'git push --tags', 'git push origin +feat/x', 'git push --no-verify origin feat/x',
+      'gh pr merge 3 --squash', 'gh pr comment 3 -b ok', 'gh issue create -t x', 'curl -X POST https://hooks.slack.com/services/x -d hi',
+      'node scripts/trust.mjs auto', 'node scripts/trust.mjs up --yes', 'npm install lodash', 'rm -rf dist', 'git reset --hard', 'git commit --no-verify -m x',
+    ];
+    for (const c of ONE_WAY) {
+      assert.equal(sh('auto', 1, c), 'ask', `Claude Code: ${c}`);
+      assert.equal(sh('auto', 1, c, { cursor: true }), 'deny', `Cursor: ${c}`);
+    }
+  });
+
+  test('同一行混著放寬的與 one-way door → 取最嚴格的（Cursor 擋下）', () => {
+    assert.equal(sh('strict', 1, 'git commit -m x && git push --force', { cursor: true }), 'deny');
+    assert.equal(sh('auto', 1, 'git commit -m x && git push origin main'), 'ask');
+  });
+
+  test('沒寫目的地的 git push 看目前分支：main 上要問、feature 分支不問', { skip: !gitAvailable() && '沒有 git' }, (t) => {
+    const dir = makeEmptyDir(t);
+    for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.name', 't'], ['config', 'user.email', 't@example.invalid'], ['commit', '-q', '--allow-empty', '-m', 'init']]) git(dir, ...args);
+    assert.equal(sh('auto', 1, 'git push', { cwd: dir }), 'ask');
+    git(dir, 'checkout', '-q', '-b', 'feat/y');
+    assert.equal(sh('auto', 1, 'git push', { cwd: dir }), 'allow');
+    assert.equal(sh('auto', 1, 'git push origin', { cwd: dir }), 'allow');
+  });
+
+  test('查狀態、記錄 reviewer 結果、merge（由 trust.mjs 自己判斷）不用問；切換模式要問', () => {
+    for (const c of ['node scripts/trust.mjs', 'node scripts/trust.mjs status', 'node scripts/trust.mjs verdict 3 PASS', 'node scripts/trust.mjs merge 3']) assert.equal(sh('strict', 1, c), 'allow', c);
+    for (const c of ['node scripts/trust.mjs ladder', 'node scripts/trust.mjs strict', 'node scripts/trust.mjs down']) assert.equal(sh('strict', 1, c), 'ask', c);
+  });
+
+  test('Cursor：嚴謹模式的 commit 維持詢問（與以前相同）；信任模式沒放寬的改成擋下', () => {
+    assert.equal(sh('strict', 1, 'git commit -m x', { cursor: true }), 'ask');
+    assert.equal(sh('ladder', 1, 'git commit -m x', { cursor: true }), 'deny');
+    assert.match(decide('ladder', 1, 'Bash', { command: 'git commit -m x' }, { cursor: true }).permissionDecisionReason, /等你決定/);
+  });
+
+  test('Cursor 的寫檔工具不能改防護機制與信任模式；一般檔案照常', () => {
+    for (const f of ['/p/.claude/trust.json', 'C:\\p\\.claude\\hooks\\guard-dangerous-commands.mjs', '/p/.claude/settings.json', '/p/scripts/trust.mjs', '/p/scripts/git-hooks/pre-commit']) {
+      assert.equal(decide('auto', 1, 'Write', { file_path: f }, { cursor: true }).permissionDecision, 'deny', f);
+    }
+    assert.equal(decide('auto', 1, 'Write', { file_path: '/p/src/a.ts' }, { cursor: true }).permissionDecision, 'allow');
+    assert.equal(decide('auto', 1, 'Edit', { file_path: '/p/.claude/trust.json' }).permissionDecision, 'allow', 'Claude Code 由 settings.json 的 Edit ask 負責');
+  });
+
+  test('MCP：對外發訊息要問；讀取不問；開 PR 跟 gh pr create 一樣在 L2 放寬', () => {
+    for (const tool of ['mcp__slack__slack_post_message', 'mcp__github__add_issue_comment', 'mcp__github__create_issue', 'mcp__gmail__send_email', 'mcp__linear__create_comment']) {
+      assert.equal(decide('auto', 1, tool, { text: 'hi' }).permissionDecision, 'ask', tool);
+    }
+    for (const tool of ['mcp__github__get_issue', 'mcp__slack__slack_get_messages', 'mcp__github__list_comments', 'mcp__db__query']) {
+      assert.equal(decide('auto', 1, tool, { q: 'x' }).permissionDecision, 'allow', tool);
+    }
+    assert.equal(decide('strict', 1, 'mcp__github__create_pull_request', { title: 't' }).permissionDecision, 'ask');
+    assert.equal(decide('ladder', 2, 'mcp__github__create_pull_request', { title: 't' }).permissionDecision, 'allow');
+  });
+
+  test('信任模式下的詢問會提醒「留到最後、列進等你決定」；嚴謹模式不會', () => {
+    assert.match(decide('auto', 1, 'Bash', { command: 'rm -rf dist' }).permissionDecisionReason, /等你決定/);
+    assert.doesNotMatch(decide('strict', 1, 'Bash', { command: 'rm -rf dist' }).permissionDecisionReason, /等你決定/);
+  });
+
+  test('trust.json 壞掉或不存在 → 當作 strict', () => {
+    const bad = path.join(tmp, 'bad.json');
+    fs.writeFileSync(bad, '{');
+    const r = runHook(GUARD, { tool_name: 'Bash', tool_input: { command: 'git push origin feat/x' } }, { env: { TRUST_CONFIG: bad } });
+    assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'ask');
+  });
+});
+
+describe('commit 時的 weakened-checks（不可為了通過而放寬檢查）', { skip: !gitAvailable() && '沒有 git' }, () => {
+  const stage = (t, mode, content) => {
+    const dir = repo(t);
+    setTrust(dir, { mode });
+    write(dir, 'src/a.test.ts', content);
+    git(dir, 'add', 'src/a.test.ts');
+    return run(process.execPath, [path.join(dir, 'scripts', 'check-staged-code.mjs')], { cwd: dir });
+  };
+
+  test('信任模式：.only / .skip / eslint-disable / @ts-ignore 被擋，code-check:allow 無效', (t) => {
+    for (const line of ['it.only("x", () => {})', 'describe.skip("x", () => {})', '// eslint-disable-next-line', '// @ts-ignore', 'xit("x", () => {}) // code-check:allow']) {
+      const r = stage(t, 'auto', `${line}\n`);
+      assert.equal(r.code, 1, line);
+      assert.match(r.out, /不可為了通過而放寬檢查/);
+    }
+  });
+
+  test('嚴謹模式不檢查（與以前相同）；一般的測試寫法不擋', (t) => {
+    assert.equal(stage(t, 'strict', 'it.only("x", () => {})\n').code, 0);
+    assert.equal(stage(t, 'ladder', 'it("x", () => {})\nconst skip = 1;\ntest.each([1])("x", () => {})\n').code, 0);
+  });
+
+  test('使用者可以在 codeDisable 關掉', (t) => {
+    const dir = repo(t);
+    setTrust(dir, { mode: 'ladder' });
+    const rules = JSON.parse(read(dir, '.claude/hooks/project-rules.json'));
+    write(dir, '.claude/hooks/project-rules.json', JSON.stringify({ ...rules, codeDisable: ['weakened-checks'] }));
+    write(dir, 'src/a.test.ts', 'it.only("x", () => {})\n');
+    git(dir, 'add', 'src/a.test.ts');
+    assert.equal(run(process.execPath, [path.join(dir, 'scripts', 'check-staged-code.mjs')], { cwd: dir }).code, 0);
+  });
+});
+
+describe('Stop hook：改了程式就跑 checkCommand', () => {
+  const ctx = (t, checkCommand) => {
+    const dir = makeEmptyDir(t);
+    write(dir, '.claude/trust.json', JSON.stringify({ mode: 'strict', checkCommand }));
+    const env = { TMP: dir, TEMP: dir, TMPDIR: dir, CLAUDE_PROJECT_DIR: dir };
+    const session_id = `s-${Math.random().toString(36).slice(2)}`;
+    return {
+      edit: (file_path) => runHook(REVIEW, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input: { file_path } }, { env }),
+      stop: (extra = {}) => runHook(REVIEW, { hook_event_name: 'Stop', session_id, last_assistant_message: '耦合 冪等 孤兒 重造輪子 BUG 風險 都沒有問題', ...extra }, { env }),
+    };
+  };
+
+  test('檢查失敗 → 要求修好再結束，附上輸出', (t) => {
+    const c = ctx(t, 'node -e "console.log(\'TYPE_ERROR_MARKER\'); process.exit(2)"');
+    c.edit('/p/src/a.ts');
+    const r = c.stop();
+    assert.equal(r.json?.decision, 'block');
+    assert.match(r.json.reason, /檢查沒有通過/);
+    assert.match(r.json.reason, /TYPE_ERROR_MARKER/);
+    assert.doesNotMatch(r.json.reason, /Code Review/, '已經有審查結果就不重複要求');
+  });
+
+  test('檢查通過、有審查 → 放行；只改文件 → 不跑檢查', (t) => {
+    const c = ctx(t, 'node -e "0"');
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop().stdout.trim(), '');
+    const d = ctx(t, 'node -e "process.exit(1)"');
+    d.edit('/p/README.md');
+    assert.equal(d.stop().stdout.trim(), '');
+  });
+
+  test('檢查失敗又沒審查 → 兩件事一次說完；已經被要求過一次就放行', (t) => {
+    const c = ctx(t, 'node -e "process.exit(1)"');
+    c.edit('/p/src/a.ts');
+    const r = c.stop({ last_assistant_message: 'done' });
+    assert.match(r.json.reason, /檢查沒有通過[\s\S]*Code Review/);
+    assert.equal(c.stop({ stop_hook_active: true }).stdout.trim(), '');
+  });
+});
+
+describe('git hooks：pre-commit 跑 checkCommand、post-commit 記錄證據', { skip: !gitAvailable() && '沒有 git' }, () => {
+  const setup = (t) => {
+    const dir = repo(t);
+    sync(dir);
+    git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+    git(dir, 'add', '-A');
+    const r = git(dir, 'commit', '-qm', 'init');
+    assert.equal(r.code, 0, r.out);
+    return dir;
+  };
+
+  test('checkCommand 失敗 → commit 被擋下', (t) => {
+    const dir = setup(t);
+    setTrust(dir, { checkCommand: 'node -e "process.exit(1)"' });
+    git(dir, 'add', '.claude/trust.json');
+    const r = git(dir, 'commit', '-qm', 'chore: x');
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /checkCommand 失敗/);
+  });
+
+  test('agent 做的 commit 被記下（Claude Code 帶 CLAUDECODE）；人做的也記，但不算證據', (t) => {
+    const dir = setup(t);
+    write(dir, 'a.txt', '1');
+    git(dir, 'add', 'a.txt');
+    assert.equal(run('git', ['commit', '-qm', 'feat: a'], { cwd: dir, env: cleanEnv({ CLAUDECODE: '1' }) }).code, 0);
+    const commits = ledger(dir).filter((e) => e.type === 'commit');
+    assert.deepEqual(commits.map((e) => e.agent), [null, 'claude']);
+    assert.equal(commits.at(-1).sha, git(dir, 'rev-parse', 'HEAD').stdout.trim());
+  });
+});

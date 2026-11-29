@@ -4,9 +4,14 @@
 //
 // 同一支檔案註冊在兩個時機：
 //   - PostToolUse（Edit|Write|MultiEdit|NotebookEdit）：記下這一輪改了哪些程式檔（文件不算），存在系統暫存資料夾、依 session 分開
-//   - Stop：這一輪有改程式檔，但最後的回覆沒提到 6 個面向中至少 5 個 → 要求先做 Code Review 再結束
+//   - Stop：這一輪有改程式檔時
+//       1) .claude/trust.json 有設 checkCommand → 先跑一次，失敗就要求修好再結束（信任階梯 L1：agent 自己驗證）
+//       2) 最後的回覆沒提到 6 個面向中至少 5 個 → 要求先做 Code Review 再結束
+//     兩件事一次說完，避免來回好幾輪。
 // 不會無限循環：已經被這個 hook 要求繼續過一次（stop_hook_active）就放行；Claude Code 本身連續 8 次也會強制結束。
 // 限制：用 Bash 改的檔案記不到；只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好。出錯一律放行。
+// Cursor CLI 不會執行 Stop hook（2026-11-29 實測），所以 commit 時 pre-commit 也會跑 checkCommand。
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,32 +61,63 @@ function recordEdit(input) {
   fs.writeFileSync(file, JSON.stringify([...edited, p]));
 }
 
-/** Stop：有改程式檔、回覆卻沒有審查結果 → 要求繼續 */
-function checkReview(input) {
+/** trust.json 的 checkCommand（沒設、讀不到 → null）；設定讀取與 scripts/trust.mjs 相同 */
+async function checkCommand(root) {
+  try {
+    const { readConfig } = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
+    return readConfig(root).config.checkCommand || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 跑 checkCommand；通過回傳 null，失敗回傳輸出的最後幾行 */
+function runCheck(root, command) {
+  const r = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', timeout: 9 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  if (r.status === 0) return null;
+  const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-30).join('\n');
+  return tail || (r.error ? String(r.error.message) : `結束碼 ${r.status}`);
+}
+
+/** Stop：有改程式檔、檢查失敗或回覆沒有審查結果 → 要求繼續 */
+async function checkReview(input) {
   const file = stateFile(input.session_id);
   const edited = readEdited(file);
   if (!edited.length) return;
+  if (input.stop_hook_active) return clear(file);
   const reply = String(input.last_assistant_message ?? '');
   const reviewed = ASPECTS.filter((re) => re.test(reply)).length >= MIN_ASPECTS;
-  if (reviewed || input.stop_hook_active) return clear(file);
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+  const command = await checkCommand(root);
+  const failed = command ? runCheck(root, command) : null;
+  if (reviewed && !failed) return clear(file);
   const rel = (p) => {
     const r = path.relative(root, p);
     return !r || r.startsWith('..') || path.isAbsolute(r) ? p : r;
   };
   const shown = edited.slice(0, 5).map(rel).join('、');
   const more = edited.length > 5 ? ` 等 ${edited.length} 個檔案` : '';
-  const reason =
-    `這一輪改了程式（${shown}${more}），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：` +
-    '依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；' +
-    '回覆列出這 6 項的結果（含沒發現問題的面向）。' +
-    ' / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel, bugs, and risks; verify problems before fixing; list the results for all 6.';
-  process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+  const parts = [];
+  if (failed) {
+    parts.push(
+      `這一輪改了程式（${shown}${more}），檢查沒有通過（${command}）。先修好再回報完成；不可以為了通過而跳過測試、加 eslint-disable / @ts-ignore 或放寬門檻。輸出最後幾行：\n${failed}\n` +
+        ` / Checks failed (${command}). Fix them before reporting done; do not skip tests, add eslint-disable / @ts-ignore, or loosen thresholds to pass.`,
+    );
+  }
+  if (!reviewed) {
+    parts.push(
+      `這一輪改了程式（${shown}${more}），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：` +
+        '依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；' +
+        '回覆列出這 6 項的結果（含沒發現問題的面向）。' +
+        ' / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel, bugs, and risks; verify problems before fixing; list the results for all 6.',
+    );
+  }
+  process.stdout.write(JSON.stringify({ decision: 'block', reason: parts.join('\n\n') }));
 }
 
 try {
   const input = readInput();
-  if (input.hook_event_name === 'Stop') checkReview(input);
+  if (input.hook_event_name === 'Stop') await checkReview(input);
   else if (input.hook_event_name === 'PostToolUse') recordEdit(input);
 } catch {
   // fail-open：hook 出錯不能卡住使用者

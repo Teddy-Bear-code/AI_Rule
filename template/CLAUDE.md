@@ -48,7 +48,7 @@
 
 ## ❌ FORBIDDEN（沒有使用者明確指示，一律禁止）
 
-1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以；🛡️ 執行前會先詢問，Claude Code 的 auto 模式下一般的 commit 不再詢問）
+1. **不可自行 `git commit` / `git push`**（使用者說「幫我 commit」才可以；🛡️ 執行前會先詢問，Claude Code 的 auto 模式下一般的 commit 不再詢問；信任模式 L2 以上可以自己 commit、push 到非 main 分支、開 PR，見 [trust-ladder.md](.claude/docs/shared/trust-ladder.md)）
    - 可以 `git status`、`git diff`、`git log`、`git fetch`、`git add`
    - 開工前、push 前先 `git fetch` 確認遠端沒有新 commit（見 [shared.md](.claude/rules/shared.md)「與遠端同步」）
    - 禁止：`git push --force`、`git push --no-verify`、`git reset --hard`、`git clean -fd`、`git checkout .`、`git restore .`、改寫歷史（`rebase`、`filter-branch`）；不可修改或關閉防護機制（git hooks、檢查腳本、`core.hooksPath`）
@@ -79,6 +79,8 @@
 - 回報改動時誠實分類：**bug 修正 / 外觀偏好 / 新功能**；偏好類交給使用者決定
 - **改完程式、回報完成之前先做 Code Review**（沒被要求 commit 也要做）：逐行看過修改並查呼叫端，再審查耦合、冪等、孤兒、重造輪子、BUG、風險，問題先驗證屬實才修，回覆附上這 6 項的結果（[流程](.claude/docs/shared/pre-commit-review.md)；🛡️ 沒做會被 Stop hook 要求補上）
 - 沒在瀏覽器、真機或 curl 實際跑過，就明講「未實測」，不要寫「應該可以」
+- 回報附證據：執行的指令與輸出、截圖路徑；修 bug 附「修正前失敗、修正後通過」兩份輸出（改 UI / API 用 [verify-app](.claude/skills/verify-app/SKILL.md)）
+- 信任模式（ladder / auto）下碰到 one-way door：先做完其他工作，最後列在「等你決定」（附建議、證據、風險），不換寫法繞過（[trust-ladder.md](.claude/docs/shared/trust-ladder.md)）
 - 被質疑時先重看 diff；確認是自己錯就直接承認並修正，不先辯護再讓步
 - 評估 commit、註解、文件時不把作者說法當事實，先翻 code 查證；查不到就說「沒查證」
 - 使用者親口講過的業務事實直接採用，不重複查證；有疑慮用一句話問
@@ -93,7 +95,7 @@
 - 錯誤原因是規則沒寫、寫錯、或與程式現況不符
 - 使用者糾正了做法（「不要這樣做」「之前說過」）
 
-記錄方式：工具 / 環境的怪行為 → [gotchas/](.claude/docs/gotchas/README.md) 對應主題檔；做法錯誤或規則缺漏 → 對應的 `.claude/rules/*.md`（先提出條文給使用者確認）；能用程式擋 → 提議加檢查；防護 hook 漏攔 / 誤擋 → 先讀 [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md) 第 7 節，**提議**在 [project-rules.json](.claude/hooks/project-rules.json) 加一條，使用者同意才改；不可改 hook 本身或換寫法繞過。
+記錄方式：同一類錯誤出現第二次 → 先提議寫進結構，順序是架構 → 型別 → lint（錯誤訊息寫出修法）→ 測試，寫在文件裡的規則 agent 不一定會照做；工具 / 環境的怪行為 → [gotchas/](.claude/docs/gotchas/README.md) 對應主題檔；做法錯誤或規則缺漏 → 對應的 `.claude/rules/*.md`（先提出條文給使用者確認）；防護 hook 漏攔 / 誤擋 → 先讀 [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md) 第 7 節，**提議**在 [project-rules.json](.claude/hooks/project-rules.json) 加一條，使用者同意才改；不可改 hook 本身或換寫法繞過。
 記在 repo 裡（Cursor 與其他電腦才看得到），不要只記在 AI 的個人 memory。回報時說明「記到哪裡」。流程：[rules-maintenance.md](.claude/docs/shared/rules-maintenance.md)「踩坑後更新規則」
 
 ---
@@ -113,6 +115,7 @@
 | 收檔案、登入、webhook、抓外部網址、點數獎勵 | 後端規則的必讀表（[backend.md](.claude/rules/backend.md)） | 任意路徑寫入、暴力破解、伺服器被拿去打內網、重複領獎 |
 | 上線、背景工作、備份 | [observability.md](.claude/docs/shared/observability.md) | 出事沒人知道、排程跑兩次、備份還原不了 |
 | 拆 commit | [commit-split.md](.claude/docs/shared/commit-split.md) | 出事時無法單獨回退 |
+| 信任模式（自己 commit、開 PR、merge） | [trust-ladder.md](.claude/docs/shared/trust-ladder.md) | one-way door 被當成可以自己做、沒有獨立驗證就 merge |
 | 奇怪的建置 / 執行問題 | [gotchas/README.md](.claude/docs/gotchas/README.md)（先看索引，只讀相關主題） | 重踩已知的坑 |
 
 ---

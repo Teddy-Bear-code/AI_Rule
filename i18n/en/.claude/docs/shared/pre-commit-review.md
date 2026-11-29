@@ -9,7 +9,7 @@
 
 | # | Step | How | If it fails |
 |---|---|---|---|
-| 1 | Confirm a commit was requested | Proceed only when the user explicitly says "commit this for me" (CLAUDE.md FORBIDDEN) | Stop; only report what changed |
+| 1 | Confirm a commit was requested | Proceed only when the user explicitly says "commit this for me" (CLAUDE.md FORBIDDEN); in trust mode L2 and above or full auto you may commit yourself, and at step 8 also ask the [reviewer](../../agents/reviewer.md) for a review ([trust-ladder.md](trust-ladder.md)) | Stop; only report what changed |
 | 2 | Confirm branch and remote | `git fetch` → `git status -sb`; confirm the current branch is correct and whether you're on `main` | `behind N` → stop and report, don't commit on an old base; wrong branch → ask the user first |
 | 3 | Verification passes | Run check + build per [shared.md](../../rules/shared.md) "Verification After Code Changes"; changed an API → generated types are updated; changed a migration → verified in dev; changed rules → `node scripts/sync-cursor-rules.mjs --check` | Report the error output as-is; don't commit until it's fixed |
 | 4 | Separate this task's changes | `git status` lists all changes; separate "changes from this task" from "not from this task" (the user's own edits, edits another session is still making) | Don't include, touch, or revert what isn't from this task; report it to the user |
