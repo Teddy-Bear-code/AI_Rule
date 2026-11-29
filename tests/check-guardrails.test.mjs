@@ -44,6 +44,16 @@ describe('check-guardrails：防護自我檢查', () => {
     });
   }
 
+  // macOS CI 曾經偶發一次呼叫卡住超過 4 秒，被當成 hook 壞掉而擋下 commit；真的逾時（上面的「hook 逾時」）照樣擋
+  test('只有一次呼叫卡住（電腦一時太忙）→ 重試後通過，不誤擋', (t) => {
+    const dir = makeSandbox(t);
+    const stall = "if (!fs.existsSync('.stalled')) { fs.writeFileSync('.stalled', ''); await new Promise((r) => setTimeout(r, 6000)); }";
+    write(dir, SECRETS, read(dir, SECRETS).replace(/^(#!.*\n)?/, (shebang) => `${shebang}${stall}\n`));
+    const r = check(dir);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(read(dir, '.stalled') === '', '第一次呼叫應該真的卡住過');
+  });
+
   test('專案自訂 core.hooksPath：受保護就通過，並提醒 settings.json 的 Edit 規則', (t) => {
     const dir = makeSandbox(t);
     git(dir, 'init', '-q');

@@ -36,14 +36,20 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^�
 
 /** 回傳 allow / ask / deny；hook 本身出錯回傳 { error } */
 function decide(hook, command, permissionMode) {
-  const started = Date.now();
-  const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT, permission_mode: permissionMode }),
-    timeout: MAX_MS,
-  });
-  if (r.error || Date.now() - started > MAX_MS) return { error: `執行超過 ${MAX_MS / 1000} 秒或無法執行` };
+  const runOnce = () => {
+    const started = Date.now();
+    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: ROOT, permission_mode: permissionMode }),
+      timeout: MAX_MS,
+    });
+    return { r, slow: Date.now() - started > MAX_MS };
+  };
+  // 逾時再試一次：電腦一時太忙（CI runner、防毒掃描）只會卡一次，真的太慢的 hook 兩次都逾時
+  let { r, slow } = runOnce();
+  if (slow) ({ r, slow } = runOnce());
+  if (r.error || slow) return { error: `執行超過 ${MAX_MS / 1000} 秒或無法執行` };
   if (r.status !== 0 || r.stderr.trim()) return { error: r.stderr.split('\n').find((l) => /Error/.test(l)) ?? `結束碼 ${r.status}` };
   if (!r.stdout.trim()) return { decision: 'allow' };
   try {
@@ -92,7 +98,8 @@ function checkBuiltin() {
   let ok = true;
   for (const [hook, cases] of Object.entries(BUILTIN)) {
     if (!fs.existsSync(path.join(HOOKS, hook))) continue; // 沒有註冊時上面已提醒；有註冊但不存在時上面已報錯
-    for (const expected of ['ask', 'deny', 'allow']) ok = expectAll(hook, expected, cases[expected] ?? [], hook) && ok;
+    // 一支 hook 壞了就不再測它（每次呼叫都要等逾時）
+    for (const expected of ['ask', 'deny', 'allow']) if (!expectAll(hook, expected, cases[expected] ?? [], hook)) { ok = false; break; }
   }
   return ok;
 }

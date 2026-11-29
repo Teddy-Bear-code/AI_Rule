@@ -9,6 +9,19 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.17.2] - 2026-11-29
+
+### Fixed
+
+- `check-guardrails` 偶發誤擋 commit：電腦一時太忙（CI runner、防毒掃描）讓某一次 hook 呼叫超過 4 秒，就被報成「hook 無法執行（這時所有指令都會被放行）」並擋下 commit → 逾時改成再試一次，兩次都逾時才報錯；真的太慢或卡死的 hook 照樣擋
+  - macOS CI 在 40 次裡出現 1 次：pre-commit 測試的一個 commit 被擋，耗時比平常多約 5 秒（排除法推論，那次沒有印出 hook 輸出）
+  - 測試重現：讓第一次呼叫卡 6 秒，修正前被擋、修正後通過
+  - 一支 hook 壞掉時不再對它測下一組指令，壞掉時的等待時間與修正前相同（約 8 秒）
+
+### 合併到既有專案時
+
+- 覆蓋 `scripts/check-guardrails.mjs`
+
 ## [1.17.1] - 2026-11-28
 
 ### Fixed
