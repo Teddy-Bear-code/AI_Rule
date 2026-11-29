@@ -9,6 +9,20 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.18.1] - 2026-11-29
+
+### Fixed
+
+- `scripts/trust.mjs`、`scripts/check-staged-code.mjs` 經由 symlink 路徑執行時什麼都不做、直接 exit 0：判斷「是不是被直接執行」時，比對的是指令列的路徑與 Node 回報的真實路徑，經過 symlink 就對不上（macOS 的 `/var` 是 `/private/var` 的 symlink）
+  - 發現：v1.18.0 的 macOS CI 有 9 個測試失敗（測試的沙盒在 `/var/folders/…`）
+  - 重現：Linux（Docker）把暫存資料夾設成 symlink，修正前 9 個失敗、修正後 0 個
+  - 一般使用不受影響：pre-commit 在專案根目錄用相對路徑呼叫，拿到的就是真實路徑；`check-staged-code.mjs` 從 1.12.0 就是這個寫法，這次的新測試才第一次經由 symlink 執行它
+  - 修正：同時比對原本的路徑與解析 symlink 後的路徑
+
+### 合併到既有專案時
+
+- 覆蓋 `scripts/trust.mjs`、`scripts/check-staged-code.mjs`
+
 ## [1.18.0] - 2026-11-29
 
 ### Added

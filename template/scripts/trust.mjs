@@ -322,7 +322,18 @@ function main(argv) {
   return fail([`不認得的指令 / Unknown command：${cmd}（可用：status、strict、ladder、auto、up、down、check、verdict、merge）`]);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** 直接執行（不是被 import）；路徑經過 symlink 時也算（macOS 的 /var 是 /private/var 的 symlink，Node 回報的是真實路徑） */
+function isMain() {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return path.resolve(process.argv[1]) === self || fs.realpathSync(process.argv[1]) === self;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (e) {
