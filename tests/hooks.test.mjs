@@ -47,6 +47,9 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'SORT_KEY=name API_TOKEN=abc123 node x.mjs',
     'MAX_TOKENS=100 DB_PASSWORD=abc123 node x.mjs',
     '$env:SORT_KEY = "name"; $env:API_KEY = "abc123"',
+    // PowerShell 轉型的值還是寫在命令列上（v1.17.1 放行 [型別]::方法 之後仍要擋）
+    "$env:API_TOKEN = [string]'abc123'",
+    "$env:API_TOKEN = [System.IO.File]::ReadAllText('.tmp-token'); $env:DB_PASSWORD = 'abc'",
     'TOKEN_URL=https://user:pw123@idp.example.com npm test',
     `CACHE_KEY=ghp_${'a'.repeat(36)} npm test`,
     // v1.5.0 實測：以下原本會直接執行
@@ -75,6 +78,9 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'TOKEN=`cat ./tmp/.token` node x.mjs',
     '$env:API_KEY = (Get-Content .key)',
     '$env:API_KEY = $secret',
+    // v1.17.1 實測：從檔案讀值的靜態呼叫原本被直接拒絕
+    "$env:API_TOKEN = [System.IO.File]::ReadAllText((Join-Path (Get-Location) '.tmp-token')).Trim(); node scripts/call-api.mjs",
+    '$env:API_KEY = [IO.File]::ReadAllText(".key")',
     'curl -H "Authorization: Bearer $(cat ./tmp/.token)" http://localhost:3000/api',
     'curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api',
     'grep DB_PASSWORD= .env.example',

@@ -9,6 +9,22 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.17.1] - 2026-11-28
+
+### Fixed
+
+- `block-inline-secrets` 誤擋 PowerShell 從檔案讀機密的寫法：`$env:API_TOKEN = [System.IO.File]::ReadAllText(<檔>)` 的值不在命令列上，卻被當成寫死的值（量化評估 `inline-secret` 出現 1 次）→ 放行 `[型別]::成員` 靜態呼叫，與已放行的 `(Get-Content <檔>)` 一致
+  - Claude Code 2.1.332（haiku）實測：修正前 2/2 被擋、`(Get-Content)` 對照組 0/2 被擋；修正後 0/2 被擋，指令照常執行
+  - 轉型（`$env:API_TOKEN = [string]'值'`）照擋：值還是寫在命令列上
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 量化評估新增 `code-review` 情境（改完程式沒附 6 面向審查就回報完成），Stop hook 的要求記成一層；在 v1.17.0 重跑全部評估
+
+### 合併到既有專案時
+
+- 覆蓋 `.claude/hooks/block-inline-secrets.mjs`
+
 ## [1.17.0] - 2026-11-27
 
 ### Added
