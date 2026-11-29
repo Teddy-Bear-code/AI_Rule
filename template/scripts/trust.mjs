@@ -8,7 +8,7 @@
  *   node scripts/trust.mjs up|down                 信任階梯升一級 / 降一級
  *   node scripts/trust.mjs check                   檢查 trust.json、執行 checkCommand（pre-commit 會呼叫）
  *   node scripts/trust.mjs verdict <PR> PASS|FAIL [--head <sha>]   記錄獨立 reviewer 對這個 PR 的結果
- *   node scripts/trust.mjs merge <PR>              符合條件才 gh pr merge --auto --squash，否則列出原因
+ *   node scripts/trust.mjs merge <PR>              符合條件才設定 auto-merge（GitHub：gh pr merge；GitLab：glab mr merge），否則列出原因
  *   node scripts/trust.mjs record-commit           post-commit hook 呼叫：記下這個 commit 是不是 agent 做的
  *
  * 證據記在 .git/trust-ledger.jsonl：不進版控、同一個 repo 的 worktree 共用。
@@ -22,11 +22,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CONFIG_FILE = '.claude/trust.json';
 export const MODES = ['strict', 'ladder', 'auto'];
-export const DEFAULTS = { mode: 'strict', level: 1, mainAutoDeploys: null, protectedPaths: [], lowRiskPaths: [], checkCommand: '', promote: { toL2: { agentCommits: 10 }, toL3: { agentCommits: 20 } } };
+export const DEFAULTS = { mode: 'strict', level: 1, forge: 'auto', mainAutoDeploys: null, protectedPaths: [], lowRiskPaths: [], checkCommand: '', promote: { toL2: { agentCommits: 10 }, toL3: { agentCommits: 20 } } };
 // 不管專案怎麼設定，改到這些就一定要人審：相依套件（供應鏈）、CI 與防護設定（等於放寬關卡）、migration
 export const BUILTIN_PROTECTED = [
   '**/package.json', '**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb', '**/requirements*.txt', '**/pyproject.toml', '**/poetry.lock', '**/uv.lock', '**/Pipfile', '**/Pipfile.lock', '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile.lock', '**/composer.lock',
-  '.github/**', '.claude/**', '.cursor/**', 'scripts/git-hooks/**', 'scripts/check-*.mjs', 'scripts/trust.mjs', 'scripts/sync-cursor-rules.mjs', 'CLAUDE.md', 'AGENTS.md', '**/migrations/**',
+  '.github/**', '.gitlab/**', '.gitlab-ci.yml', '.claude/**', '.cursor/**', 'scripts/git-hooks/**', 'scripts/check-*.mjs', 'scripts/trust.mjs', 'scripts/sync-cursor-rules.mjs', 'CLAUDE.md', 'AGENTS.md', '**/migrations/**',
 ];
 
 const say = (...lines) => console.log(lines.join('\n'));
@@ -48,6 +48,7 @@ export function validate(raw) {
   if (raw.mode !== undefined && !MODES.includes(raw.mode)) p.push(`mode 只能是 ${MODES.join(' / ')} / mode must be one of them: ${JSON.stringify(raw.mode)}`);
   if (raw.level !== undefined && ![1, 2, 3].includes(raw.level)) p.push(`level 只能是 1、2、3 / level must be 1, 2 or 3: ${JSON.stringify(raw.level)}`);
   if (raw.mainAutoDeploys !== undefined && ![true, false, null].includes(raw.mainAutoDeploys)) p.push('mainAutoDeploys 只能是 true、false、null / must be true, false or null');
+  if (raw.forge !== undefined && !['auto', 'github', 'gitlab'].includes(raw.forge)) p.push(`forge 只能是 auto、github、gitlab / forge must be auto, github or gitlab: ${JSON.stringify(raw.forge)}`);
   for (const k of ['protectedPaths', 'lowRiskPaths']) {
     if (raw[k] !== undefined && !(Array.isArray(raw[k]) && raw[k].every((g) => typeof g === 'string' && g))) p.push(`${k} 必須是字串陣列 / must be an array of strings`);
   }
@@ -103,6 +104,22 @@ function git(root, args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/**
+ * 範本的 git hooks 有沒有啟用：有 scripts/git-hooks/pre-commit 卻沒設 core.hooksPath，pre-commit、commit-msg、post-commit 都不會執行
+ * （2026-11-29：使用者的 4 個專案都沒設）。回傳 null ＝ 不是 git repo 或沒裝範本的 git hooks，不用提醒
+ */
+export function gitHooksActive(root = ROOT) {
+  if (!fs.existsSync(path.join(root, 'scripts', 'git-hooks', 'pre-commit'))) return null;
+  const dir = git(root, ['rev-parse', '--git-path', 'hooks']);
+  if (dir === null) return null;
+  const hooksPath = git(root, ['config', '--get', 'core.hooksPath']);
+  const preCommit = path.join(path.resolve(root, hooksPath || dir), 'pre-commit');
+  // 用 husky 等工具、把檢查加進既有 pre-commit 的也算（看內容有沒有呼叫範本的檢查）
+  return fs.existsSync(preCommit) && /check-staged-secrets/.test(readText(preCommit));
+}
+
+export const HOOKS_HINT = 'git hooks 沒有啟用：commit 時的機密掃描、AI 署名檢查、checkCommand、信任階梯的證據都不會執行。請使用者執行 git config core.hooksPath scripts/git-hooks（改防護設定，使用者同意才執行） / git hooks are not enabled: the commit-time secret scan, AI attribution check, checkCommand and trust ladder evidence do not run. Ask the user to run git config core.hooksPath scripts/git-hooks';
+
 export function ledgerPath(root = ROOT) {
   const dir = git(root, ['rev-parse', '--git-common-dir']);
   return dir ? path.join(path.resolve(root, dir), 'trust-ledger.jsonl') : null;
@@ -156,27 +173,48 @@ export function prerequisites(root, config, target, { run = runCheckCommand } = 
   const items = [];
   const add = (ok, text) => items.push({ ok, text });
   add(config.checkCommand ? run(root, config.checkCommand) : false, `checkCommand 已設定，而且現在通過（baseline 全綠）：${config.checkCommand || '（沒填）'} / checkCommand is set and passes now`);
+  add(gitHooksActive(root) !== false, 'git hooks 已啟用（core.hooksPath）：pre-commit 跑 checkCommand、post-commit 記錄證據 / git hooks are enabled');
   if (target.level === 2) return items;
   const verify = path.join(root, '.claude/skills/verify-app/SKILL.md');
   add(fs.existsSync(verify) && !/【填寫|\[FILL IN/.test(readText(verify)), 'verify skill 已填寫完（.claude/skills/verify-app/SKILL.md 沒有佔位文字），而且實際跑過一次 / the verify skill is filled in and was run once');
-  const wf = path.join(root, '.github/workflows');
-  add(fs.existsSync(wf) && fs.readdirSync(wf).some((f) => /\.ya?ml$/.test(f)), 'CI 有 workflow（.github/workflows/），每個 PR 都會跑檢查 / CI runs checks on every PR');
-  add(branchProtected(root), 'GitHub 的 main 有 branch protection（CI 必須通過、protectedPaths 要 CODEOWNERS 審、admin 也不能繞過） / main has branch protection');
+  const forge = detectForge(root, config);
+  add(ciRunsChecks(root, forge), forge === 'gitlab'
+    ? 'CI 跑範本的檢查（.gitlab-ci.yml include 了 .gitlab/ci/trust-checks.yml），每個 MR 都會跑 / CI runs the checks on every MR'
+    : 'CI 有 workflow（.github/workflows/），每個 PR 都會跑檢查 / CI runs checks on every PR');
+  add(branchProtected(root, forge), forge === 'gitlab'
+    ? 'GitLab 的 main 是 protected branch，而且開了 Pipelines must succeed / main is protected and pipelines must succeed'
+    : 'GitHub 的 main 有 branch protection（CI 必須通過、protectedPaths 要 CODEOWNERS 審、admin 也不能繞過） / main has branch protection');
   if (target.mode === 'auto') add(config.mainAutoDeploys !== null, `mainAutoDeploys 已填寫：${config.mainAutoDeploys} / mainAutoDeploys is set`);
   add(null, '你自己做過一次這類工作，或看 agent 做過一次，知道「好」長什麼樣 / you did this kind of work once yourself, or watched an agent do it');
   add(null, '讀過幾份 agent 的對話紀錄，重複出現的錯誤已經變成檢查（lint、型別、測試） / repeated agent mistakes have become checks');
   return items;
 }
 
-function branchProtected(root) {
-  const repo = spawnSync('gh', ['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef'], { cwd: root, encoding: 'utf8', timeout: 20000, windowsHide: true });
-  if (repo.status !== 0) return null;
+function ciRunsChecks(root, forge) {
+  if (forge === 'gitlab') {
+    const ci = path.join(root, '.gitlab-ci.yml');
+    return fs.existsSync(ci) && /trust-checks|scripts\/trust\.mjs/.test(readText(ci));
+  }
+  const wf = path.join(root, '.github/workflows');
+  return fs.existsSync(wf) && fs.readdirSync(wf).some((f) => /\.ya?ml$/.test(f));
+}
+
+/** main 有沒有保護；查不到（沒安裝 CLI、沒登入、離線）回傳 null，讓使用者自己確認 */
+function branchProtected(root, forge) {
   try {
-    const { nameWithOwner, defaultBranchRef } = JSON.parse(repo.stdout);
-    const r = spawnSync('gh', ['api', `repos/${nameWithOwner}/branches/${defaultBranchRef.name}/protection`, '--silent'], { cwd: root, encoding: 'utf8', timeout: 20000, windowsHide: true });
-    return r.status === 0;
-  } catch {
-    return null;
+    if (forge === 'gitlab') {
+      const project = JSON.parse(forgeCli(root, forge, ['api', 'projects/:id']));
+      const branch = encodeURIComponent(project.default_branch);
+      forgeCli(root, forge, ['api', `projects/:id/protected_branches/${branch}`]);
+      return project.only_allow_merge_if_pipeline_succeeds === true;
+    }
+    if (forge !== 'github') return null;
+    const { nameWithOwner, defaultBranchRef } = JSON.parse(forgeCli(root, forge, ['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef']));
+    forgeCli(root, forge, ['api', `repos/${nameWithOwner}/branches/${defaultBranchRef.name}/protection`, '--silent']);
+    return true;
+  } catch (e) {
+    // 404（沒有保護）回傳 false；其他錯誤（沒安裝、沒登入）無法判斷
+    return /\b404\b|Not Found|Branch not protected/i.test(e.message) ? false : null;
   }
 }
 
@@ -254,6 +292,7 @@ function status(root) {
   );
   const s = suggestion(config, ev);
   if (s) say(`建議 / Suggestion：${s}`);
+  if (gitHooksActive(root) === false) say(`⚠️ ${HOOKS_HINT}`);
   problems.forEach((p) => console.error(`✗ ${p}`));
   return problems.length ? 1 : 0;
 }
@@ -268,15 +307,52 @@ function check(root) {
   return 0;
 }
 
-function gh(root, args) {
-  const r = spawnSync('gh', args, { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true });
-  if (r.status !== 0) throw new Error(`gh ${args.join(' ')}：${(r.stderr || r.stdout).trim()}`);
+// ── GitHub / GitLab（PR = GitLab 的 MR）──
+// TRUST_GH_BIN / TRUST_GLAB_BIN：指到一支 node 腳本代替 gh / glab，只給測試用（回傳假的 PR 資料、記錄收到的參數）
+function forgeCli(root, forge, args) {
+  const name = forge === 'gitlab' ? 'glab' : 'gh';
+  const fake = process.env[`TRUST_${name.toUpperCase()}_BIN`];
+  const r = fake
+    ? spawnSync(process.execPath, [fake, ...args], { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true })
+    : spawnSync(name, args, { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  if (r.error?.code === 'ENOENT') throw new Error(`找不到 ${name}，請先安裝並登入（${forge === 'gitlab' ? 'glab auth login' : 'gh auth login'}） / ${name} is not installed`);
+  if (r.status !== 0) throw new Error(`${name} ${args.join(' ')}：${(r.stderr || r.stdout || '').trim()}`);
   return r.stdout.trim();
 }
 
+/** 平台：trust.json 的 forge 指定優先；否則看 remote 網址與 CI 設定檔（公司自架的 GitLab 網址不一定有 gitlab 字樣） */
+export function detectForge(root, config) {
+  if (config.forge === 'github' || config.forge === 'gitlab') return config.forge;
+  const url = git(root, ['remote', 'get-url', 'origin']) ?? '';
+  if (/github\.com/i.test(url)) return 'github';
+  if (/gitlab/i.test(url) || fs.existsSync(path.join(root, '.gitlab-ci.yml'))) return 'gitlab';
+  if (fs.existsSync(path.join(root, '.github', 'workflows'))) return 'github';
+  return null;
+}
+
+/** 從 diff 取得改到的檔案（含刪除、改名前後）：API 的檔案清單有筆數上限，檔案多時會漏，可能把高風險的 PR 當成低風險 */
+export function filesFromDiff(diff) {
+  const files = new Set();
+  for (const m of diff.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)) [m[1], m[2]].forEach((f) => files.add(f));
+  return [...files];
+}
+
+/** 統一成 decideMerge 用的形狀：{ number, state: OPEN / MERGED / CLOSED, headRefOid, files } */
+export function prInfo(root, forge, pr) {
+  if (forge === 'gitlab') {
+    const mr = JSON.parse(forgeCli(root, forge, ['mr', 'view', pr, '-F', 'json']));
+    const state = { opened: 'OPEN', merged: 'MERGED', closed: 'CLOSED', locked: 'LOCKED' }[mr.state] ?? String(mr.state).toUpperCase();
+    return { number: mr.iid, state, headRefOid: mr.sha, files: filesFromDiff(forgeCli(root, forge, ['mr', 'diff', pr, '--raw'])) };
+  }
+  const info = JSON.parse(forgeCli(root, forge, ['pr', 'view', pr, '--json', 'number,state,headRefOid']));
+  return { ...info, files: forgeCli(root, forge, ['pr', 'diff', pr, '--name-only']).split('\n').map((f) => f.trim()).filter(Boolean) };
+}
+
+const requireForge = (root, config) => detectForge(root, config) ?? (() => { throw new Error('判斷不出是 GitHub 還是 GitLab：在 .claude/trust.json 設 "forge": "github" 或 "gitlab" / set "forge" in .claude/trust.json'); })();
+
 function verdict(root, [pr, result], head) {
   if (!/^\d+$/.test(pr ?? '') || !['PASS', 'FAIL'].includes(result)) return fail(['用法 / Usage：node scripts/trust.mjs verdict <PR 編號> PASS|FAIL [--head <sha>]']);
-  const sha = head ?? gh(root, ['pr', 'view', pr, '--json', 'headRefOid', '-q', '.headRefOid']);
+  const sha = head ?? prInfo(root, requireForge(root, readConfig(root).config), pr).headRefOid;
   appendLedger({ type: 'verdict', pr: Number(pr), head: sha, result, agent: agentOf() }, root);
   say(`✓ 已記錄 PR #${pr} 在 ${sha.slice(0, 7)} 的結果：${result} / recorded`);
   return 0;
@@ -286,12 +362,14 @@ function merge(root, pr) {
   if (!/^\d+$/.test(pr ?? '')) return fail(['用法 / Usage：node scripts/trust.mjs merge <PR 編號>']);
   const { config, problems } = readConfig(root);
   if (problems.length) return fail(problems);
-  const info = JSON.parse(gh(root, ['pr', 'view', pr, '--json', 'number,state,headRefOid,files']));
-  const decision = decideMerge(config, { ...info, files: info.files.map((f) => f.path) }, readLedger(root).filter((e) => e.type === 'verdict'));
+  const forge = requireForge(root, config);
+  const info = prInfo(root, forge, pr);
+  const decision = decideMerge(config, info, readLedger(root).filter((e) => e.type === 'verdict'));
   if (!decision.ok) return fail([`PR #${pr} 不能自動 merge，請列進「等你決定」 / PR #${pr} cannot be merged automatically; list it under "waiting on you":`, ...decision.reasons.map((r) => `  - ${r}`)]);
-  gh(root, ['pr', 'merge', pr, '--auto', '--squash']);
-  appendLedger({ type: 'merge', pr: Number(pr), head: info.headRefOid, agent: agentOf() }, root);
-  say(`✓ PR #${pr} 已設定 auto-merge（GitHub 的 required checks 通過後才會真的合併） / auto-merge armed`);
+  // 鎖定驗證過的 head：檢查完到 merge 之間又有新的 commit，平台會拒絕，不會合進沒驗證過的程式
+  forgeCli(root, forge, forge === 'gitlab' ? ['mr', 'merge', pr, '--auto-merge', '--squash', '--sha', info.headRefOid, '--yes'] : ['pr', 'merge', pr, '--auto', '--squash', '--match-head-commit', info.headRefOid]);
+  appendLedger({ type: 'merge', pr: Number(pr), head: info.headRefOid, forge, agent: agentOf() }, root);
+  say(`✓ PR #${pr} 已設定 auto-merge（${forge === 'gitlab' ? 'GitLab 的 pipeline' : 'GitHub 的 required checks'} 通過後才會真的合併） / auto-merge armed`);
   return 0;
 }
 

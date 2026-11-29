@@ -82,7 +82,8 @@ Before proposing a new package:
 | Packages | install, add, remove, ci for `npm` / `pnpm` / `yarn` / `bun` (including `npm --prefix backend install`); `pip`, `uv`, `poetry`, `cargo`, `go get`, `gem`, `composer`, `dotnet add package`, `apt`, `brew`, etc. |
 | Running packages that aren't installed | `npx` / `bunx` / `npm exec` running a package that isn't in the project's `node_modules`, `pnpm dlx`, `yarn dlx` |
 | Publishing | `npm publish`, `cargo publish`, `twine upload`, `gem push`, `docker push`; `gh` `pr merge`, `repo delete`, `release create`, `secret set`, `api -X DELETE`, etc. |
-| Messages to others | `gh issue create` / `comment`, `gh pr comment` / `review`, Slack / Discord webhooks, MCP tools named send / post / reply or that create issues or comments |
+| Messages to others | `gh issue create` / `comment`, `gh pr comment` / `review`, `glab issue` / `glab mr note`, Slack / Discord webhooks, MCP tools named send / post / reply or that create issues or comments |
+| Approvals and merges | `gh pr review --approve`, `glab mr approve`, `glab mr merge`, writes like `glab api -X POST`, MCP tools that merge PRs / MRs (the L3 merge is decided by `node scripts/trust.mjs merge`) |
 | Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` (only the user may switch, see [trust-ladder.md](trust-ladder.md)) |
 | Infrastructure | `kubectl delete` / `drain`, `helm uninstall`, `terraform apply` / `destroy`, deletes in `aws` / `gcloud` / `az` |
 | docker | `docker compose down -v`, `docker volume rm` / `prune`, `docker system prune --volumes` |

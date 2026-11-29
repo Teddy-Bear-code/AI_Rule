@@ -1,0 +1,23 @@
+# 改到這些路徑的 MR，一定要指定的人核准（GitLab 的 Code Owners；強制核准要 Premium 以上，並在 protected branch 勾 Code owner approval）。
+# Free 方案只會顯示建議的審查者、不會擋 merge；這時一律要人審的路徑由 node scripts/trust.mjs merge 擋（見 .claude/docs/shared/trust-ladder.md）。
+# 【填寫：把 @your-team 換成 GitLab 帳號或群組；再加上 .claude/trust.json 的 protectedPaths（例 /src/auth/、/src/payment/）】
+
+# 防護機制本身：改了等於放寬關卡
+/.gitlab/                 @your-team
+/.gitlab-ci.yml           @your-team
+/.claude/                 @your-team
+/.cursor/                 @your-team
+/scripts/                 @your-team
+/CLAUDE.md                @your-team
+/AGENTS.md                @your-team
+
+# 相依套件：供應鏈攻擊的常見入口
+package.json              @your-team
+package-lock.json         @your-team
+pnpm-lock.yaml            @your-team
+yarn.lock                 @your-team
+requirements*.txt         @your-team
+pyproject.toml            @your-team
+
+# 資料庫：不能乾淨回頭
+**/migrations/            @your-team

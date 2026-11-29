@@ -82,7 +82,8 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 套件 | `npm` / `pnpm` / `yarn` / `bun` 的 install、add、remove、ci（含 `npm --prefix backend install`）；`pip`、`uv`、`poetry`、`cargo`、`go get`、`gem`、`composer`、`dotnet add package`、`apt`、`brew` 等 |
 | 執行沒裝的套件 | `npx` / `bunx` / `npm exec` 執行專案 `node_modules` 沒有的套件、`pnpm dlx`、`yarn dlx` |
 | 對外發佈 | `npm publish`、`cargo publish`、`twine upload`、`gem push`、`docker push`；`gh` 的 `pr merge`、`repo delete`、`release create`、`secret set`、`api -X DELETE` 等 |
-| 對外發訊息 | `gh issue create` / `comment`、`gh pr comment` / `review`、Slack / Discord webhook、名稱是 send / post / reply 或建立 issue、留言的 MCP 工具 |
+| 對外發訊息 | `gh issue create` / `comment`、`gh pr comment` / `review`、`glab issue` / `glab mr note`、Slack / Discord webhook、名稱是 send / post / reply 或建立 issue、留言的 MCP 工具 |
+| 核准與 merge | `gh pr review --approve`、`glab mr approve`、`glab mr merge`、`glab api -X POST` 等寫入、merge PR / MR 的 MCP 工具（L3 的 merge 由 `node scripts/trust.mjs merge` 判斷） |
 | 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down`（只有使用者可以切換，見 [trust-ladder.md](trust-ladder.md)） |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |

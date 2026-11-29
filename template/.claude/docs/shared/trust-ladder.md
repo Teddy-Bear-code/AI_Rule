@@ -101,7 +101,7 @@ node scripts/trust.mjs strict          # 回到嚴謹模式
 merge 流程：
 1. 開 PR，CI 跑檢查
 2. 不是寫這段程式的 reviewer 實際驗證（跑 app、操作、看 diff），記下結果：`node scripts/trust.mjs verdict <PR> PASS|FAIL`
-3. `node scripts/trust.mjs merge <PR>`：符合下面全部才會 `gh pr merge --auto --squash`，否則列出原因，放進「等你決定」
+3. `node scripts/trust.mjs merge <PR>`：符合下面全部才設定 auto-merge（GitHub 用 `gh`、GitLab 用 `glab`，並鎖定驗證過的 head），否則列出原因，放進「等你決定」
    - 只改 `lowRiskPaths`（預設：文件、測試）
    - 沒有改到一律要人審的檔案（相依套件、CI、`.claude/`、migration、`protectedPaths`）
    - 有 reviewer 對**目前 head** 的 PASS；PR 有新的 commit，舊的 PASS 就不算
@@ -111,6 +111,13 @@ GitHub 設定（真正擋得住的關卡，由使用者自己設定，或同意�
 - Settings → General → Pull Requests：開啟 Allow auto-merge
 - Settings → Branches（或 Rules → Rulesets）保護 main：Require status checks（選 CI）、Require review from Code Owners、Do not allow bypassing the above settings（admin 預設可以繞過）
 - 範本：[ci.yml](../../../.github/workflows/ci.yml)、[CODEOWNERS](../../../.github/CODEOWNERS)
+
+GitLab 設定（平台由 `trust.json` 的 `forge` 決定，`auto` 會看 remote 網址與 `.gitlab-ci.yml`；公司自架、網址看不出來的請填 `gitlab`）：
+- 安裝並登入 `glab`（`glab auth login`，自架的加 `--hostname`）
+- `.gitlab-ci.yml` 加上 `include: - local: .gitlab/ci/trust-checks.yml`（範本：[trust-checks.yml](../../../.gitlab/ci/trust-checks.yml)）
+- Settings → Merge requests：勾 Pipelines must succeed；Settings → Repository → Protected branches：保護 main，Allowed to push 設成 No one
+- Code Owners（[CODEOWNERS](../../../.gitlab/CODEOWNERS)）要 Premium 以上才會擋 merge；Free 方案只靠 `trust.mjs merge` 擋一律要人審的檔案
+- 只用其中一個平台：刪掉用不到的 `.github/` 或 `.gitlab/`
 
 每天抽樣（人的工作從「每筆都看」變成「抽樣、修環境」）：
 - 看 `git log`、挑幾個已 merge 的 PR 實際操作
@@ -124,7 +131,8 @@ L3 的權限，再加上：`mainAutoDeploys` 是 `false`（main 不會自動部�
 
 ## 限制
 
-- verdict 由 agent 記錄，hook 分不出 reviewer 是不是寫程式的那一個；真正擋住的是 GitHub 的 required checks 與 CODEOWNERS
+- verdict 由 agent 記錄，hook 分不出 reviewer 是不是寫程式的那一個；真正擋住的是平台的設定（GitHub 的 required checks 與 CODEOWNERS、GitLab 的 Pipelines must succeed）
+- GitLab 的流程只用假的 `glab` 測過指令與判斷，沒有對真的 GitLab 實際 merge 過（2026-11-29）
 - 「留到最後」是文字規則：hook 只能擋，不能排順序；沒照做最多是比較早停下來等你
 - Cursor CLI 不執行 Stop hook（2026-11-29 實測），Cursor 的檢查關卡是 pre-commit 與 CI
 - 指令比對是盡力防護：先寫成腳本再執行、程式碼裡呼叫 git 都看不到（見 [ai-agent-security.md](ai-agent-security.md)）

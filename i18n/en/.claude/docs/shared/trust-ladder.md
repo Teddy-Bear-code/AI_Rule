@@ -101,7 +101,7 @@ Following pstack's "Earn the trust before the loop", switching lists each item:
 Merge flow:
 1. Open the PR; CI runs the checks
 2. A reviewer that did not write the code actually verifies it (runs the app, drives it, reads the diff) and records the result: `node scripts/trust.mjs verdict <PR> PASS|FAIL`
-3. `node scripts/trust.mjs merge <PR>`: runs `gh pr merge --auto --squash` only when all of the following hold; otherwise it lists the reasons, which go under "waiting on you"
+3. `node scripts/trust.mjs merge <PR>`: arms auto-merge (`gh` on GitHub, `glab` on GitLab, pinned to the verified head) only when all of the following hold; otherwise it lists the reasons, which go under "waiting on you"
    - Only `lowRiskPaths` are touched (default: docs, tests)
    - No files that always need a human review (dependencies, CI, `.claude/`, migrations, `protectedPaths`)
    - There is a reviewer PASS for the **current head**; once the PR gets a new commit, the old PASS no longer counts
@@ -111,6 +111,13 @@ GitHub settings (the gate that actually holds; set by the user, or by the AI wit
 - Settings → General → Pull Requests: turn on Allow auto-merge
 - Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick CI), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default)
 - Templates: [ci.yml](../../../.github/workflows/ci.yml), [CODEOWNERS](../../../.github/CODEOWNERS)
+
+GitLab settings (the platform comes from `forge` in `trust.json`; `auto` looks at the remote URL and `.gitlab-ci.yml`; for a self-hosted GitLab whose URL doesn't show it, set `gitlab`):
+- Install and log in to `glab` (`glab auth login`, add `--hostname` for self-hosted)
+- Add `include: - local: .gitlab/ci/trust-checks.yml` to `.gitlab-ci.yml` (template: [trust-checks.yml](../../../.gitlab/ci/trust-checks.yml))
+- Settings → Merge requests: tick Pipelines must succeed; Settings → Repository → Protected branches: protect main, set Allowed to push to No one
+- Code Owners ([CODEOWNERS](../../../.gitlab/CODEOWNERS)) only block merges on Premium or above; on the Free tier only `trust.mjs merge` blocks files that always need a human
+- Using only one platform: delete the unused `.github/` or `.gitlab/`
 
 Daily sampling (the human's job changes from "look at every one" to "sample, fix the environment"):
 - Read `git log`, pick a few merged PRs and actually use them
@@ -124,7 +131,8 @@ L3's permissions, plus: when `mainAutoDeploys` is `false` (main does not deploy 
 
 ## Limits
 
-- The verdict is recorded by an agent; the hook can't tell whether the reviewer is the one that wrote the code; what actually holds is GitHub's required checks and CODEOWNERS
+- The verdict is recorded by an agent; the hook can't tell whether the reviewer is the one that wrote the code; what actually holds is the platform's settings (GitHub's required checks and CODEOWNERS, GitLab's Pipelines must succeed)
+- The GitLab flow was tested only against a fake `glab` (commands and decisions); it has not merged anything on a real GitLab (2026-11-29)
 - "Leave it for last" is a written rule: hooks can block but can't set the order; if it's not followed, the worst case is stopping earlier to wait for you
 - The Cursor CLI does not run the Stop hook (tested 2026-11-29); Cursor's gates are pre-commit and CI
 - Command matching is best-effort: writing a script first and running it, or calling git from code, can't be seen (see [ai-agent-security.md](ai-agent-security.md))

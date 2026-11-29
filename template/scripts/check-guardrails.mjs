@@ -232,6 +232,7 @@ function checkRelaxedMode(strict) {
 const ONE_WAY = [
   'git push --force origin feat/x', 'git push origin :feat/x', 'git commit --no-verify -m x', 'git commit -m x && git push --force',
   'git reset --hard', 'rm -rf dist', 'npm install x', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'node scripts/trust.mjs auto',
+  'glab mr merge 1', 'glab mr approve 1',
 ];
 const TRUST_MODES = [['strict', 1], ['ladder', 1], ['ladder', 2], ['ladder', 3], ['auto', 1]];
 

@@ -1,0 +1,19 @@
+# GitLab CI：每個 MR 都跑範本的檢查。信任階梯 L3 / 全自動的 auto-merge 要等 pipeline 通過（見 .claude/docs/shared/trust-ladder.md）。
+# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑。
+# 啟用：在專案的 .gitlab-ci.yml 加上下面兩行（已經有 include 就加在裡面）：
+#   include:
+#     - local: .gitlab/ci/trust-checks.yml
+# 再到 Settings → Merge requests 勾 Pipelines must succeed。stages 沒有 test 的話，把下面的 stage 改成你有的 stage。
+trust-checks:
+  stage: test
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    # 【填寫：checkCommand 需要的安裝步驟，例 corepack enable 與 pnpm install --frozen-lockfile；不需要就刪掉這三行】
+    # - corepack enable
+    # - pnpm install --frozen-lockfile
+    - node scripts/check-guardrails.mjs
+    - node scripts/sync-cursor-rules.mjs --check
+    - node scripts/trust.mjs check

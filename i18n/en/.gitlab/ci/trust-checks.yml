@@ -1,0 +1,19 @@
+# GitLab CI: runs the template's checks on every MR. Auto-merge at trust ladder L3 / full auto waits for the pipeline to pass (see .claude/docs/shared/trust-ladder.md).
+# It runs the same checks as pre-commit; if checkCommand is set in .claude/trust.json, that runs too.
+# To enable: add these two lines to the project's .gitlab-ci.yml (inside your existing include, if there is one):
+#   include:
+#     - local: .gitlab/ci/trust-checks.yml
+# Then tick Pipelines must succeed in Settings → Merge requests. If your stages have no test, change stage below to one you have.
+trust-checks:
+  stage: test
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    # [FILL IN: install steps checkCommand needs, e.g. corepack enable and pnpm install --frozen-lockfile; delete these three lines if not needed]
+    # - corepack enable
+    # - pnpm install --frozen-lockfile
+    - node scripts/check-guardrails.mjs
+    - node scripts/sync-cursor-rules.mjs --check
+    - node scripts/trust.mjs check

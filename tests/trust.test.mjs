@@ -158,7 +158,7 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
     const items = trust.prerequisites(dir, CONFIG({ checkCommand: 'x' }), { mode: 'auto' }, { run: () => true });
     assert.equal(items.find((i) => /CI 有 workflow/.test(i.text)).ok, true, '範本附了 .github/workflows/ci.yml');
     assert.equal(items.find((i) => /checkCommand/.test(i.text)).ok, true);
-    assert.equal(trust.prerequisites(dir, CONFIG(), { mode: 'ladder', level: 2 }, { run: () => true }).length, 1, 'L2 只要求 checkCommand');
+    assert.equal(trust.prerequisites(dir, CONFIG(), { mode: 'ladder', level: 2 }, { run: () => true }).length, 2, 'L2 只要求 checkCommand 與 git hooks 已啟用');
   });
 
   test('up / down 的邊界', (t) => {
@@ -204,6 +204,126 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
   });
 });
 
+describe('git hooks 沒啟用的提醒（SessionStart、trust.mjs）', { skip: !gitAvailable() && '沒有 git' }, () => {
+  const START = path.join(TEMPLATE, '.claude', 'hooks', 'check-remote-on-start.mjs');
+  const start = (dir) => runHook(START, {}, { env: { CLAUDE_PROJECT_DIR: dir } }).json?.hookSpecificOutput?.additionalContext ?? '';
+
+  test('裝了範本的 git hooks 卻沒設 core.hooksPath → session 開始時提醒；設了就不提醒', (t) => {
+    const dir = repo(t);
+    assert.equal(trust.gitHooksActive(dir), false);
+    assert.match(start(dir), /git hooks 沒有啟用[\s\S]*git config core\.hooksPath scripts\/git-hooks/);
+    assert.match(cli(dir, []).out, /git hooks 沒有啟用/);
+    git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+    assert.equal(trust.gitHooksActive(dir), true);
+    assert.equal(start(dir), '');
+    assert.doesNotMatch(cli(dir, []).out, /git hooks 沒有啟用/);
+  });
+
+  test('用 husky 等工具、在別的 pre-commit 裡呼叫範本的檢查也算啟用；沒裝範本 git hooks 的專案不提醒', (t) => {
+    const dir = repo(t);
+    write(dir, '.husky/pre-commit', 'npx lint-staged\nnode scripts/check-staged-secrets.mjs || exit 1\n');
+    git(dir, 'config', 'core.hooksPath', '.husky');
+    assert.equal(trust.gitHooksActive(dir), true);
+    const bare = makeEmptyDir(t);
+    git(bare, 'init', '-q');
+    assert.equal(trust.gitHooksActive(bare), null);
+  });
+});
+
+describe('trust.mjs：GitHub / GitLab', { skip: !gitAvailable() && '沒有 git' }, () => {
+  // 假的 gh / glab：依前兩個參數回傳預先準備的輸出，並記下收到的參數；沒準備的回 404
+  const fake = (t, responses) => {
+    const dir = makeEmptyDir(t);
+    const bin = path.join(dir, 'fake-forge.mjs');
+    fs.writeFileSync(path.join(dir, 'responses.json'), JSON.stringify(responses));
+    fs.writeFileSync(bin, `import fs from 'node:fs';\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(path.join(dir, 'log.jsonl'))}, JSON.stringify(args) + '\\n');\nconst r = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'responses.json'))}, 'utf8'))[args.slice(0, 2).join(' ')];\nif (r === undefined) { console.error('HTTP 404 Not Found'); process.exit(1); }\nprocess.stdout.write(r);\n`);
+    const log = () => (fs.existsSync(path.join(dir, 'log.jsonl')) ? fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+    return { bin, log };
+  };
+  const HEAD = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+  const DIFF = (...files) => files.map((f) => `diff --git a/${f} b/${f}\nindex 1..2 100644\n--- a/${f}\n+++ b/${f}\n@@ -1 +1 @@\n-a\n+b\n`).join('');
+  const gitlabRepo = (t, over = {}) => {
+    const dir = repo(t);
+    setTrust(dir, { mode: 'ladder', level: 3, forge: 'gitlab', ...over });
+    return dir;
+  };
+
+  test('平台判斷：trust.json 指定優先；github.com → GitHub；網址有 gitlab 或有 .gitlab-ci.yml → GitLab', (t) => {
+    const dir = repo(t);
+    assert.equal(trust.detectForge(dir, { forge: 'gitlab' }), 'gitlab');
+    git(dir, 'remote', 'add', 'origin', 'git@github.com:o/r.git');
+    assert.equal(trust.detectForge(dir, { forge: 'auto' }), 'github');
+    git(dir, 'remote', 'set-url', 'origin', 'git@gitlab.com:o/r.git');
+    assert.equal(trust.detectForge(dir, { forge: 'auto' }), 'gitlab');
+    git(dir, 'remote', 'set-url', 'origin', 'git@192.0.2.10:team/app.git');
+    write(dir, '.gitlab-ci.yml', 'stages: [test]\n');
+    assert.equal(trust.detectForge(dir, { forge: 'auto' }), 'gitlab', '公司自架、網址沒有 gitlab 字樣');
+  });
+
+  test('改到的檔案從 diff 解析：含刪除與改名前後的路徑', () => {
+    const diff = `${DIFF('docs/a.md')}diff --git a/old/name.ts b/new/name.ts\nsimilarity index 90%\ndiff --git a/gone.md b/gone.md\ndeleted file mode 100644\n`;
+    assert.deepEqual(trust.filesFromDiff(diff).sort(), ['docs/a.md', 'gone.md', 'new/name.ts', 'old/name.ts']);
+  });
+
+  test('GitLab：低風險、有對目前 head 的 PASS → glab mr merge --auto-merge 並鎖定 --sha', (t) => {
+    const dir = gitlabRepo(t);
+    const f = fake(t, { 'mr view': JSON.stringify({ iid: 7, state: 'opened', sha: HEAD }), 'mr diff': DIFF('docs/guide.md'), 'mr merge': '' });
+    const env = { TRUST_GLAB_BIN: f.bin };
+    assert.equal(cli(dir, ['verdict', '7', 'PASS'], env).code, 0);
+    assert.equal(ledger(dir).at(-1).head, HEAD, 'verdict 的 head 從 glab mr view 取得');
+    const r = cli(dir, ['merge', '7'], env);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(f.log().at(-1), ['mr', 'merge', '7', '--auto-merge', '--squash', '--sha', HEAD, '--yes']);
+  });
+
+  test('GitLab：改到一律要人審的檔案、MR 有新的 commit → 不呼叫 merge，列出原因', (t) => {
+    const dir = gitlabRepo(t);
+    const f = fake(t, { 'mr view': JSON.stringify({ iid: 7, state: 'opened', sha: HEAD }), 'mr diff': DIFF('docs/a.md', '.gitlab-ci.yml'), 'mr merge': '' });
+    const env = { TRUST_GLAB_BIN: f.bin };
+    cli(dir, ['verdict', '7', 'PASS'], env);
+    const r = cli(dir, ['merge', '7'], env);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /一律要人審[\s\S]*\.gitlab-ci\.yml/);
+    cli(dir, ['verdict', '7', 'PASS', '--head', 'old0000'], env);
+    write(path.dirname(f.bin), 'responses.json', JSON.stringify({ 'mr view': JSON.stringify({ iid: 7, state: 'opened', sha: HEAD }), 'mr diff': DIFF('docs/a.md') }));
+    assert.match(cli(dir, ['merge', '7'], env).out, /沒有獨立 reviewer 對目前 head/);
+    assert.ok(!f.log().some((a) => a[1] === 'merge'), 'merge 不應該被呼叫');
+  });
+
+  test('GitHub：檔案清單用 gh pr diff --name-only（不受 API 筆數上限影響），merge 鎖定 --match-head-commit', (t) => {
+    const dir = repo(t);
+    setTrust(dir, { mode: 'ladder', level: 3, forge: 'github' });
+    const f = fake(t, { 'pr view': JSON.stringify({ number: 3, state: 'OPEN', headRefOid: HEAD }), 'pr diff': 'docs/a.md\ntests/x.test.ts\n', 'pr merge': '' });
+    const env = { TRUST_GH_BIN: f.bin };
+    cli(dir, ['verdict', '3', 'PASS'], env);
+    const r = cli(dir, ['merge', '3'], env);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(f.log().at(-1), ['pr', 'merge', '3', '--auto', '--squash', '--match-head-commit', HEAD]);
+  });
+
+  test('判斷不出平台 → 請使用者在 trust.json 設 forge；找不到 glab → 說明要安裝', (t) => {
+    const dir = repo(t);
+    fs.rmSync(path.join(dir, '.github'), { recursive: true, force: true });
+    setTrust(dir, { mode: 'ladder', level: 3 });
+    assert.match(cli(dir, ['merge', '3']).out, /判斷不出是 GitHub 還是 GitLab/);
+    setTrust(dir, { forge: 'gitlab' });
+    assert.match(cli(dir, ['merge', '3'], { PATH: '' }).out, /找不到 glab/);
+  });
+
+  test('GitLab 前置條件：.gitlab-ci.yml 有 include 範本的檢查、main 受保護且 Pipelines must succeed', (t) => {
+    const dir = gitlabRepo(t);
+    const item = (re) => trust.prerequisites(dir, CONFIG({ forge: 'gitlab', checkCommand: 'x' }), { mode: 'auto' }, { run: () => true }).find((i) => re.test(i.text)).ok;
+    process.env.TRUST_GLAB_BIN = fake(t, { 'api projects/:id': JSON.stringify({ default_branch: 'main', only_allow_merge_if_pipeline_succeeds: true }), 'api projects/:id/protected_branches/main': '{}' }).bin;
+    t.after(() => delete process.env.TRUST_GLAB_BIN);
+    assert.equal(item(/CI 跑範本的檢查/), false, '還沒 include');
+    write(dir, '.gitlab-ci.yml', 'include:\n  - local: .gitlab/ci/trust-checks.yml\n');
+    assert.equal(item(/CI 跑範本的檢查/), true);
+    assert.equal(item(/protected branch/), true);
+    process.env.TRUST_GLAB_BIN = fake(t, { 'api projects/:id': JSON.stringify({ default_branch: 'main', only_allow_merge_if_pipeline_succeeds: true }) }).bin;
+    assert.equal(item(/protected branch/), false, 'main 沒有保護（404）');
+  });
+});
+
 describe('guard hook：信任模式', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-guard-'));
   process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -222,7 +342,7 @@ describe('guard hook：信任模式', () => {
 
   test('L2 以上與全自動：一般的 commit、push 到非 main 分支、開 PR 不問', () => {
     for (const [mode, level] of [['ladder', 2], ['ladder', 3], ['auto', 1]]) {
-      for (const c of ['git commit -m "feat: x"', 'git push origin feat/x', 'git push -u origin HEAD:feat/x', 'gh pr create --fill']) assert.equal(sh(mode, level, c), 'allow', `${mode} ${level}: ${c}`);
+      for (const c of ['git commit -m "feat: x"', 'git push origin feat/x', 'git push -u origin HEAD:feat/x', 'gh pr create --fill', 'glab mr create --fill']) assert.equal(sh(mode, level, c), 'allow', `${mode} ${level}: ${c}`);
     }
     assert.equal(sh('ladder', 1, 'git commit -m x'), 'ask', 'L1 還是要問');
   });
@@ -233,6 +353,7 @@ describe('guard hook：信任模式', () => {
       'cd ../other && git push', 'cd ../other; git push origin HEAD', 'Set-Location ..\\other; git push', 'git -C ../other push', 'git push --force origin feat/x', 'git push origin feat/x --force-with-lease', 'git push --tags', 'git push origin +feat/x', 'git push --no-verify origin feat/x',
       'gh pr merge 3 --squash', 'gh pr comment 3 -b ok', 'gh issue create -t x', 'curl -X POST https://hooks.slack.com/services/x -d hi',
       'node scripts/trust.mjs auto', 'node scripts/trust.mjs up --yes', 'npm install lodash', 'rm -rf dist', 'git reset --hard', 'git commit --no-verify -m x',
+      'glab mr merge 3', 'glab mr approve 3', 'gh pr review 3 --approve', 'glab mr note 3 -m ok', 'glab issue create -t x', 'glab api -X POST projects/1/issues',
     ];
     for (const c of ONE_WAY) {
       assert.equal(sh('auto', 1, c), 'ask', `Claude Code: ${c}`);
@@ -282,6 +403,14 @@ describe('guard hook：信任模式', () => {
     }
     assert.equal(decide('strict', 1, 'mcp__github__create_pull_request', { title: 't' }).permissionDecision, 'ask');
     assert.equal(decide('ladder', 2, 'mcp__github__create_pull_request', { title: 't' }).permissionDecision, 'allow');
+    assert.equal(decide('ladder', 2, 'mcp__gitlab__create_merge_request', { title: 't' }).permissionDecision, 'allow');
+    // merge、核准、留言：任何模式都問（v1.18 以前 MCP 的 merge_pull_request 不會被問）
+    for (const tool of ['mcp__github__merge_pull_request', 'mcp__gitlab__merge_merge_request', 'mcp__gitlab__accept_merge_request', 'mcp__gitlab__approve_merge_request', 'mcp__gitlab__create_merge_request_note', 'mcp__gitlab__create_note']) {
+      assert.equal(decide('auto', 1, tool, {}).permissionDecision, 'ask', tool);
+    }
+    for (const tool of ['mcp__gitlab__get_merge_request', 'mcp__gitlab__list_merge_requests', 'mcp__gitlab__get_merge_request_diffs']) {
+      assert.equal(decide('auto', 1, tool, {}).permissionDecision, 'allow', tool);
+    }
   });
 
   test('信任模式下的詢問會提醒「留到最後、列進等你決定」；嚴謹模式不會', () => {

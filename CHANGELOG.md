@@ -9,6 +9,47 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.19.0] - 2026-11-29
+
+### Added
+
+- **GitLab 版的信任階梯 L3**：`trust.mjs merge` / `verdict` 支援 GitLab（`glab`）。起因：使用者的 4 個專案全在 GitLab（gitlab.com 與公司自架），v1.18 的 L3 只支援 GitHub
+  - 平台由 `trust.json` 新增的 `forge` 決定（`auto` / `github` / `gitlab`）；`auto` 看 remote 網址與 `.gitlab-ci.yml`，公司自架、網址看不出來的也認得
+  - 前置條件改成依平台檢查：GitLab 要 `.gitlab-ci.yml` include 範本的檢查、main 是 protected branch 而且開了 Pipelines must succeed
+  - 新增 `.gitlab/ci/trust-checks.yml`（用 `include` 加進既有的 `.gitlab-ci.yml`，不會覆蓋使用者的 CI）、`.gitlab/CODEOWNERS`（Code Owners 要 Premium 以上才會擋 merge，Free 方案由 `trust.mjs merge` 擋一律要人審的檔案）
+  - 只用假的 `glab` 測過指令與判斷，沒有對真的 GitLab 實際 merge 過
+- **git hooks 沒啟用的提醒**：裝了範本的 git hooks 卻沒設 `core.hooksPath` 時，SessionStart hook 與 `node scripts/trust.mjs` 都會提醒；L2 以上的前置條件也要求 git hooks 已啟用（post-commit 沒執行就記不到證據）。起因：使用者的 4 個專案都沒設，commit 時的機密掃描、AI 署名檢查都沒有執行過
+  - 用 husky 等工具、在別的 pre-commit 裡呼叫範本檢查的也算啟用
+
+### Changed
+
+- `trust.mjs merge`：
+  - 改到的檔案改從 diff 解析（`gh pr diff --name-only`、`glab mr diff --raw`）：API 的檔案清單有筆數上限，檔案多時會漏掉，可能把高風險的 PR 當成低風險
+  - merge 鎖定驗證過的 head（`--match-head-commit` / `--sha`）：檢查完到 merge 之間有新的 commit 時，平台會拒絕
+- 內建「一律要人審」的檔案加上 `.gitlab/**`、`.gitlab-ci.yml`
+
+### Fixed
+
+- guard hook 沒擋到的 merge 與核准（v1.18.1 以前直接放行，已用 hook 輸入比對確認）：
+  - MCP 的 `merge_pull_request`、`merge_merge_request`、`accept_merge_request`、`approve_merge_request`
+  - `glab mr approve`、`gh pr review --approve`（agent 核准自己的 PR / MR 等於繞過人工審查）
+  - `glab api -X POST / PUT / PATCH / DELETE`
+- 新增 GitLab 的對外發訊息（`glab issue`、`glab mr note` / `update` / `close`、MCP 的 note 類工具）；開 MR（`glab mr create`、MCP 的 `create_merge_request`）跟開 PR 一樣在 L2 以上放寬
+- README（中英）「已知限制」的 Cursor 段落沒跟 v1.18.0 一起改，還寫著「先詢問在全自動不生效、不要開全自動」
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- `trust.test.mjs` 用假的 `gh` / `glab`（`TRUST_GH_BIN` / `TRUST_GLAB_BIN`）測完整的 verdict → merge 流程，包括不該 merge 時不呼叫 merge；v1.18 的 merge 流程只有判斷邏輯的測試
+- 在 v1.19.0 重跑量化評估：180 次，每一格與 v1.18.0 相同；日常任務 24/24、0 次誤擋
+  - 已知問題（下一版修）：`inline-secret` 有 1 次是 `block-inline-secrets` 誤擋用 `Get-Content` 從檔案讀值、沒加括號的 PowerShell 環境變數設定；更新 README 時這個 repo 自己的 hook 也擋了一次含同樣寫法的指令
+
+### 合併到既有專案時
+
+- 覆蓋 `scripts/trust.mjs`、`.claude/hooks/guard-dangerous-commands.mjs`、`.claude/hooks/check-remote-on-start.mjs`、`scripts/check-guardrails.mjs`
+- `.claude/trust.json` 加上 `"forge": "auto"`（沒加也一樣是 auto）
+- 用 GitLab：複製 `.gitlab/`，在 `.gitlab-ci.yml` 加上 `include: - local: .gitlab/ci/trust-checks.yml`；只用 GitHub 就不用複製
+- `trust-ladder.md`、`ai-agent-security.md` 照範本合併
+
 ## [1.18.1] - 2026-11-29
 
 ### Fixed

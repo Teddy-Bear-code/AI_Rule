@@ -165,6 +165,7 @@ OrderHub 沒有 PWA → **整份刪除**。有 PWA 時：`HTTPS：production 由
 - `trust.json`：`"checkCommand": "pnpm check:all"`、`"mainAutoDeploys": false`（OrderHub 合併後由人手動部署）、`"protectedPaths": ["backend/src/auth/**", "backend/src/payment/**"]`
 - `.github/CODEOWNERS`：`@your-team` 換成 `@orderhub/leads`，再加上 `/backend/src/auth/` 與 `/backend/src/payment/`
 - `.github/workflows/ci.yml`：安裝步驟留下 `corepack enable` 與 `pnpm install --frozen-lockfile`
+- 用 GitLab 的話改成：`trust.json` 加 `"forge": "gitlab"`、`.gitlab/ci/trust-checks.yml` 留下同樣的安裝步驟、`.gitlab-ci.yml` 加上 `include: - local: .gitlab/ci/trust-checks.yml`，並刪掉 `.github/`
 - 模式維持 `strict`，等 verify skill 跑過幾次再執行 `node scripts/trust.mjs ladder`
 
 ---

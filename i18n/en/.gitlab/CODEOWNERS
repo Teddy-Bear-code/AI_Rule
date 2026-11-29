@@ -1,0 +1,23 @@
+# MRs touching these paths always need approval from the listed owners (GitLab Code Owners; enforcing it needs Premium or above, with Code owner approval ticked on the protected branch).
+# On the Free tier it only suggests reviewers and does not block the merge; paths that always need a human are then blocked by node scripts/trust.mjs merge (see .claude/docs/shared/trust-ladder.md).
+# [FILL IN: replace @your-team with GitLab users or groups; add the protectedPaths from .claude/trust.json (e.g. /src/auth/, /src/payment/)]
+
+# The guardrails themselves: changing them loosens the gates
+/.gitlab/                 @your-team
+/.gitlab-ci.yml           @your-team
+/.claude/                 @your-team
+/.cursor/                 @your-team
+/scripts/                 @your-team
+/CLAUDE.md                @your-team
+/AGENTS.md                @your-team
+
+# Dependencies: a common entry point for supply-chain attacks
+package.json              @your-team
+package-lock.json         @your-team
+pnpm-lock.yaml            @your-team
+yarn.lock                 @your-team
+requirements*.txt         @your-team
+pyproject.toml            @your-team
+
+# Database: can't cleanly go back
+**/migrations/            @your-team

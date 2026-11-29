@@ -73,10 +73,13 @@ const SHELL_RULES = [
     reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
   },
   { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push', relax: 'push', unless: pushesToDefaultBranch },
-  { re: /\bgh\s+pr\s+create\b/i, reason: '開 PR（團隊看得到） / opens a pull request others can see', relax: 'push' },
+  { re: /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/i, reason: '開 PR / MR（團隊看得到） / opens a pull / merge request others can see', relax: 'push' },
+  // 核准：agent 核准自己的 PR / MR 等於繞過人工審查（GitLab 的 approval 規則就是靠這一步把關）
+  { re: /\bglab\s+mr\s+approve\b|\bgh\s+pr\s+review\b[^;|&\n]*(--approve|-a)(?![\w-])/i, reason: '核准 PR / MR（等於繞過人工審查） / approves a pull / merge request, which bypasses human review' },
+  { re: /\bglab\s+api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST)\b/i, reason: 'GitLab API 的寫入（建立、修改、刪除） / writes through the GitLab API' },
   // 對外發訊息：別人已經看到就收不回來（pstack 讓 team chat 直接執行，這裡刻意更嚴格）
   {
-    re: /\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)/i,
+    re: /\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\bglab\s+(issue\s+(create|note|update|close|reopen|delete|subscribe)|mr\s+(note|update|close|reopen|revoke|subscribe))\b|\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)/i,
     reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
@@ -346,15 +349,21 @@ function checkShellMore(cmd, cwd) {
 
 // MCP 工具名稱裡的動作（mcp__slack__slack_post_message、mcp__github__add_issue_comment、mcp__x__send_email）。
 // 只看動詞：get_message、list_comments 這類讀取不算
-const MCP_SEND = new Set(['send', 'post', 'reply', 'publish', 'notify', 'broadcast', 'tweet', 'dm']);
+const MCP_SEND = new Set(['send', 'post', 'reply', 'publish', 'notify', 'broadcast', 'tweet', 'dm', 'approve']);
 const MCP_CREATE = new Set(['add', 'create', 'write', 'submit']);
-const MCP_VISIBLE = new Set(['comment', 'issue', 'pull', 'discussion', 'review', 'message', 'email']);
+const MCP_VISIBLE = new Set(['comment', 'note', 'issue', 'pull', 'merge', 'discussion', 'review', 'message', 'email']);
 
 /** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
 function checkMcp(tool, toolInput, relaxed = new Set()) {
   const words = tool.split('__').slice(2).join('_').toLowerCase().split(/[_\-.]+/);
   const creates = words.some((w) => MCP_CREATE.has(w)) && words.some((w) => MCP_VISIBLE.has(w));
-  if (creates && words.includes('pull') && !words.some((w) => ['comment', 'review'].includes(w))) {
+  // 開 PR / MR（GitHub 的 create_pull_request、GitLab 的 create_merge_request）與 gh pr create 一樣在 L2 放寬；留言、審查不算
+  const opensRequest = words.includes('pull') || (words.includes('merge') && words.includes('request'));
+  // merge_pull_request、merge_merge_request、accept_merge_request：動詞在最前面（get_merge_request 這類讀取不算）
+  if (['merge', 'accept'].includes(words[0]) && opensRequest) {
+    return { reason: `MCP 工具 ${tool} 會 merge PR / MR（one-way door，見 trust-ladder.md：L3 請用 node scripts/trust.mjs merge） / the MCP tool ${tool} merges a pull / merge request` };
+  }
+  if (creates && opensRequest && !words.some((w) => ['comment', 'note', 'review'].includes(w))) {
     return relaxed.has('push') ? null : { reason: `MCP 工具 ${tool} 會開 PR（團隊看得到） / opens a pull request`, relax: 'push' };
   }
   if (words.some((w) => MCP_SEND.has(w)) || creates) {
