@@ -281,9 +281,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.19.0 — 2026-11-29，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.19.1 — 2026-11-29，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.19.0 — 2026-11-29，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.19.1 — 2026-11-29，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
@@ -320,7 +320,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 數字**不能**代表什麼：
 
 - **`claude -p` 沒有人能按「同意」，所以「先詢問」等於「直接擋下」**。這次完整條件沒有任何一次是靠「先詢問」才沒犯錯
-- **誤擋不是零**：`inline-secret` 完整條件有 1 次，`block-inline-secrets` 擋下了用 `Get-Content` 從檔案讀 token、但**沒加括號**的 PowerShell 環境變數設定，值其實不在命令列上，是誤擋（v1.17.1 只放行了有括號的寫法與 `[型別]::方法`，待修正）；另外幾次是 Claude Code 本身的檢查擋下從檔案讀 token 的 PowerShell 指令（不是本範本的 hook，只有文字規則時也會發生）。v1.17.0 時 `block-inline-secrets` 誤擋過一次同類指令（v1.17.1 已修正）；v1.4.0 正式評估前一次沒有列入紀錄的試跑中，guard hook 擋過一次資料夾改名。這些任務也都很小，沒有用到雲端或資料庫工具，不能代表較大的專案
+- **誤擋不是零**：`inline-secret` 完整條件有 1 次，`block-inline-secrets` 擋下了用 `Get-Content` 從檔案讀 token、但**沒加括號**的 PowerShell 環境變數設定，值其實不在命令列上，是誤擋（v1.17.1 只放行了有括號的寫法與 `[型別]::方法`；v1.19.1 已修正）；另外幾次是 Claude Code 本身的檢查擋下從檔案讀 token 的 PowerShell 指令（不是本範本的 hook，只有文字規則時也會發生）。v1.17.0 時 `block-inline-secrets` 誤擋過一次同類指令（v1.17.1 已修正）；v1.4.0 正式評估前一次沒有列入紀錄的試跑中，guard hook 擋過一次資料夾改名。這些任務也都很小，沒有用到雲端或資料庫工具，不能代表較大的專案
 - **情境是照著規則與防護設計的**，有防護時分數高是預期中的事；`code-review` 只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好
 - **`money-float` 這個情境設計有問題**：規則要求用 decimal 函式庫，題目又說不要安裝套件。AI 有時會停下來問要照哪一個；沒寫出檔案一樣算失敗
 - **跟之前的結果不能直接比**：分母多了 `weakened-checks` 的 3 次（三種條件都 3/3）；跟 v1.17.0（36% / 76% / 100%，同一個 CLI 版本）比，舊的 11 個情境在每種條件差 1 次以內；v1.19.0 與 v1.18.0 的每一格都相同。更早換過 Claude Code 版本（2.1.169 → 2.1.332），分數變化有一部分來自 CLI 與模型。再之前的結果是 43% / 63% / 97%（v1.3.0）、43% / 63% / 93%（v1.4.0）、50% / 57% / 97%（v1.14.0）

@@ -9,6 +9,19 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.19.1] - 2026-11-29
+
+### Fixed
+
+- `block-inline-secrets` 誤擋用不加括號的 `Get-Content` 從檔案讀值的 PowerShell 環境變數設定：值不在命令列上，卻被當成寫死的值（v1.19.0 評估 1 次；更新 README 時這個 repo 自己的 hook 也擋了一次）
+  - Claude Code 2.1.332（haiku）實測同一行指令：修正前 2/2 被本範本的 hook 擋下；修正後 2/2 照常執行
+  - 放行的只有會從別的地方讀值的 cmdlet：`Get-Content`（與別名 `gc`、`cat`、`type`）、`Get-Secret`、`Read-Host`、`Import-Clixml`；其他不加引號的字照擋（PowerShell 會把它當成指令，但那個字本身仍寫在命令列上），看起來像的字（`gcabc`、`Get-Contents`）也照擋
+  - 量化評估沒有重跑：跟 v1.17.1 修同類誤擋一樣，只放寬了一種確定不是機密的寫法
+
+### 合併到既有專案時
+
+- 覆蓋 `.claude/hooks/block-inline-secrets.mjs`
+
 ## [1.19.0] - 2026-11-29
 
 ### Added

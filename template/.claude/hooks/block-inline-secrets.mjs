@@ -11,7 +11,8 @@
 //   5) 常見工具的密碼短參數：mysql -p密碼、sshpass -p、redis-cli -a、docker login -p；aws configure set 機密
 //   6) 格式明確的金鑰直接出現在指令裡（GitHub、AWS、Slack…，與 scripts/check-staged-secrets.mjs 相同）
 // 這是列舉清單：沒列到的工具的密碼參數、沒有固定格式的密碼（例：echo 密碼）看不出來。
-// 放行：值是變數、指令替換或子運算式（$VAR、$(cat 檔案)、`cat 檔案`、(Get-Content 檔案)、PowerShell 的 [型別]::方法(檔案)），因為值本身沒出現在命令列。
+// 放行：值是變數、指令替換或子運算式（$VAR、$(cat 檔案)、`cat 檔案`、(Get-Content 檔案)、PowerShell 的 [型別]::方法(檔案)、
+//   不加括號的 Get-Content / gc / cat / type / Get-Secret / Read-Host / Import-Clixml），因為值本身沒出現在命令列。
 //   PowerShell 的轉型（[string]'值'）照擋：值還是寫在命令列上。
 import fs from 'node:fs';
 
@@ -67,7 +68,9 @@ const ownNotSecret = new Set(projectRules('notSecret').map((r) => String(r?.name
 const ASSIGNMENTS = [
   new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=${LITERAL}`, 'g'),
   // [型別]::成員 是靜態呼叫（例：[System.IO.File]::ReadAllText(檔案)），值不在命令列上；2.1.332 實測原本 2/2 誤擋
-  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*(?!\\[[\\w.]+\\]::)${LITERAL}`, 'gi'),
+  // 從別的地方讀值的 cmdlet（Get-Content 檔案，不加括號）也一樣（v1.19.0 評估 1 次、2.1.332 實測 2/2 誤擋）；
+  // 只放行這幾個：其他不加引號的字 PowerShell 會當成指令執行，但那個字本身仍寫在命令列上
+  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*(?!\\[[\\w.]+\\]::)(?!(?:Get-Content|gc|cat|type|Get-Secret|Read-Host|Import-Clixml)(?=\\s|;|$))${LITERAL}`, 'gi'),
 ];
 const assignsSecret = (cmd) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1]) && !ownNotSecret.has(m[1].toUpperCase())));
 

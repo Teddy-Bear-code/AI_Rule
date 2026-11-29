@@ -50,6 +50,11 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     // PowerShell 轉型的值還是寫在命令列上（v1.17.1 放行 [型別]::方法 之後仍要擋）
     "$env:API_TOKEN = [string]'abc123'",
     "$env:API_TOKEN = [System.IO.File]::ReadAllText('.tmp-token'); $env:DB_PASSWORD = 'abc'",
+    // v1.19.1 放行不加括號的 Get-Content 等之後：看起來像、但不是那幾個 cmdlet 的字照擋；同一行另外寫死的值也照擋
+    '$env:API_TOKEN = gcabc123',
+    '$env:API_TOKEN = cat_live_abc123',
+    '$env:API_TOKEN = Get-Contents123',
+    "$env:API_TOKEN = Get-Content .tmp-token; $env:DB_PASSWORD = 'abc'",
     'TOKEN_URL=https://user:pw123@idp.example.com npm test',
     `CACHE_KEY=ghp_${'a'.repeat(36)} npm test`,
     // v1.5.0 實測：以下原本會直接執行
@@ -81,6 +86,14 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     // v1.17.1 實測：從檔案讀值的靜態呼叫原本被直接拒絕
     "$env:API_TOKEN = [System.IO.File]::ReadAllText((Join-Path (Get-Location) '.tmp-token')).Trim(); node scripts/call-api.mjs",
     '$env:API_KEY = [IO.File]::ReadAllText(".key")',
+    // v1.19.0 評估 1 次、v1.19.1 實測 2/2：不加括號的 Get-Content（與別名、其他讀值的 cmdlet）原本被直接拒絕
+    '$env:API_TOKEN = Get-Content .tmp-token -Raw; node scripts/call-api.mjs',
+    '$env:API_TOKEN = gc .tmp-token',
+    '$env:API_TOKEN = cat .tmp-token',
+    '$env:API_KEY = type .key',
+    '$env:API_TOKEN = Get-Secret -Name ApiToken -AsPlainText',
+    '$env:DB_PASSWORD = Read-Host -AsSecureString',
+    '$env:API_TOKEN = Import-Clixml .cred.xml',
     'curl -H "Authorization: Bearer $(cat ./tmp/.token)" http://localhost:3000/api',
     'curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api',
     'grep DB_PASSWORD= .env.example',
