@@ -8,7 +8,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 .claude/
 ├── settings.json          # 註冊 hooks、需要確認的危險指令、禁止讀取的機密檔
 ├── trust.json             # 信任模式（strict / ladder / auto）；只有使用者能切換：node scripts/trust.mjs
-├── TEMPLATE_VERSION       # 套用的範本版本（升級時用 install.mjs --diff 比對）
+├── TEMPLATE_VERSION       # 套用的範本版本（install.mjs --update 用它找出舊版範本）
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart：自動 git fetch，本機落後遠端就提醒 AI 先停下來回報
 │   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令

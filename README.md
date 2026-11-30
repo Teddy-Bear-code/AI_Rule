@@ -42,7 +42,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **AI Guardrails** | `PreToolUse` hooks block recognizable secrets typed into shell commands (key formats, common password flags) and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, history rewriting, recursive deletes, package installs, destructive SQL, common cloud / cluster deletes); a `SessionStart` hook warns the AI when the branch is behind the remote; `settings.json` denies reading secret files |
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
-| **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--diff` shows how far a project has drifted from the template; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
+| **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--update` upgrades a project with a three-way merge (only files you never changed are replaced; conflicts wait for you), `--diff` shows how far a project has drifted; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
 | **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 180-run evaluation: AI avoided the mistake in **44% → 78% → 100%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
 | **Zero Dependencies** | Plain Node.js (`node:test`, `node:fs`) — nothing to install |
 
@@ -56,7 +56,8 @@ rule/
 ├── .githooks/                # This repo's git hooks (reuse template/scripts checks)
 ├── CHANGELOG.md              # Template version history
 ├── SECURITY.md               # What the hooks do and don't promise
-├── install.mjs               # Copies template/ into a target project (never overwrites; --lang en / --dry-run / --diff)
+├── install.mjs               # Copies template/ into a target project (never overwrites; --lang en / --dry-run / --diff / --update)
+├── lib/update.mjs            # install.mjs --update: three-way merge upgrade from version tags
 ├── i18n/en/                  # English rules, line-for-line with template/ (installed with --lang en)
 ├── evals/                    # Quantitative evaluation: run.mjs, scenarios.mjs, tasks.mjs, RESULTS.md
 ├── examples/
@@ -256,14 +257,36 @@ Checked with haiku on v1.7.0 (small sample):
 
 ### Upgrading a project to a newer template version
 
-Each project records the template version it adopted in `.claude/TEMPLATE_VERSION`.
+Each project records the template version it adopted in `.claude/TEMPLATE_VERSION`. `--update` upgrades it to the newest version tag in your clone of this repo with a three-way merge of the version the project installed, the new version, and the project's current files.
+
+```bash
+git -C <path-to-this-repo> pull --tags                                   # get the newest release
+node <path-to-this-repo>/install.mjs <your-project> --update --dry-run   # preview (writes nothing)
+node <path-to-this-repo>/install.mjs <your-project> --update             # upgrade
+node <path-to-this-repo>/install.mjs <your-project> --update --continue  # after resolving conflicts
+```
+
+| File | What happens |
+|---|---|
+| You never changed it | Replaced with the new version |
+| Only you changed it | Kept |
+| Both changed | Merged with `git merge-file`; a conflict goes to `.template-update/` and the original file is left untouched |
+| New in the template | Added |
+| You deleted it, or the template removed it | Nothing is added back or deleted — it is listed for you to decide |
+
+- The project must be a git repo with a clean working tree, so you can review the result with `git diff` and roll it back with git
+- Both versions come from git tags, never from this repo's working tree, so unreleased changes never reach your projects (`--from-worktree` tests an unreleased version)
+- Conflicts never write `<<<<<<<` markers into the real file: a broken `settings.json` or hook would silently switch the guardrails off. Fix the files in `.template-update/files/` (delete one to keep your version), then `--continue` checks for leftover markers, valid JSON and valid `.mjs` syntax before moving them into place. `.claude/TEMPLATE_VERSION` only changes once every conflict is resolved; `--abort` gives up
+- JSON files that both sides changed are never merged silently — you confirm the merged result
+- Afterwards it regenerates `.cursor/rules` and runs the guardrail self-check; the language is detected from the project's `CLAUDE.md`
+- A project without `.claude/TEMPLATE_VERSION` (installed very early): pass `--base <version>`, or merge by hand with `--diff`:
 
 ```bash
 node <path-to-this-repo>/install.mjs <your-project> --diff              # list differences (writes nothing)
 node <path-to-this-repo>/install.mjs <your-project> --diff CLAUDE.md    # show the content diff of specific files
 ```
 
-The output shows both versions, files the project is missing, and files whose content differs; pass file paths to see what exactly changed (`-` template, `+` project; line-ending-only differences are ignored). Check [CHANGELOG.md](CHANGELOG.md) for what changed (each release has a "merging into existing projects" note), merge by hand — the project's own content wins — then update `.claude/TEMPLATE_VERSION` and re-run the sync script.
+Check [CHANGELOG.md](CHANGELOG.md) for what changed between the two versions (each release has a "merging into existing projects" note).
 
 ## Adapting to Other Stacks
 
@@ -300,6 +323,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/check-guardrails.test.mjs` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
 | `tests/i18n.test.mjs` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
 | `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
+| `tests/update.test.mjs` | `--update` against a throwaway template repo with version tags: replaces unchanged files, keeps yours, merges both (keeps CRLF), stages conflicts without touching the file or the version, `--continue` rejects leftover markers / broken JSON / broken `.mjs`, `--abort`, never re-adds or deletes files, refuses a dirty or non-git project, installs only tagged releases, detects the language; with the real template it regenerates `.cursor/rules` and passes the guardrail self-check |
 | `tests/rules-consistency.test.mjs` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 

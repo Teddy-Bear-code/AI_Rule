@@ -7,15 +7,19 @@
  *   node install.mjs <目標專案路徑>             實際複製
  *   node install.mjs <目標專案路徑> --diff      比較專案與範本的差異（不寫檔；範本更新後用來決定要合併什麼）
  *   node install.mjs <目標專案路徑> --diff <檔案...>   顯示這些檔案「範本 → 專案」的內容差異
+ *   node install.mjs <目標專案路徑> --update [--dry-run]   升級到範本最新的版本 tag（三方合併，詳見 lib/update.mjs）
+ *   node install.mjs <目標專案路徑> --update --continue    衝突處理完後收尾；--update --abort 放棄
+ *     --update 的選項：--base <版本>（專案沒有版本標記時指定）、--from-worktree（用範本工作區，開發用）、--no-git-check
  *   加上 --lang en 安裝英文版規則（預設 zh-TW 繁體中文）。英文版在 i18n/en/，沒有翻譯的檔案（腳本等）用範本原檔。
  *
- * 安全性：目標已存在的檔案一律「不覆蓋」，只列出來讓你手動合併。
- * 版本：範本版本寫在 template/.claude/TEMPLATE_VERSION，安裝時一起複製，之後可用 --diff 看專案落後多少。
+ * 安全性：安裝時目標已存在的檔案一律「不覆蓋」，只列出來讓你手動合併；--update 只換掉專案沒改過的檔案，衝突交給你處理。
+ * 版本：範本版本寫在 template/.claude/TEMPLATE_VERSION，安裝時一起複製，之後 --update 用它找出舊版範本。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runUpdate } from './lib/update.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = path.join(HERE, 'template');
@@ -24,17 +28,24 @@ const VERSION_FILE = '.claude/TEMPLATE_VERSION';
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry-run');
 const DIFF = args.includes('--diff');
+const UPDATE = ['--update', '--continue', '--abort'].some((f) => args.includes(f));
 const langAt = args.indexOf('--lang');
+const baseAt = args.indexOf('--base');
 const LANG = langAt >= 0 ? args[langAt + 1] : 'zh-TW';
-const positional = args.filter((a, i) => !a.startsWith('--') && !(langAt >= 0 && i === langAt + 1));
+const valueAt = new Set([langAt, baseAt].filter((i) => i >= 0).map((i) => i + 1));
+const positional = args.filter((a, i) => !a.startsWith('--') && !valueAt.has(i));
 const target = positional[0];
 
 if (!target) {
-  console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--dry-run | --diff [檔案...]]');
+  console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--dry-run | --diff [檔案...] | --update [--continue | --abort]]');
   process.exit(1);
 }
 if (!(LANG in LANGS)) {
   console.error(`✗ 不支援的語言 / Unsupported language：${LANG}（可用 / available：${Object.keys(LANGS).join('、')}）`);
+  process.exit(1);
+}
+if (baseAt >= 0 && (!args[baseAt + 1] || args[baseAt + 1].startsWith('--'))) {
+  console.error('✗ --base 後面要接版本號，例：--base 1.18.0');
   process.exit(1);
 }
 const LANG_ROOT = LANGS[LANG];
@@ -44,6 +55,22 @@ const TARGET = path.resolve(target);
 if (!fs.existsSync(TARGET) || !fs.statSync(TARGET).isDirectory()) {
   console.error(`✗ 目標資料夾不存在：${TARGET}`);
   process.exit(1);
+}
+
+if (UPDATE) {
+  process.exit(
+    runUpdate({
+      ruleRoot: HERE,
+      target: TARGET,
+      lang: LANG,
+      langExplicit: langAt >= 0,
+      dryRun: DRY_RUN,
+      action: args.includes('--continue') ? 'continue' : args.includes('--abort') ? 'abort' : 'update',
+      fromWorktree: args.includes('--from-worktree'),
+      baseVersion: baseAt >= 0 ? args[baseAt + 1] : null,
+      noGitCheck: args.includes('--no-git-check'),
+    }),
+  );
 }
 
 function walk(dir) {
@@ -171,7 +198,8 @@ function runDiff() {
   changed.forEach((f) => console.log(`  ≠ ${f}`));
   console.log(`\n＝ 內容相同：${same} 個`);
   if (changed.length) console.log(`\n看某個檔案的內容差異：node install.mjs ${target} --diff ${changed[0]}`);
-  console.log(`\n合併完成後，把專案的 ${VERSION_FILE} 改成 ${TEMPLATE_VERSION ?? '範本版本'}，再跑 node scripts/sync-cursor-rules.mjs。`);
+  if (projectVersion && projectVersion !== TEMPLATE_VERSION) console.log(`\n要自動合併：node ${path.join(HERE, 'install.mjs')} ${target} --update --dry-run（三方合併，只換掉專案沒改過的檔案）`);
+  console.log(`\n手動合併完成後，把專案的 ${VERSION_FILE} 改成 ${TEMPLATE_VERSION ?? '範本版本'}，再跑 node scripts/sync-cursor-rules.mjs。`);
 }
 
 /** 顯示指定檔案「範本 → 專案」的內容差異（用 git diff --no-index，不需要安裝套件；忽略 CRLF 差異） */

@@ -70,7 +70,7 @@ Must every conversation know it? (forbidden items, top principles, project facts
 | controller / DTO | Generated OpenAPI and frontend types | `pnpm gen:api` ([FILL IN: if there's a drift check, write "🛡️ enforced by X"]) |
 | Environment variables | `.env.example` (backend and frontend each) | Manual |
 | migration | Schema docs, DB verification assertions | Manual |
-| The shared rules template was updated | Projects that already applied the template (merge manually when needed); after merging, update `.claude/TEMPLATE_VERSION` | Manual; run `node install.mjs <project> --diff` from the template repo to list differences, and compare with the CHANGELOG |
+| The shared rules template was updated | Projects that already applied the template (the updater changes `.claude/TEMPLATE_VERSION`) | Run by hand; `node install.mjs <project> --update` from the template repo does a three-way merge (conflicts go to `.template-update/`; resolve them, then `--continue`); compare with the CHANGELOG |
 
 - Items marked "Manual" are checked together with the "Orphans" aspect of the Code Review in the pre-commit steps (files, commands, components the rules mention but that no longer exist)
 - Manual items that could become automated checks go on the to-do list; once done, change "How it's ensured" to 🛡️

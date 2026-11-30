@@ -8,7 +8,7 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 .claude/
 ├── settings.json          # registers hooks, dangerous commands that need confirmation, secret files that must not be read
 ├── trust.json             # trust mode (strict / ladder / auto); only the user can switch it: node scripts/trust.mjs
-├── TEMPLATE_VERSION       # template version applied (compare with install.mjs --diff when upgrading)
+├── TEMPLATE_VERSION       # template version applied (install.mjs --update uses it to find the old template)
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart: runs git fetch automatically; if local is behind the remote, tells the AI to stop and report first
 │   ├── block-inline-secrets.mjs        # PreToolUse: blocks commands that put passwords / tokens on the command line

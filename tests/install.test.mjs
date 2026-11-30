@@ -64,6 +64,7 @@ describe('install.mjs', () => {
     const r = runNode(INSTALL, [dir, '--diff']);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /專案版本：1\.0\.0/);
+    assert.match(r.out, /--update --dry-run/, '版本落後時要提示可以用 --update 自動合併');
     assert.match(r.out, /\+ AGENTS\.md/);
     assert.match(r.out, /≠ CLAUDE\.md/);
     assert.match(r.out, /≠ \.claude\/TEMPLATE_VERSION/);

@@ -42,7 +42,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 | **信任階梯（Trust Ladder）** | 參考 pstack 作者 Poteto 的做法：`strict` → `ladder` L1–L3 → `auto`，用證據一階一階放手（agent 自己驗證、自己 commit、低風險 PR 自動 merge）；**one-way door（deploy、刪資料、force push、對外發訊息、裝套件）任何模式都要人決定**。只有你能切換：`node scripts/trust.mjs`；L3 的自動 merge 支援 GitHub 與 GitLab（[說明](template/.claude/docs/shared/trust-ladder.md)） |
 | **AI 專屬資安** | 明確規範 **prompt injection（提示注入）**、MCP 權限、AI 幻想出來的套件名（slopsquatting） |
 | **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
-| **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
+| **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--update` 用三方合併升級專案（只換掉你沒改過的檔案，衝突交給你處理），`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
 | **有測試、有數據** | 900+ 個單元與一致性測試、用真實 Claude Code session 跑的 e2e 測試，以及 180 次的量化評估：AI 沒犯錯的比例 **44% → 78% → 100%**（無規則 → 文字規則 → 文字規則 + 防護機制；數字的[限制見下方](#量化評估規則真的有用嗎)） |
 | **零相依套件** | 只用 Node.js 內建模組（`node:test`、`node:fs`），不需要安裝任何東西 |
 
@@ -56,7 +56,8 @@ rule/
 ├── .githooks/                # 這個 repo 的 git hooks（沿用 template/scripts 的檢查）
 ├── CHANGELOG.md              # 範本版本紀錄
 ├── SECURITY.md               # hook 能保證什麼、不能保證什麼
-├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--lang en / --dry-run / --diff）
+├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--lang en / --dry-run / --diff / --update）
+├── lib/update.mjs            # install.mjs --update：依版本 tag 三方合併升級
 ├── i18n/en/                  # 英文版規則，與 template/ 逐行對應（--lang en 安裝）
 ├── evals/                    # 量化評估：run.mjs、scenarios.mjs、tasks.mjs、RESULTS.md
 ├── examples/
@@ -234,14 +235,36 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
 
 ### 把專案升級到新版範本
 
-每個專案在 `.claude/TEMPLATE_VERSION` 記錄當初套用的範本版本。
+每個專案在 `.claude/TEMPLATE_VERSION` 記錄當初套用的範本版本。`--update` 會把專案升級到本機範本 repo 最新的版本 tag，比對三份內容做三方合併：專案當初裝的版本、新版、專案現在的檔案。
+
+```bash
+git -C <本 repo 路徑> pull --tags                                # 先拿到最新的正式版
+node <本 repo 路徑>/install.mjs <專案路徑> --update --dry-run   # 預覽（不寫任何檔案）
+node <本 repo 路徑>/install.mjs <專案路徑> --update             # 升級
+node <本 repo 路徑>/install.mjs <專案路徑> --update --continue  # 衝突處理完後收尾
+```
+
+| 檔案 | 怎麼處理 |
+|---|---|
+| 你沒改過 | 換成新版 |
+| 只有你改過 | 保留 |
+| 兩邊都改過 | 用 `git merge-file` 合併；有衝突就放到 `.template-update/`，原檔不動 |
+| 範本新增的 | 補上 |
+| 你刪掉的、範本移除的 | 不補回、不刪除，列出來讓你決定 |
+
+- 專案必須是 git repo 而且工作區乾淨，更新結果才能用 `git diff` 檢查、用 git 還原
+- 舊版、新版都從 git tag 取，不讀這個 repo 的工作區，還沒發布的修改不會裝進你的專案（測試未發布版本用 `--from-worktree`）
+- 衝突不會把 `<<<<<<<` 標記寫進原檔：`settings.json` 或 hook 壞掉，防護會在不知不覺中失效。改好 `.template-update/files/` 裡的檔案（想保留專案版本就刪掉那個檔案），`--continue` 會檢查沒有殘留標記、JSON 能解析、`.mjs` 語法正確，才搬回原位。所有衝突都解完才會更新 `.claude/TEMPLATE_VERSION`；`--abort` 放棄
+- 兩邊都改過的 JSON 不會悄悄合併，一律交給你確認合併結果
+- 完成後重新產生 `.cursor/rules`、跑防護自我檢查；語言依專案的 `CLAUDE.md` 自動判斷
+- 沒有 `.claude/TEMPLATE_VERSION` 的專案（很早期安裝的）：用 `--base <版本>` 指定，或用 `--diff` 手動合併：
 
 ```bash
 node <本 repo 路徑>/install.mjs <專案路徑> --diff              # 列出差異（不寫任何檔案）
 node <本 repo 路徑>/install.mjs <專案路徑> --diff CLAUDE.md    # 顯示指定檔案的內容差異
 ```
 
-輸出會列出兩邊的版本、專案缺少的檔案、內容不同的檔案；加上檔案路徑就能看到實際改了哪裡（`-` 是範本、`+` 是專案；只有換行符不同會忽略）。對照 [CHANGELOG.md](CHANGELOG.md) 看改了什麼（每一版都有「合併到既有專案時」的說明），手動合併（以專案現有內容為準），最後更新 `.claude/TEMPLATE_VERSION` 並重跑同步腳本。
+對照 [CHANGELOG.md](CHANGELOG.md) 看兩個版本之間改了什麼（每一版都有「合併到既有專案時」的說明）。
 
 ## 套用到其他技術棧
 
@@ -278,6 +301,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/check-guardrails.test.mjs` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/i18n.test.mjs` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
 | `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
+| `tests/update.test.mjs` | 用假的範本 repo 打版本 tag 測 `--update`：沒改過的換新版、你改的保留、兩邊都改的合併（維持 CRLF）、衝突放暫存區且原檔與版本都不動、`--continue` 擋殘留標記／壞掉的 JSON／壞掉的 `.mjs`、`--abort`、不補回也不刪除檔案、工作區不乾淨或不是 git repo 就拒絕、只裝正式發布的版本、判斷語言；用真實範本確認會重新產生 `.cursor/rules` 並通過防護自我檢查 |
 | `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
