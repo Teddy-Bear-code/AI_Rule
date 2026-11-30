@@ -695,6 +695,10 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       'aws '.repeat(8000),
       'find '.repeat(8000),
       'kubectl terraform gcloud '.repeat(3000),
+      'docker podman helm vercel netlify deploy '.repeat(2000),
+      'remove-item ri del find '.repeat(3000),
+      'tee mv sed -i '.repeat(3000) + 'scripts/check-guardrails.mjs',
+      'curl wget sh '.repeat(4000) + '| x',
     ];
     for (const command of long) {
       const start = Date.now();

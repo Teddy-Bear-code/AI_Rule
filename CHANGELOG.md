@@ -36,6 +36,13 @@
 - CLAUDE.md「可以自行執行」：啟動 dev server 用 dev-proc（改在同一行，總行數不變）
 - `gotchas/windows.md`：`pkill` 沒作用的解法改成 dev-proc，用 port 找行程留作備案
 
+### Fixed
+
+- 🛡️ **guard 的正則遇到超長指令會變很慢**：寫成 `START[^;|&\n]*END` 的規則，指令裡每出現一次 START 都會往後掃到段尾（平方時間）。v1.19.1 的 CI 在 macOS 上，`'kubectl terraform gcloud ' × 3000` 花了 3.1 秒，超過測試的 3 秒門檻（hook 逾時是 5 秒，逾時等於沒有防護）；v1.20.0 加了部署規則後又更慢
+  - 改成每段只從第一個 START 開始比對（12 條規則）：本機最慢的情況 536 ms → 106 ms，Remove-Item 類 1083 ms → 256 ms（都含 node 啟動的約 90 ms）
+  - 隨機 10 萬個指令 × 51 條規則，逐條比對新舊寫法：0 個不一致。唯一已知的差別：START 結尾的空白剛好是換行，而且同一行前面已經有同一個 START（例：`rm x rm` 換行 `-recurse`）。換行在 shell 裡就是下一個指令，舊寫法在這裡本來就是誤判
+  - 計時測試補 4 種超長輸入；沒有調高門檻
+
 ### 合併到既有專案時
 
 - 新增 `scripts/dev-proc.mjs`、`.claude/hooks/require-dev-proc.mjs`；`settings.json` 的 PreToolUse（`Bash|PowerShell`）加 require-dev-proc，`ask` 加 `Edit(./scripts/dev-proc.mjs)`

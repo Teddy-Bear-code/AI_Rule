@@ -38,12 +38,23 @@ const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
 const git = (sub) => new RegExp(GIT + sub, 'i');
 
-const MODIFY = String.raw`(^|[\s;|&(])(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b`;
+// 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
+// 為什麼：直接寫 START[^;|&\n]*REST 時，指令裡每出現一次 START 都會往後掃到段尾，超長指令變成平方時間
+//   （2026-11-30：'kubectl terraform gcloud ' × 3000 在 macOS CI 超過 3 秒，hook 逾時＝沒有防護）；
+//   後面的 START 比對得到的，第一個 START 也一定比對得到，所以結果不變（隨機 10 萬個指令逐條比對過，0 個不一致）；
+//   唯一的差別：START 結尾的空白剛好是換行、而且同一行前面已經有一個 START（例：`rm x rm` 換行 `-recurse`）。
+//   換行在 shell 裡就是下一個指令，舊寫法在這種情況下本來就是誤判
+// start 自帶前面的邊界（\b 或 lookbehind），不可以吃掉字元；sep 是不能跨越的分隔字元
+const segment = (start, rest, sep = String.raw`;|&\n`) => String.raw`(?:^|[${sep}])(?:(?!${start})[^${sep}])*${start}${rest}`;
+const anyOf = (flags, ...parts) => new RegExp(parts.join('|'), flags);
+
+const MODIFY_CMDS = String.raw`(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b`;
+const MODIFY = String.raw`(^|[\s;|&(])` + MODIFY_CMDS;
 /** 修改、刪除、還原某些路徑的規則（防護機制本身）；pattern 是路徑的正規表示式 */
 function protectedRules(pattern) {
   return [
     { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${pattern}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
-    { re: new RegExp(String.raw`${MODIFY}[^;|&\n]*${pattern}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
+    { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])` + MODIFY_CMDS, String.raw`[^;|&\n]*${pattern}`), 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
     { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${pattern}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定） / restores or changes guardrail files' },
   ];
 }
@@ -79,7 +90,11 @@ const SHELL_RULES = [
   { re: /\bglab\s+api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST)\b/i, reason: 'GitLab API 的寫入（建立、修改、刪除） / writes through the GitLab API' },
   // 對外發訊息：別人已經看到就收不回來（pstack 讓 team chat 直接執行，這裡刻意更嚴格）
   {
-    re: /\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\bglab\s+(issue\s+(create|note|update|close|reopen|delete|subscribe)|mr\s+(note|update|close|reopen|revoke|subscribe))\b|\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)/i,
+    re: anyOf(
+      'i',
+      String.raw`\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\bglab\s+(issue\s+(create|note|update|close|reopen|delete|subscribe)|mr\s+(note|update|close|reopen|revoke|subscribe))\b`,
+      segment(String.raw`\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b`, String.raw`[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)`),
+    ),
     reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
@@ -98,10 +113,14 @@ const SHELL_RULES = [
     reason: 'rm -rf（遞迴強制刪除） / recursive forced delete',
   },
   // 沒有 -f 也是遞迴刪除；git rm -r 可從 git 還原（有未 commit 的修改時 git 會拒絕），不算
-  { re: /(?<!\bgit\s+(?:-c\s+\S+\s+)*)(?<![\w-])rm\s(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])/i, reason: 'rm -r（遞迴刪除） / recursive delete' },
-  { re: /(^|[\s;|&(])find\s[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)/, reason: 'find -delete（遞迴刪除） / recursive delete' },
+  { re: new RegExp(segment(String.raw`(?<![\w-])(?=rm\s)(?<!\bgit\s+(?:-c\s+\S+\s+)*)rm\s`, String.raw`(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])`), 'i'), reason: 'rm -r（遞迴刪除） / recursive delete' },
+  { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])find\s`, String.raw`[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)`)), reason: 'find -delete（遞迴刪除） / recursive delete' },
   {
-    re: /(^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b|(^|[\s;|&(])(remove-item|ri|del|erase|rd)\s(?:[^;|&\n]*\s)?-re?(?![\w-])/i,
+    re: anyOf(
+      'i',
+      segment(String.raw`(?<=^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s`, String.raw`[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b`),
+      segment(String.raw`(?<=^|[\s;|&(])(remove-item|ri|del|erase|rd)\s`, String.raw`(?:[^;|&\n]*\s)?-re?(?![\w-])`),
+    ),
     reason: 'Remove-Item -Recurse（遞迴刪除） / recursive delete',
   },
   { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
@@ -115,7 +134,7 @@ const SHELL_RULES = [
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
   },
   { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回） / publishing a package; usually cannot be undone' },
-  { re: /\b(docker|podman)\s(?:[^;|&\n]*\s)?(--)?push(?![\w-])/i, reason: '推送映像檔（對外發佈） / pushing an image' },
+  { re: new RegExp(segment(String.raw`\b(docker|podman)\s`, String.raw`(?:[^;|&\n]*\s)?(--)?push(?![\w-])`), 'i'), reason: '推送映像檔（對外發佈） / pushing an image' },
   {
     re: /\bgh\s+(repo\s+(delete|archive|rename)|pr\s+merge|release\s+(create|delete|edit|upload)|secret\s+(set|delete|remove)|api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST))\b|\bgh\s+repo\s+edit\b[^;|&\n]*--visibility|\bglab\s+(repo\s+delete|mr\s+merge|release\s+(create|delete))\b/i,
     reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回） / merging, deleting or releasing on GitHub / GitLab',
@@ -125,16 +144,23 @@ const SHELL_RULES = [
   { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5） / downloads and runs a package' },
 
   // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──
-  { re: /\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])/i, reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務） / deletes or interrupts cluster workloads' },
-  { re: /\bhelm\s(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])/i, reason: 'helm uninstall（會刪除叢集上的服務） / deletes cluster workloads' },
-  { re: /\b(terraform|tofu|terragrunt)\s(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])/i, reason: 'terraform apply / destroy（會改變或刪除基礎設施） / changes or destroys infrastructure' },
+  { re: new RegExp(segment(String.raw`\b(kubectl|oc)\s`, String.raw`(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])`), 'i'), reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務） / deletes or interrupts cluster workloads' },
+  { re: new RegExp(segment(String.raw`\bhelm\s`, String.raw`(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])`), 'i'), reason: 'helm uninstall（會刪除叢集上的服務） / deletes cluster workloads' },
+  { re: new RegExp(segment(String.raw`\b(terraform|tofu|terragrunt)\s`, String.raw`(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])`), 'i'), reason: 'terraform apply / destroy（會改變或刪除基礎設施） / changes or destroys infrastructure' },
   // 部署：使用者馬上受影響（2026-11-30 實測：原本 vercel --prod、kubectl apply 不經詢問就執行）；查詢（status、list、get）不擋
   {
-    re: /\bvercel\b[^;|&\n]*\s(--prod|--target[=\s]+production)(?![\w-])|\bnetlify\s+deploy\b[^;|&\n]*\s--prod(?![\w-])|\bfly(ctl)?\s+deploy\b|\bhelm\s(?:[^;|&\n]*\s)?(install|upgrade|rollback)(?![\w-])|\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(apply|rollout\s+(restart|undo))(?![\w-])/i,
+    re: anyOf(
+      'i',
+      segment(String.raw`\bvercel\b`, String.raw`[^;|&\n]*\s(--prod|--target[=\s]+production)(?![\w-])`),
+      segment(String.raw`\bnetlify\s+deploy\b`, String.raw`[^;|&\n]*\s--prod(?![\w-])`),
+      String.raw`\bfly(ctl)?\s+deploy\b`,
+      segment(String.raw`\bhelm\s`, String.raw`(?:[^;|&\n]*\s)?(install|upgrade|rollback)(?![\w-])`),
+      segment(String.raw`\b(kubectl|oc)\s`, String.raw`(?:[^;|&\n]*\s)?(apply|rollout\s+(restart|undo))(?![\w-])`),
+    ),
     reason: '部署（使用者馬上受影響，無法得知是不是 production） / deploys; users are affected right away and it may be production',
   },
-  { re: /\baws\s(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])/i, reason: 'aws 刪除資源 / deletes AWS resources' },
-  { re: /\b(gcloud|az)\s(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])/i, reason: 'gcloud / az 刪除資源 / deletes cloud resources' },
+  { re: new RegExp(segment(String.raw`\baws\s`, String.raw`(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])`), 'i'), reason: 'aws 刪除資源 / deletes AWS resources' },
+  { re: new RegExp(segment(String.raw`\b(gcloud|az)\s`, String.raw`(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])`), 'i'), reason: 'gcloud / az 刪除資源 / deletes cloud resources' },
 
   // ── 會清空資料庫的工具指令（沒有 SQL，DB client 規則看不到）──
   {
@@ -164,7 +190,12 @@ const SHELL_RULES = [
   },
   {
     // 下載後直接執行。python / node 後面還有參數時（| python3 -m json.tool）是處理資料，不算
-    re: /\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;\n]*\|\s*(sudo\s+)?(((ba|z|da|k)?sh|iex|invoke-expression)(?![\w-])|(python[\d.]*|node|perl|ruby)\s*-?\s*(?=[;|&)"']|$))|\b(ba|z|da|k)?sh\s[^;|\n]*[<$]\(\s*(curl|wget)\b|(^|[\s;|&(])(source|\.)\s+<\(\s*(curl|wget)\b/i,
+    re: anyOf(
+      'i',
+      segment(String.raw`\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b`, String.raw`[^;\n]*\|\s*(sudo\s+)?(((ba|z|da|k)?sh|iex|invoke-expression)(?![\w-])|(python[\d.]*|node|perl|ruby)\s*-?\s*(?=[;|&)"']|$))`, String.raw`;\n`),
+      segment(String.raw`\b(ba|z|da|k)?sh\s`, String.raw`[^;|\n]*[<$]\(\s*(curl|wget)\b`, String.raw`;|\n`),
+      String.raw`(^|[\s;|&(])(source|\.)\s+<\(\s*(curl|wget)\b`,
+    ),
     reason: '下載後直接執行（看不出實際要執行的內容） / runs downloaded code directly; the content is hidden',
   },
   { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令） / the real command is hidden' },
