@@ -20,7 +20,9 @@ const MIN_LOG_LINES = 2;
 const STEP_LINE = /^\s*\d+\s*[.、)）]\s*\S/;
 const MIN_STEPS = 3;
 const AGAIN =
-  /(再|重新)(講|說|交代|列|教)(你)?(一)?(次|遍)|(跟|和|照)(上次|上週|之前|以前)(一樣|那樣)|(上次|上週|之前|昨天|以前)[^。\n]{0,20}(講|說|交代|教|列)(過|給你)|又要(做|跑|整理|發)|每(次|週|天|個月)都要|same (steps|as (last time|before))|again/i;
+  /(再|重新)(講|說|交代|列|教)(你)?(一)?(次|遍)|(跟|和|照)(上次|上週|之前|以前)(一樣|那樣)|(上次|上週|之前|昨天|以前)[^。\n]{0,20}(講|說|交代|教|列)(過|給你)|又要(做|跑|整理|發)|每(次|週|天|個月)都要|same (steps|as (last time|before))|\bagain\b/i;
+// 其他 agent（subagent）的回報會以使用者訊息的形式送進來，不是使用者說的話（2026-12-01：研究 agent 的回報被當成「又交代一次流程」）
+const FROM_AGENT = /<agent-message\b|\[Subagent hand-back\]/;
 
 function readInput() {
   try {
@@ -32,6 +34,7 @@ function readInput() {
 
 try {
   const prompt = String(readInput().prompt ?? '');
+  if (FROM_AGENT.test(prompt)) process.exit(0);
   const notes = [];
   if (REPEAT.test(prompt)) {
     notes.push(

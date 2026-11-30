@@ -1151,6 +1151,16 @@ describe('feedback-reminder：重複糾正、手動貼錯誤 log 時提醒程式
     assert.equal(remind('跟上次一樣：\n1. 跑測試\n2. build'), 'none', '少於 3 個步驟不提醒');
   });
 
+  // 2026-12-01 實測誤判：研究 agent 的回報有 5 個編號步驟和「Verify against the real artifact」，/again/ 比對到 against
+  test('against 不是 again；其他 agent 回報的內容不是使用者的話', () => {
+    const steps = '\n1. Check the finish condition\n2. Make the smallest change\n3. Verify against the real artifact\n4. Log one decision row';
+    assert.equal(remind(`The overnight loop:${steps}`), 'none', 'against');
+    assert.equal(remind(`same steps again:${steps}`), 'skill', '真正的 again 照樣提醒');
+    const handback = `<agent-message from="a51a2bebbd17fb044">\n[Subagent hand-back] 跟上次一樣：${steps}\n</agent-message>`;
+    assert.equal(remind(handback), 'none', 'agent 的回報');
+    assert.equal(remind(`[Subagent hand-back] 之前說過了：${steps}`), 'none');
+  });
+
   test('一般的句子不提醒（偵測從嚴）', () => {
     for (const p of ['幫我把又快又好的那段文字改一下', '請幫我跑一次測試，再跑一次 build', 'run the tests again please', '幫我新增 ERROR_CODE 這個常數', '這是第一次做，幫我建一個表單', '會出現 TypeError 嗎？', '']) assert.equal(remind(p), 'none', p);
   });

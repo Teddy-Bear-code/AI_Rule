@@ -60,6 +60,8 @@
 - **`eas build --profile production` 沒有先詢問**：production build 消耗建置額度、做出來就無法取消，版號跟已上架的相同時商店不收（真實專案實際發生）。`eas build:list`、名稱只是開頭相同的 profile 不算
 - 規則教的「用 `grep` 只抓非機密 key 確認連到 dev」在 Claude Code 會被 deny 擋下（實測）：`dev-server-testing.md`、`database.md` 補上「改看 dev server 啟動 log 的連線資訊，或請使用者確認」
 
+- **feedback-reminder 把 against 當成 again**（v1.22.0 的 hook，2026-12-01 實測誤判）：研究 agent 的回報有 5 個編號步驟和「Verify against the real artifact」，被當成「使用者又交代了一次流程」而提醒寫成 skill。`again` 改成整個字比對；內容是其他 agent 回報的（`<agent-message`、`[Subagent hand-back]`）不提醒（這個標記格式取自這次的對話，沒有在 hook 的原始輸入上確認過）
+
 整夜執行開發時在真的整夜執行實測到的：
 
 - commit 時 pre-commit 跑防護自我檢查，餵給 guard 的測試指令被記成 83 條「擋下」，蓋掉真正該決定的事：自我檢查改成不帶 `TRUST_OVERNIGHT_TASK`
