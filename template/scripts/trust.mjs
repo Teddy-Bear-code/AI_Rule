@@ -24,11 +24,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CONFIG_FILE = '.claude/trust.json';
 export const MODES = ['strict', 'ladder', 'auto'];
-export const DEFAULTS = { mode: 'strict', level: 1, forge: 'auto', mainAutoDeploys: null, protectedPaths: [], lowRiskPaths: [], checkCommand: '', promote: { toL2: { agentCommits: 10 }, toL3: { agentCommits: 20 } } };
+export const DEFAULTS = {
+  mode: 'strict', level: 1, forge: 'auto', mainAutoDeploys: null, protectedPaths: [], lowRiskPaths: [], checkCommand: '',
+  promote: { toL2: { agentCommits: 10 }, toL3: { agentCommits: 20 } },
+  // 整夜執行（scripts/overnight.mjs）：setupCommand 在每個任務的 worktree 先跑（例：pnpm install --frozen-lockfile），由使用者決定
+  overnight: { model: 'sonnet', setupCommand: '', taskMinutes: 45, maxTasks: 10, maxFailures: 3 },
+};
 // 不管專案怎麼設定，改到這些就一定要人審：相依套件（供應鏈）、CI 與防護設定（等於放寬關卡）、migration
 export const BUILTIN_PROTECTED = [
   '**/package.json', '**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb', '**/requirements*.txt', '**/pyproject.toml', '**/poetry.lock', '**/uv.lock', '**/Pipfile', '**/Pipfile.lock', '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile.lock', '**/composer.lock',
-  '.github/**', '.gitlab/**', '.gitlab-ci.yml', '.claude/**', '.cursor/**', 'scripts/git-hooks/**', 'scripts/check-*.mjs', 'scripts/trust.mjs', 'scripts/sync-cursor-rules.mjs', 'CLAUDE.md', 'AGENTS.md', '**/migrations/**',
+  '.github/**', '.gitlab/**', '.gitlab-ci.yml', '.claude/**', '.cursor/**', 'scripts/git-hooks/**', 'scripts/check-*.mjs', 'scripts/trust.mjs', 'scripts/overnight.mjs', 'todos.md', 'scripts/sync-cursor-rules.mjs', 'CLAUDE.md', 'AGENTS.md', '**/migrations/**',
 ];
 
 const say = (...lines) => console.log(lines.join('\n'));
@@ -39,7 +44,7 @@ export function readConfig(root = ROOT) {
   if (!fs.existsSync(file)) return { config: { ...DEFAULTS }, problems: [] };
   try {
     const raw = JSON.parse(readText(file));
-    return { config: { ...DEFAULTS, ...raw, promote: { ...DEFAULTS.promote, ...raw.promote } }, problems: validate(raw) };
+    return { config: { ...DEFAULTS, ...raw, promote: { ...DEFAULTS.promote, ...raw.promote }, overnight: { ...DEFAULTS.overnight, ...raw.overnight } }, problems: validate(raw) };
   } catch (e) {
     return { config: { ...DEFAULTS }, problems: [`${CONFIG_FILE} 不是有效的 JSON（視為 strict） / is not valid JSON (treated as strict): ${e.message}`] };
   }
@@ -55,6 +60,14 @@ export function validate(raw) {
     if (raw[k] !== undefined && !(Array.isArray(raw[k]) && raw[k].every((g) => typeof g === 'string' && g))) p.push(`${k} 必須是字串陣列 / must be an array of strings`);
   }
   if (raw.checkCommand !== undefined && typeof raw.checkCommand !== 'string') p.push('checkCommand 必須是字串 / must be a string');
+  const o = raw.overnight;
+  if (o !== undefined) {
+    if (typeof o !== 'object' || o === null || Array.isArray(o)) p.push('overnight 必須是物件 / must be an object');
+    else {
+      for (const k of ['model', 'setupCommand']) if (o[k] !== undefined && typeof o[k] !== 'string') p.push(`overnight.${k} 必須是字串 / must be a string`);
+      for (const k of ['taskMinutes', 'maxTasks', 'maxFailures']) if (o[k] !== undefined && !(Number.isInteger(o[k]) && o[k] > 0)) p.push(`overnight.${k} 必須是正整數 / must be a positive integer`);
+    }
+  }
   return p;
 }
 
@@ -427,7 +440,7 @@ function check(root) {
 
 // ── GitHub / GitLab（PR = GitLab 的 MR）──
 // TRUST_GH_BIN / TRUST_GLAB_BIN：指到一支 node 腳本代替 gh / glab，只給測試用（回傳假的 PR 資料、記錄收到的參數）
-function forgeCli(root, forge, args, { timeout = 60000 } = {}) {
+export function forgeCli(root, forge, args, { timeout = 60000 } = {}) {
   const name = forge === 'gitlab' ? 'glab' : 'gh';
   // 靜態讀取：Expo 的 ESLint（expo/no-dynamic-env-var）不接受 process.env[動態名稱]（2026-11-29 實測）
   const fake = forge === 'gitlab' ? process.env.TRUST_GLAB_BIN : process.env.TRUST_GH_BIN;

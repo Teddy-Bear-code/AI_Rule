@@ -126,6 +126,7 @@ GitLab 設定（平台由 `trust.json` 的 `forge` 決定，`auto` 會看 remote
 - 有問題就 revert，並把那一類錯誤寫成檢查
 - 好幾個 agent 犯同一個錯 → 修環境（規則、lint、型別），不是只修那一次
 - 背景 agent 只記錄不修改：[/scan-findings](../../skills/scan-findings/SKILL.md) 把發現追加到 `docs/agent-findings.md`；背景執行時工具權限只開讀取與那個檔案，想修程式也會被拒絕（2026-11-30 實測）
+- 整夜執行（睡前交代任務、早上只看「等你決定」）：[overnight.md](overnight.md)；做完的工作依目前的模式留分支、開 PR 或合併
 
 ## 全自動
 

@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -445,6 +445,25 @@ function message(decision, reason, trust) {
   return `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.${later}`;
 }
 
+/**
+ * 整夜執行（scripts/overnight.mjs 設 TRUST_OVERNIGHT_TASK）時，擋下的 one-way door 記進 .git/trust-ledger.jsonl，
+ * 早上的報告列在「等你決定」：不靠 agent 自己記得寫進回覆。沒人能按同意，「先詢問」等於擋下
+ */
+function recordForMorning(input, tool, hit, decision) {
+  const task = process.env.TRUST_OVERNIGHT_TASK;
+  if (!task) return;
+  try {
+    const cwd = String(input.cwd || process.cwd());
+    const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) return;
+    const what = String(input.tool_input?.command ?? tool).slice(0, 300);
+    const entry = { at: new Date().toISOString(), type: 'blocked', task, decision, reason: hit.reason, command: what };
+    fs.appendFileSync(path.join(path.resolve(cwd, r.stdout.trim()), 'trust-ledger.jsonl'), `${JSON.stringify(entry)}\n`);
+  } catch {
+    // 記不下來不影響判斷結果
+  }
+}
+
 let output = null;
 try {
   const input = JSON.parse(readStdin() || '{}');
@@ -465,6 +484,7 @@ try {
   if (hit) {
     const decision = decide(hit, cursor, trust);
     output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) } };
+    recordForMorning(input, tool, hit, decision);
   }
 } catch {
   process.exit(0);

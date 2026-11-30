@@ -34,6 +34,7 @@
       "Edit(./scripts/sync-cursor-rules.mjs)",
       "Edit(./scripts/trust.mjs)",
       "Edit(./scripts/dev-proc.mjs)",
+      "Edit(./scripts/overnight.mjs)",
       "Edit(./.claude/trust.json)",
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings.json)",

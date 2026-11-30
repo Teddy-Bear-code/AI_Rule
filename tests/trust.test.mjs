@@ -32,7 +32,8 @@ describe('trust.mjs：判斷邏輯', () => {
 
   test('一定要人審的檔案：相依套件、CI、防護設定、migration，加上專案的 protectedPaths', () => {
     const c = CONFIG({ protectedPaths: ['src/payment/**'] });
-    for (const f of ['package.json', 'web/pnpm-lock.yaml', '.github/workflows/ci.yml', '.claude/trust.json', 'db/migrations/1.sql', 'src/payment/charge.ts', 'CLAUDE.md']) {
+    // todos.md：整夜執行的任務清單，L3 自動合併一個「加任務」的 PR 等於讓 agent 替自己排工作
+    for (const f of ['package.json', 'web/pnpm-lock.yaml', '.github/workflows/ci.yml', '.claude/trust.json', 'db/migrations/1.sql', 'src/payment/charge.ts', 'CLAUDE.md', 'scripts/overnight.mjs', 'todos.md']) {
       assert.deepEqual(trust.classifyFiles([f], c).protectedHits, [f], f);
     }
     assert.deepEqual(trust.classifyFiles(['src/a.ts'], c).protectedHits, []);
@@ -535,7 +536,7 @@ describe('guard hook：信任模式', () => {
   });
 
   test('Cursor 的寫檔工具不能改防護機制與信任模式；一般檔案照常', () => {
-    for (const f of ['/p/.claude/trust.json', 'C:\\p\\.claude\\hooks\\guard-dangerous-commands.mjs', '/p/.claude/settings.json', '/p/scripts/trust.mjs', '/p/scripts/git-hooks/pre-commit']) {
+    for (const f of ['/p/.claude/trust.json', 'C:\\p\\.claude\\hooks\\guard-dangerous-commands.mjs', '/p/.claude/settings.json', '/p/scripts/trust.mjs', '/p/scripts/overnight.mjs', '/p/scripts/git-hooks/pre-commit']) {
       assert.equal(decide('auto', 1, 'Write', { file_path: f }, { cursor: true }).permissionDecision, 'deny', f);
     }
     assert.equal(decide('auto', 1, 'Write', { file_path: '/p/src/a.ts' }, { cursor: true }).permissionDecision, 'allow');

@@ -32,7 +32,7 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 │   ├── frontend/  forms-and-input, ui-mockups
 │   ├── mobile/    pwa, native-release
 │   ├── python/    packaging
-│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability, trust-ladder
+│   ├── shared/    money-and-time, idempotency-and-locking, pre-commit-review, commit-split, rules-maintenance, ai-agent-security, observability, trust-ladder, overnight
 │   └── gotchas/   pitfalls we've hit: README (index) + one file per topic (windows, javascript-typescript, nestjs, postgresql, frontend, deploy-and-scripts)
 ├── agents/
 │   └── reviewer.md        # independent reviewer (read-only): reviews before commits, PRs and merges; an L3 merge needs its PASS

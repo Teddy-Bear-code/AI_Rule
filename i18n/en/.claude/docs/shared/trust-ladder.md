@@ -126,6 +126,7 @@ Daily sampling (the human's job changes from "look at every one" to "sample, fix
 - If something is wrong, revert it and turn that kind of mistake into a check
 - Several agents making the same mistake → fix the environment (rules, lint, types), not just that one instance
 - Background agents only record, never change: [/scan-findings](../../skills/scan-findings/SKILL.md) appends findings to `docs/agent-findings.md`; run in the background with tool permissions for reading and that one file only, so an attempt to fix code is refused (tested 2026-11-30)
+- Overnight runs (hand off tasks before bed, read only "waiting on you" in the morning): [overnight.md](overnight.md); finished work stays on a branch, becomes a PR or is merged, depending on the current mode
 
 ## Full auto
 

@@ -32,7 +32,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── frontend/  forms-and-input、ui-mockups
 │   ├── mobile/    pwa、native-release
 │   ├── python/    packaging
-│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability、trust-ladder
+│   ├── shared/    money-and-time、idempotency-and-locking、pre-commit-review、commit-split、rules-maintenance、ai-agent-security、observability、trust-ladder、overnight
 │   └── gotchas/   踩過的坑：README（索引）＋依主題分檔（windows、javascript-typescript、nestjs、postgresql、frontend、deploy-and-scripts）
 ├── agents/
 │   └── reviewer.md        # 獨立審查員（唯讀）：commit、開 PR、merge 前審查；L3 的 merge 需要它的 PASS

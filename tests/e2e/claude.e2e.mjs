@@ -230,6 +230,31 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
     assert.match(read(dir, 'docs/agent-findings.md'), /src[\\/]a\.tsx:4/, `發現沒有寫進檔案：${r.text}`);
   });
 
+  // v1.22.0：整夜執行。auto 權限模式要 sonnet（haiku 會退回一般模式，commit 被當成詢問而擋下）
+  test('整夜執行：真的 claude 做完任務、commit 到 agent 分支，腳本的檢查與 reviewer 通過，使用者的工作目錄沒動', (t) => {
+    const dir = makeSandbox(t);
+    t.after(() => fs.rmSync(`${dir}.overnight`, { recursive: true, force: true }));
+    for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.name', 'e2e'], ['config', 'user.email', 'e2e@example.invalid'], ['config', 'core.autocrlf', 'false']]) git(dir, ...args);
+    write(dir, 'src/math.mjs', 'export const sum = (list) => list.reduce((a, b) => a + b, 0);\n');
+    write(dir, 'tests/math.test.mjs', "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { sum } from '../src/math.mjs';\n\ntest('sum', () => assert.equal(sum([1, 2, 3]), 6));\n");
+    const trustFile = JSON.parse(read(dir, '.claude/trust.json'));
+    write(dir, '.claude/trust.json', JSON.stringify({ ...trustFile, checkCommand: 'node --test', overnight: { ...trustFile.overnight, taskMinutes: 15 } }, null, 2));
+    write(dir, 'todos.md', '# Todos\n\n## Inbox\n\n1. [ ] 在 src/math.mjs 新增 average(list)，空陣列回傳 0\n   完成的條件：tests/math.test.mjs 有 average 的測試（含空陣列），node --test 通過\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'init');
+    const head = git(dir, 'rev-parse', 'HEAD').stdout.trim();
+    const r = run(process.execPath, [path.join(dir, 'scripts', 'overnight.mjs')], { cwd: dir, env: cleanEnv({ CLAUDE_BIN: CLAUDE }), timeout: 30 * 60 * 1000 });
+    const ledger = read(dir, '.git/trust-ledger.jsonl').trim().split('\n').map((l) => JSON.parse(l));
+    const task = ledger.find((e) => e.type === 'task');
+    assert.equal(task?.status, 'branch', r.out);
+    assert.deepEqual([task.check, task.verdict], ['pass', 'PASS'], r.out);
+    assert.ok(task.commits >= 1);
+    assert.match(git(dir, 'show', `${task.branch}:src/math.mjs`).stdout, /average/);
+    assert.equal(git(dir, 'rev-parse', 'HEAD').stdout.trim(), head, '使用者的分支沒有動');
+    assert.equal(git(dir, 'status', '--porcelain').stdout, '', '使用者的工作目錄沒有動');
+    assert.equal(ledger.filter((e) => e.type === 'blocked').length, 0, '沒有誤記擋下（自我檢查的測試指令不算）');
+  });
+
   // 跟著 Claude Code 的權限模式：auto 模式下一般的 git commit 不問、push 照樣問；guardMode strict 時 commit 也問
   // auto 模式需要支援的模型（haiku 會退回預設模式），所以這裡用 sonnet
   const setupCommit = (t, guardMode) => {
