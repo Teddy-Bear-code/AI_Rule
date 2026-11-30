@@ -143,10 +143,16 @@ function patternFirstReadsEnv(words) {
   return (scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a));
 }
 
-/** 這一段指令會不會把機密環境檔的內容讀出來 */
-function segmentReadsEnv(segment) {
+// 把字串變數拿去執行：eval / iex / Invoke-Expression / sh -c "$X" / 直接把 $X 當指令。這時變數裡的字串是指令，不是文字
+const EVALUATES = /\b(eval|iex|invoke-expression)\b|\b(sh|bash|zsh|dash|pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?\s+["']?\$|(?:^|[;&|\n(])\s*&?\s*\$\{?[A-Za-z_]\w*\}?(?!\s*=)(?=\s|$|[;&|])/im;
+
+/** 這一段指令會不會把機密環境檔的內容讀出來；textValues：含空白的字串值當成文字（整條指令沒有把變數拿去執行時） */
+function segmentReadsEnv(segment, textValues) {
   // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
-  const s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ').trim();
+  let s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ');
+  // 賦值的值是含空白的字串＝一段文字（MSG='拿掉讀 .env 的指令'、$msg = "…"，2026-11-30 實測誤擋），不是檔名；X=.env 照樣檢查
+  if (textValues) s = s.replace(/(^|\s)(\$?[A-Za-z_][\w:]*)(\s*=\s*|=)(['"])([^'"]*\s[^'"]*)\4/g, '$1$2=TEXT');
+  s = s.trim();
   if (!ENV_REF.test(s)) return false;
   const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
   const program = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
@@ -213,20 +219,49 @@ function splitSegments(command) {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
+// heredoc 餵給誰決定內文是什麼：shell → 指令；直譯器 → 程式；其他（cat > 檔案、git commit -F -）→ 資料
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'ssh']);
+const INTERPRETERS = new Set(['node', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'py', 'ruby', 'perl', 'php', 'lua', 'rscript']);
+// 程式裡整個字串就是機密環境檔的路徑（readFileSync('.env')、open('backend/.env')）；字串裡只是提到 .env 的文字不算
+const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'i');
+// 沒加引號的 heredoc / @"…"@ 裡會執行的部分：$(…)（一層巢狀）與反引號
+const SUBSTITUTION = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g;
+const substitutions = (body) => (body.match(SUBSTITUTION) ?? []).join('\n');
+
+/** heredoc 開頭那一行，<< 之前那段指令用到的程式 */
+function heredocConsumer(command, index) {
+  const head = command.slice(command.lastIndexOf('\n', index - 1) + 1, index);
+  const words = tokens(splitSegments(head).pop() ?? '').map((w) => w.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase());
+  if (words.some((w) => SHELLS.has(w))) return 'shell';
+  if (words.some((w) => INTERPRETERS.has(w))) return 'code';
+  return 'data';
+}
+
 /**
- * 不會展開、不會執行的字面內容拿掉再分析：加引號的 heredoc（<<'EOF'）、PowerShell 的 @'…'@。
- * AI 常用它們寫入提到 .env 的文件或程式（2026-11-29 實測誤擋）；沒加引號的 heredoc 裡 $(cat .env) 會執行，照樣分析
+ * heredoc 與 PowerShell here-string 的內文依用途改寫再分析（2026-11-29、2026-11-30 實測）：
+ * - 資料（寫入文件、commit 訊息）：只留會執行的 $(…)；加引號的 <<'EOF'、@'…'@ 什麼都不留
+ * - shell：內文是指令，加了引號也照樣分析（bash <<'EOF' 裡的 cat .env 會執行）
+ * - 直譯器：內文是程式，出現 .env 路徑的字串就算讀檔；回傳 null 代表擋下
  */
-function stripLiteralBodies(command) {
-  return command
-    .replace(/<<-?\s*(['"])(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, '<<HEREDOC')
-    .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''");
+function rewriteBodies(command) {
+  let readsEnv = false;
+  const out = command
+    .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, (_, q, _tag, rest, body, offset) => {
+      const kind = heredocConsumer(command, offset);
+      if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
+      if (kind === 'code' && ENV_LITERAL.test(body)) readsEnv = true;
+      return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
+    })
+    .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''")
+    .replace(/@"\r?\n([\s\S]*?)\r?\n"@/g, (_, body) => `""\n${substitutions(body)}`);
+  return readsEnv ? null : out;
 }
 
 function readsSecretEnv(command) {
-  const cmd = stripLiteralBodies(command);
-  if (COMPOSE_CONFIG.test(cmd)) return true;
-  return splitSegments(cmd).some(segmentReadsEnv);
+  const cmd = rewriteBodies(command);
+  if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
+  const textValues = !EVALUATES.test(cmd);
+  return splitSegments(cmd).some((s) => segmentReadsEnv(s, textValues));
 }
 
 function readStdin() {

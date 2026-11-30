@@ -28,7 +28,7 @@ const MAX_MS = 4000; // settings.json 的 hook timeout 是 5 秒，逾時等於�
 
 const BUILTIN = {
   [GUARD]: { ask: ['git push', 'git commit -m x', 'rm -rf dist', 'npm install x'], allow: ['git status', 'npm test', 'ls'] },
-  [SECRETS]: { deny: ['DB_PASSWORD=example node x.mjs', '$env:API_KEY = "example"', 'sed -n 1p .env'], allow: ['git status', 'DB_PASSWORD=$DB_PASSWORD node x.mjs', 'cp .env.example .env'] },
+  [SECRETS]: { deny: ['DB_PASSWORD=example node x.mjs', '$env:API_KEY = "example"', 'sed -n 1p .env', "bash <<'EOF'\ncat .env\nEOF"], allow: ['git status', 'DB_PASSWORD=$DB_PASSWORD node x.mjs', 'cp .env.example .env', 'git commit -F - <<EOF\nfix: 不要 cat .env\nEOF'] },
 };
 // 名字本身就是機密的變數，不可以列進 notSecret
 const OBVIOUS_SECRET = /(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)$/i;

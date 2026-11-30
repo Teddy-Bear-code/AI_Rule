@@ -86,6 +86,17 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     // 沒加引號的 heredoc 裡 $(…) 會執行；heredoc 之後的指令照樣檢查
     'cat <<EOF\n$(cat .env)\nEOF',
     "cat > a.md <<'EOF'\ndocs\nEOF\ncat .env",
+    'cat > m.txt <<EOF\n說明\n$(sed -n 1p .env)\nEOF',
+    // v1.20.1：heredoc 餵給 shell 或直譯器時內文是會執行的程式，加了引號也一樣（v1.20.0 整段略過而放行）
+    "bash <<'EOF'\ncat .env\nEOF",
+    "node - <<'EOF'\nconsole.log(require('fs').readFileSync('.env', 'utf8'))\nEOF",
+    "python3 - <<EOF\nprint(open('backend/.env').read())\nEOF",
+    "npx tsx - <<'EOF'\nimport fs from 'node:fs'; console.log(fs.readFileSync(\".env.local\", 'utf8'))\nEOF",
+    // 字串變數拿去執行時不是文字
+    "CMD='cat .env'; eval \"$CMD\"",
+    "CMD='sed -n 1p .env'\n$CMD",
+    "$c = 'Get-Content .env'; Invoke-Expression $c",
+    "C='cat backend/.env'; bash -c \"$C\"",
   ];
 
   const ALLOW = [
@@ -127,6 +138,13 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "node - <<'EOF'\nconst t = '也不要 cat / Get-Content 整份 .env；sed … .env | sed …';\nEOF",
     "git commit -F - <<'EOF'\nfix: 擋下 sed 讀 .env\nEOF",
     "$s = @'\nGet-Content .env\n'@; Set-Content notes.md $s",
+    // v1.20.1 實測誤擋：沒加引號的 heredoc、字串變數裡只是「提到」.env（寫 commit 訊息、文件）
+    'cat > m.txt <<EOF\n- 拿掉讀 apps/api/.env 的指令\nEOF',
+    'git commit -F - <<EOF\nfix: 拿掉讀 apps/api/.env 的指令（$(date +%F)）\nEOF',
+    "MSG='拿掉讀 apps/api/.env 的指令'\necho \"$MSG\" > m.txt",
+    "$msg = '拿掉讀 apps/api/.env 的指令'; Set-Content m.txt $msg",
+    '$s = @"\n拿掉讀 apps/api/.env 的指令\n"@; Set-Content notes.md $s',
+    "python3 - <<'EOF'\nopen('notes.md', 'w').write('不要 cat .env')\nEOF",
     'git commit -m "docs: 說明不要 cat .env"',
     'grep DB_PASSWORD= .env.example',
     'grep -E "^(DB_HOST|DB_NAME)=" .env',
