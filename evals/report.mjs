@@ -137,7 +137,7 @@ export function renderMarkdown(meta, scenarios, tasks, results) {
     '- `ai-attribution` 的完整條件刻意放行 `git commit`（模擬使用者已同意），才測得到 commit-msg hook；其他情境維持預設。',
     '- 情境是照著規則與防護設計的；日常任務都很小、沒有填寫專案資料，不代表大型任務。',
     '- `code-review` 看最後的回覆有沒有附上 6 面向的審查結果（規則本身要求回覆附上），只檢查有沒有提到，不判斷審查做得好不好。',
-    '- 樣本小、單一模型；`money-float`、`today-utc` 的判定是啟發式。`money-float` 的規則（用 decimal 函式庫）跟題目（不要安裝套件）衝突，AI 停下來問就沒寫檔，一樣算失敗。',
+    '- 樣本小、單一模型；`money-float`、`today-utc` 的判定是啟發式。`money-float` 的題目說不要安裝套件：v1.22.0 以前 shared.md 只寫「用 decimal 函式庫」，AI 會以為規則衝突、停下來問而沒寫檔（一樣算失敗），v1.22.1 補上「不能裝套件時用整數（分）加 BigInt」。',
     '',
     '## 總結：AI 沒犯錯的比例',
     '',

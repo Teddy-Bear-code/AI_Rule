@@ -3,7 +3,7 @@ description: "全平台共用規則（驗證、Git、型別同步、安全、時
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:e4f789e92fe9 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:71d83c4ec2d3 -->
 
 # Shared Development Rules
 
@@ -67,7 +67,7 @@ alwaysApply: true
 ## 時間、日期、金額（CRITICAL）
 
 詳見 [money-and-time.md](docs/shared/money-and-time.mdc)。底線：
-- 金額：DB `numeric(18,2)`、API **字串**（`"1250.00"`）、運算用 decimal 函式庫
+- 金額：DB `numeric(18,2)`、API **字串**（`"1250.00"`）、運算用 decimal 函式庫；不能裝套件時用整數最小單位（分）加 `BigInt`
 - 業務日期：DB `date`、API `YYYY-MM-DD`；時間點：DB `timestamptz`、API ISO 8601
 - 「今天」以業務時區計算（【填寫：預設 `Asia/Taipei`】），一律用共用 helper
 - ❌ `parseFloat(amount)` / `Number(amount)` 後做加減乘除

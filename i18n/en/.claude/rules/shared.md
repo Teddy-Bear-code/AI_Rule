@@ -64,7 +64,7 @@ Confirm you were asked → fetch to check the branch against the remote → veri
 ## Time, Dates, Money Amounts (CRITICAL)
 
 See [money-and-time.md](../docs/shared/money-and-time.md). The bottom line:
-- Money amounts: DB `numeric(18,2)`, API **string** (`"1250.00"`), calculate with a decimal library
+- Money amounts: DB `numeric(18,2)`, API **string** (`"1250.00"`), calculate with a decimal library; when you cannot install packages, use integer minor units (cents) with `BigInt`
 - Business dates: DB `date`, API `YYYY-MM-DD`; points in time: DB `timestamptz`, API ISO 8601
 - "Today" is calculated in the business time zone ([FILL IN: default `Asia/Taipei`]), always with the shared helper
 - ❌ `parseFloat(amount)` / `Number(amount)` followed by arithmetic

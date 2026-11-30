@@ -9,6 +9,20 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.22.1] - 2026-11-30
+
+### Fixed
+
+- **shared.md 的金額規則跟詳細文件不一致**：每次都載入的 shared.md 只寫「運算用 decimal 函式庫」，`money-and-time.md` 才有「不能裝套件時用整數最小單位（分）加 `BigInt`」。使用者說「不要安裝套件」時，AI 只讀到 shared.md，以為規則互相矛盾，就停下來問，不寫程式
+  - 起因：v1.22.0 的量化評估 money-float 情境，完整條件 3 次有 2 次沒寫出檔案；另外重現 4 次，有 2 次一樣，回覆都是「規則要求 decimal 函式庫，但你說不要裝套件，要選哪個？」
+  - shared.md 補上「不能裝套件時用整數最小單位（分）加 `BigInt`」（中英，同一行，總行數不變）
+  - 修正後 12 次：**0 次停下來問**，9 次寫對；另外 3 次先 `parseFloat` 再乘 100，違反的是原本就有的「❌ `parseFloat` 後做運算」規則
+  - `evals/RESULTS.md` 仍是 v1.22.0 的完整評估；`--only` 不能合併不同範本版本的結果，這次是另外用同一套判準驗證
+
+### 合併到既有專案時
+
+- `.claude/rules/shared.md`「時間、日期、金額」的金額那一行，照範本補上後半句
+
 ## [1.22.0] - 2026-11-30
 
 參考 Poteto 做法的第三批（最後一批）。實驗條件同 v1.20.0（Claude Code 2.1.169、haiku、隔離使用者全域規則）。

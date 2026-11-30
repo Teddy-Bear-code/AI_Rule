@@ -64,7 +64,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 ## 時間、日期、金額（CRITICAL）
 
 詳見 [money-and-time.md](../docs/shared/money-and-time.md)。底線：
-- 金額：DB `numeric(18,2)`、API **字串**（`"1250.00"`）、運算用 decimal 函式庫
+- 金額：DB `numeric(18,2)`、API **字串**（`"1250.00"`）、運算用 decimal 函式庫；不能裝套件時用整數最小單位（分）加 `BigInt`
 - 業務日期：DB `date`、API `YYYY-MM-DD`；時間點：DB `timestamptz`、API ISO 8601
 - 「今天」以業務時區計算（【填寫：預設 `Asia/Taipei`】），一律用共用 helper
 - ❌ `parseFloat(amount)` / `Number(amount)` 後做加減乘除
