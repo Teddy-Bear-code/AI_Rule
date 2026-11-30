@@ -8,7 +8,9 @@
  *   node scripts/trust.mjs up|down                 信任階梯升一級 / 降一級
  *   node scripts/trust.mjs check                   檢查 trust.json、執行 checkCommand（pre-commit 會呼叫）
  *   node scripts/trust.mjs verdict <PR> PASS|FAIL [--head <sha>]   記錄獨立 reviewer 對這個 PR 的結果
- *   node scripts/trust.mjs merge <PR>              符合條件才設定 auto-merge（GitHub：gh pr merge；GitLab：glab mr merge），否則列出原因
+ *   node scripts/trust.mjs merge <PR>              符合條件才 merge（GitHub：等 required checks 通過、head 沒變才 gh pr merge；GitLab：glab mr merge 設定 auto-merge），否則列出原因
+ *   node scripts/trust.mjs sample [N]              隨機挑 N 個（預設 3）agent 做的 merge / commit 讓使用者抽查
+ *   node scripts/trust.mjs sampled <sha|pr7> OK|BAD [說明]   記錄抽查結果（agent 記的 OK 不算證據）
  *   node scripts/trust.mjs record-commit           post-commit hook 呼叫：記下這個 commit 是不是 agent 做的
  *
  * 證據記在 .git/trust-ledger.jsonl：不進版控、同一個 repo 的 worktree 共用。
@@ -150,11 +152,17 @@ export function evidence(ledger, revertedText = '') {
   const commits = recent.filter((e) => e.type === 'commit' && e.agent);
   const reverted = commits.filter((c) => [...revertedText.matchAll(/This reverts commit ([0-9a-f]{7,40})/g)].some((m) => c.sha.startsWith(m[1]) || m[1].startsWith(c.sha)));
   const failedChecks = recent.filter((e) => e.type === 'check' && e.agent && e.ok === false).length; // ok: null 是相依沒裝而略過
-  return { since, agentCommits: commits.length, reverted: reverted.map((c) => c.sha), failedChecks };
+  // 抽樣是人的工作：agent 自己記的 OK 不算；BAD 誰記的都算（寧可保守）
+  const samples = recent.filter((e) => e.type === 'sample');
+  const samplesOk = samples.filter((e) => e.result === 'OK' && !e.agent).length;
+  const samplesBad = samples.filter((e) => e.result === 'BAD').map((e) => e.ref);
+  const lastSample = samples.filter((e) => !e.agent).at(-1)?.at ?? null;
+  return { since, agentCommits: commits.length, reverted: reverted.map((c) => c.sha), failedChecks, samplesOk, samplesBad, lastSample };
 }
 
 export function suggestion(config, ev) {
   if (ev.reverted.length && config.mode !== 'strict') return `agent 的 commit 被 revert 了 ${ev.reverted.length} 次：建議降一級（node scripts/trust.mjs down，全自動改 ladder） / agent commits were reverted: consider going down a level`;
+  if (ev.samplesBad?.length && config.mode !== 'strict') return `抽樣抽到 ${ev.samplesBad.length} 個有問題（${ev.samplesBad.map((r) => r.slice(0, 7)).join('、')}）：建議降一級（node scripts/trust.mjs down），並把那一類錯誤寫成檢查 / spot checks found problems: consider going down a level and turn that kind of mistake into a check`;
   if (config.mode !== 'ladder' || config.level >= 3) return null;
   const need = config.level === 1 ? config.promote.toL2.agentCommits : config.promote.toL3.agentCommits;
   if (ev.agentCommits >= need) return `已有 ${ev.agentCommits} 個 agent commit、沒有被 revert：可以考慮升級（node scripts/trust.mjs up） / enough clean agent commits: consider going up`;
@@ -162,6 +170,73 @@ export function suggestion(config, ev) {
 }
 
 const revertedText = (root) => git(root, ['log', '--all', '--format=%B']) ?? '';
+
+// ── 抽樣（trust-ladder.md「每天抽樣」：人的工作從「每筆都看」變成「抽樣、修環境」）──
+// PR / MR 寫成 pr7：shell 裡 #7 會被當成註解
+const SAMPLE_REF = /^(pr\d+|[0-9a-f]{7,40})$/i;
+const isSha = (r) => /^[0-9a-f]+$/i.test(r);
+const sameRef = (a, b) => a === b || (isSha(a) && isSha(b) && (a.startsWith(b) || b.startsWith(a)));
+
+/** 可以抽查的：目前等級以來 agent 的 merge（每個 PR 一次）與 commit，抽過的不算；merge 排前面 */
+export function sampleCandidates(ledger) {
+  const recent = ledger.slice(ledger.findLastIndex((e) => e.type === 'mode') + 1);
+  const done = recent.filter((e) => e.type === 'sample').map((e) => e.ref);
+  const items = new Map();
+  for (const e of recent) if (e.type === 'merge') items.set(`pr${e.pr}`, { ref: `pr${e.pr}`, kind: 'merge', head: e.head });
+  for (const e of recent) if (e.type === 'commit' && e.agent) items.set(e.sha, { ref: e.sha, kind: 'commit' });
+  return [...items.values()].filter((x) => !done.some((d) => sameRef(d, x.ref)));
+}
+
+const shuffle = (list, rand) => {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+/** 隨機挑 n 個，merge 優先（merge 進 main 的才是使用者會碰到的） */
+export const pickSamples = (candidates, n, rand = Math.random) =>
+  [...shuffle(candidates.filter((c) => c.kind === 'merge'), rand), ...shuffle(candidates.filter((c) => c.kind === 'commit'), rand)].slice(0, n);
+
+/** L2 以上（agent 自己 commit、merge）而且有東西可抽，24 小時內沒有人抽樣過就提醒 */
+export function sampleReminder(config, ev, candidateCount, now = new Date()) {
+  if (!checkRequired(config) || candidateCount === 0) return null;
+  if (ev.lastSample && now - new Date(ev.lastSample) < 24 * 60 * 60 * 1000) return null;
+  return `今天還沒抽樣：有 ${candidateCount} 個 agent 做的 commit / merge 可以抽查（node scripts/trust.mjs sample） / no spot check in the last 24 hours`;
+}
+
+function sample(root, n) {
+  const count = n === undefined ? 3 : Number(n);
+  if (!Number.isInteger(count) || count < 1) return fail(['用法 / Usage：node scripts/trust.mjs sample [個數，預設 3]']);
+  const candidates = sampleCandidates(readLedger(root));
+  if (!candidates.length) {
+    say('沒有可以抽查的：目前等級以來 agent 做的 commit / merge 都抽過了，或還沒有 / nothing to spot-check');
+    return 0;
+  }
+  const picked = pickSamples(candidates, count);
+  say(`抽查這 ${picked.length} 個（還有 ${candidates.length} 個沒抽過）：像使用者一樣實際操作，不是只看 diff / spot-check these by using the app, not just reading the diff`);
+  for (const p of picked) {
+    if (p.kind === 'merge') say(`  - ${p.ref}：PR / MR #${p.ref.slice(2)}（merge 時的 head ${String(p.head ?? '?').slice(0, 7)}）`);
+    else say(`  - ${git(root, ['log', '-1', '--format=%h %s', p.ref]) ?? `${p.ref.slice(0, 7)}（這個 clone 找不到，可能在別的分支或被改寫） / not found here`}`);
+  }
+  say(
+    '',
+    '看完記下結果 / record the result：node scripts/trust.mjs sampled <sha 或 pr編號> OK|BAD [說明]',
+    'BAD → revert 或修好，並把那一類錯誤寫成檢查（lint、型別、測試），不是只修這一次 / BAD → revert or fix it, and turn that kind of mistake into a check',
+  );
+  return 0;
+}
+
+function sampled(root, [ref, result, ...note]) {
+  if (!SAMPLE_REF.test(ref ?? '') || !['OK', 'BAD'].includes(result)) return fail(['用法 / Usage：node scripts/trust.mjs sampled <sha 或 pr編號（例 pr7）> OK|BAD [說明]']);
+  const full = isSha(ref) ? (git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) ?? ref.toLowerCase()) : ref.toLowerCase();
+  const agent = agentOf();
+  appendLedger({ type: 'sample', ref: full, result, note: note.join(' ') || undefined, agent }, root);
+  say(`✓ 已記錄 ${full.slice(0, 7)} 的抽查結果：${result} / recorded`);
+  if (agent && result === 'OK') say('⚠️ agent 記的 OK 不算進證據：抽樣是使用者的工作 / an OK recorded by an agent does not count as evidence');
+  return 0;
+}
 
 function runCheckCommand(root, command) {
   const r = spawnSync(command, { cwd: root, shell: true, stdio: 'inherit', timeout: 15 * 60 * 1000, windowsHide: true });
@@ -181,9 +256,10 @@ export function prerequisites(root, config, target, { run = runCheckCommand } = 
   add(ciRunsChecks(root, forge), forge === 'gitlab'
     ? 'CI 跑範本的檢查（.gitlab-ci.yml include 了 .gitlab/ci/trust-checks.yml），每個 MR 都會跑 / CI runs the checks on every MR'
     : 'CI 有 workflow（.github/workflows/），每個 PR 都會跑檢查 / CI runs checks on every PR');
-  add(branchProtected(root, forge), forge === 'gitlab'
+  const bp = branchProtected(root, forge);
+  add(bp.ok, forge === 'gitlab'
     ? 'GitLab 的 main 是 protected branch，而且開了 Pipelines must succeed / main is protected and pipelines must succeed'
-    : 'GitHub 的 main 有 branch protection（CI 必須通過、protectedPaths 要 CODEOWNERS 審、admin 也不能繞過） / main has branch protection');
+    : `GitHub 的 main 有 branch protection（CI 必須通過、protectedPaths 要 CODEOWNERS 審、admin 也不能繞過）${bp.missing?.length ? `；缺：${bp.missing.join('、')}` : ''}${bp.note ? `；${bp.note}` : ''} / main has branch protection that really blocks`);
   if (target.mode === 'auto') add(config.mainAutoDeploys !== null, `mainAutoDeploys 已填寫：${config.mainAutoDeploys} / mainAutoDeploys is set`);
   add(null, '你自己做過一次這類工作，或看 agent 做過一次，知道「好」長什麼樣 / you did this kind of work once yourself, or watched an agent do it');
   add(null, '讀過幾份 agent 的對話紀錄，重複出現的錯誤已經變成檢查（lint、型別、測試） / repeated agent mistakes have become checks');
@@ -199,22 +275,43 @@ function ciRunsChecks(root, forge) {
   return fs.existsSync(wf) && fs.readdirSync(wf).some((f) => /\.ya?ml$/.test(f));
 }
 
-/** main 有沒有保護；查不到（沒安裝 CLI、沒登入、離線）回傳 null，讓使用者自己確認 */
+const notFound = (e) => /\b404\b|Not Found|Branch not protected/i.test(e.message);
+
+/**
+ * main 的保護真的擋得住嗎：{ ok: true / false / null, missing: [缺的設定], note }；查不到（沒安裝 CLI、沒登入、離線）ok 是 null，讓使用者自己確認。
+ * GitHub 要看內容，不能只看「有沒有 protection」（2026-11-30 實測：沒要求 CI、admin 可以繞過的保護原本也打勾，auto-merge 就不用等 CI）
+ */
 function branchProtected(root, forge) {
   try {
     if (forge === 'gitlab') {
       const project = JSON.parse(forgeCli(root, forge, ['api', 'projects/:id']));
       const branch = encodeURIComponent(project.default_branch);
       forgeCli(root, forge, ['api', `projects/:id/protected_branches/${branch}`]);
-      return project.only_allow_merge_if_pipeline_succeeds === true;
+      return { ok: project.only_allow_merge_if_pipeline_succeeds === true };
     }
-    if (forge !== 'github') return null;
+    if (forge !== 'github') return { ok: null };
     const { nameWithOwner, defaultBranchRef } = JSON.parse(forgeCli(root, forge, ['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef']));
-    forgeCli(root, forge, ['api', `repos/${nameWithOwner}/branches/${defaultBranchRef.name}/protection`, '--silent']);
-    return true;
+    const base = `repos/${nameWithOwner}`;
+    let p;
+    try {
+      p = JSON.parse(forgeCli(root, forge, ['api', `${base}/branches/${defaultBranchRef.name}/protection`]));
+    } catch (e) {
+      if (!notFound(e)) throw e;
+      // 沒有傳統的 branch protection：可能用 Rulesets。rules 查得到有沒有 required checks，查不到誰能繞過
+      const rules = JSON.parse(forgeCli(root, forge, ['api', `${base}/rules/branches/${defaultBranchRef.name}`]));
+      return rules.some((r) => r.type === 'required_status_checks')
+        ? { ok: null, note: '用 Rulesets：請確認 Bypass list 沒有 admin / uses Rulesets: confirm admins are not in the bypass list' }
+        : { ok: false };
+    }
+    const checks = p.required_status_checks;
+    const missing = [];
+    if (!(checks?.contexts?.length || checks?.checks?.length)) missing.push('必須通過的 status check（Require status checks，選 CI 的 job）');
+    if (p.enforce_admins?.enabled !== true) missing.push('admin 也不能繞過（Do not allow bypassing）');
+    const codeowners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].some((f) => fs.existsSync(path.join(root, f)));
+    if (codeowners && p.required_pull_request_reviews?.require_code_owner_reviews !== true) missing.push('Code Owners 審查（Require review from Code Owners）');
+    return { ok: missing.length === 0, missing };
   } catch (e) {
-    // 404（沒有保護）回傳 false；其他錯誤（沒安裝、沒登入）無法判斷
-    return /\b404\b|Not Found|Branch not protected/i.test(e.message) ? false : null;
+    return { ok: notFound(e) ? false : null };
   }
 }
 
@@ -281,17 +378,20 @@ function afterSwitch(target) {
 
 function status(root) {
   const { config, problems } = readConfig(root);
-  const ev = evidence(readLedger(root), revertedText(root));
-  const free = { strict: '沒有（commit、push 都先問） / none', ladder: { 1: '沒有（commit、push 都先問；開始累積證據） / none (collecting evidence)', 2: 'commit、push 到非 main 分支、開 PR / commit, push to non-main branches, open PRs', 3: 'L2 + 低風險 PR 的 merge（node scripts/trust.mjs merge） / L2 + merging low-risk PRs' }, auto: 'one-way door 以外全部 / everything except one-way doors' };
+  const ledger = readLedger(root);
+  const ev = evidence(ledger, revertedText(root));
+  const free ={ strict: '沒有（commit、push 都先問） / none', ladder: { 1: '沒有（commit、push 都先問；開始累積證據） / none (collecting evidence)', 2: 'commit、push 到非 main 分支、開 PR / commit, push to non-main branches, open PRs', 3: 'L2 + 低風險 PR 的 merge（node scripts/trust.mjs merge） / L2 + merging low-risk PRs' }, auto: 'one-way door 以外全部 / everything except one-way doors' };
   say(
     `模式 / Mode：${label(config)}${ev.since ? `（${ev.since.slice(0, 10)} 起 / since）` : ''}`,
     `不用問就能做 / No confirmation needed：${config.mode === 'ladder' ? free.ladder[config.level] : free[config.mode]}`,
     'one-way door：一律停下（Claude Code 先問、Cursor 擋下） / always stops',
-    `證據 / Evidence：agent commit ${ev.agentCommits} 個、被 revert ${ev.reverted.length} 次、檢查失敗 ${ev.failedChecks} 次`,
+    `證據 / Evidence：agent commit ${ev.agentCommits} 個、被 revert ${ev.reverted.length} 次、檢查失敗 ${ev.failedChecks} 次、抽樣 OK ${ev.samplesOk} 個 / BAD ${ev.samplesBad.length} 個`,
     `checkCommand：${config.checkCommand || '（沒填，改完程式不會自動檢查） / not set'}`,
   );
   const s = suggestion(config, ev);
   if (s) say(`建議 / Suggestion：${s}`);
+  const reminder = sampleReminder(config, ev, sampleCandidates(ledger).length);
+  if (reminder) say(`提醒 / Reminder：${reminder}`);
   if (gitHooksActive(root) === false) say(`⚠️ ${HOOKS_HINT}`);
   problems.forEach((p) => console.error(`✗ ${p}`));
   return problems.length ? 1 : 0;
@@ -327,13 +427,13 @@ function check(root) {
 
 // ── GitHub / GitLab（PR = GitLab 的 MR）──
 // TRUST_GH_BIN / TRUST_GLAB_BIN：指到一支 node 腳本代替 gh / glab，只給測試用（回傳假的 PR 資料、記錄收到的參數）
-function forgeCli(root, forge, args) {
+function forgeCli(root, forge, args, { timeout = 60000 } = {}) {
   const name = forge === 'gitlab' ? 'glab' : 'gh';
   // 靜態讀取：Expo 的 ESLint（expo/no-dynamic-env-var）不接受 process.env[動態名稱]（2026-11-29 實測）
   const fake = forge === 'gitlab' ? process.env.TRUST_GLAB_BIN : process.env.TRUST_GH_BIN;
   const r = fake
-    ? spawnSync(process.execPath, [fake, ...args], { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true })
-    : spawnSync(name, args, { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    ? spawnSync(process.execPath, [fake, ...args], { cwd: root, encoding: 'utf8', timeout, windowsHide: true })
+    : spawnSync(name, args, { cwd: root, encoding: 'utf8', timeout, windowsHide: true });
   if (r.error?.code === 'ENOENT') throw new Error(`找不到 ${name}，請先安裝並登入（${forge === 'gitlab' ? 'glab auth login' : 'gh auth login'}） / ${name} is not installed`);
   if (r.status !== 0) throw new Error(`${name} ${args.join(' ')}：${(r.stderr || r.stdout || '').trim()}`);
   return r.stdout.trim();
@@ -377,6 +477,26 @@ function verdict(root, [pr, result], head) {
   return 0;
 }
 
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * 等 required checks 跑完：通過回傳 null，否則回傳錯誤訊息。
+ * PR 剛開時 GitHub 還沒登記 checks，gh pr checks 直接回「no checks reported」（2026-11-30 實測）→ 每 10 秒再看一次，最多 2 分鐘
+ * TRUST_POLL_MS：只給測試用，縮短等待
+ */
+function waitForChecks(root, forge, pr) {
+  const poll = Number(process.env.TRUST_POLL_MS) || 10000;
+  for (let i = 0; ; i++) {
+    try {
+      forgeCli(root, forge, ['pr', 'checks', pr, '--required', '--watch', '--fail-fast'], { timeout: 30 * 60 * 1000 });
+      return null;
+    } catch (e) {
+      if (!/no (required )?checks reported/i.test(e.message) || i >= 12) return e.message;
+      sleep(poll);
+    }
+  }
+}
+
 function merge(root, pr) {
   if (!/^\d+$/.test(pr ?? '')) return fail(['用法 / Usage：node scripts/trust.mjs merge <PR 編號>']);
   const { config, problems } = readConfig(root);
@@ -385,10 +505,24 @@ function merge(root, pr) {
   const info = prInfo(root, forge, pr);
   const decision = decideMerge(config, info, readLedger(root).filter((e) => e.type === 'verdict'));
   if (!decision.ok) return fail([`PR #${pr} 不能自動 merge，請列進「等你決定」 / PR #${pr} cannot be merged automatically; list it under "waiting on you":`, ...decision.reasons.map((r) => `  - ${r}`)]);
-  // 鎖定驗證過的 head：檢查完到 merge 之間又有新的 commit，平台會拒絕，不會合進沒驗證過的程式
-  forgeCli(root, forge, forge === 'gitlab' ? ['mr', 'merge', pr, '--auto-merge', '--squash', '--sha', info.headRefOid, '--yes'] : ['pr', 'merge', pr, '--auto', '--squash', '--match-head-commit', info.headRefOid]);
+  if (forge === 'gitlab') {
+    // 鎖定驗證過的 head（--sha）。沒有在真的 GitLab 實測過：GitHub 的 auto-merge 實測會合併設定之後才 push 的 commit
+    forgeCli(root, forge, ['mr', 'merge', pr, '--auto-merge', '--squash', '--sha', info.headRefOid, '--yes']);
+    appendLedger({ type: 'merge', pr: Number(pr), head: info.headRefOid, forge, agent: agentOf() }, root);
+    say(`✓ MR !${pr} 已設定 auto-merge（GitLab 的 pipeline 通過後才會真的合併） / auto-merge armed`);
+    return 0;
+  }
+  // GitHub 不用 auto-merge：2026-11-30 在真的 GitHub 實測，設定之後才 push 的 commit（reviewer 沒看過）也會被合併，
+  // --match-head-commit 只在設定當下檢查。改成等 required checks 跑完、確認 head 還是驗證過的那個，再直接 merge；
+  // 直接 merge 時 --match-head-commit 由 GitHub 在合併當下比對，head 變了就拒絕
+  say(`等 PR #${pr} 的 required checks 跑完再 merge（可能要幾分鐘） / waiting for the required checks before merging`);
+  const failed = waitForChecks(root, forge, pr);
+  if (failed) return fail([`PR #${pr} 的 required checks 沒有通過（或 main 沒設定 required checks），不 merge / required checks did not pass:`, `  ${failed.slice(0, 300)}`]);
+  const now = prInfo(root, forge, pr);
+  if (now.headRefOid !== info.headRefOid) return fail([`PR #${pr} 在等 checks 的時候有新的 commit（${String(now.headRefOid).slice(0, 7)}），reviewer 沒驗證過，不 merge；請重新驗證 / PR #${pr} got a new commit while waiting; re-verify it`]);
+  forgeCli(root, forge, ['pr', 'merge', pr, '--squash', '--match-head-commit', info.headRefOid]);
   appendLedger({ type: 'merge', pr: Number(pr), head: info.headRefOid, forge, agent: agentOf() }, root);
-  say(`✓ PR #${pr} 已設定 auto-merge（${forge === 'gitlab' ? 'GitLab 的 pipeline' : 'GitHub 的 required checks'} 通過後才會真的合併） / auto-merge armed`);
+  say(`✓ PR #${pr} 已 merge（${info.headRefOid.slice(0, 7)}，required checks 通過） / merged`);
   return 0;
 }
 
@@ -416,7 +550,9 @@ function main(argv) {
   if (cmd === 'verdict') return verdict(ROOT, rest, head);
   if (cmd === 'merge') return merge(ROOT, rest[0]);
   if (cmd === 'record-commit') return recordCommit(ROOT);
-  return fail([`不認得的指令 / Unknown command：${cmd}（可用：status、strict、ladder、auto、up、down、check、verdict、merge）`]);
+  if (cmd === 'sample') return sample(ROOT, rest[0]);
+  if (cmd === 'sampled') return sampled(ROOT, rest);
+  return fail([`不認得的指令 / Unknown command：${cmd}（可用：status、strict、ladder、auto、up、down、check、verdict、merge、sample、sampled）`]);
 }
 
 /** 直接執行（不是被 import）；路徑經過 symlink 時也算（macOS 的 /var 是 /private/var 的 symlink，Node 回報的是真實路徑） */

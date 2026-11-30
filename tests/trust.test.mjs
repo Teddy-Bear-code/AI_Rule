@@ -87,6 +87,41 @@ describe('trust.mjs：判斷邏輯', () => {
     assert.match(trust.suggestion(CONFIG({ mode: 'ladder', level: 1 }), { ...ev, reverted: [], agentCommits: 3 }), /還差 7 個/);
   });
 
+  test('抽樣：只抽目前等級以來 agent 的 merge 與 commit、抽過的不再抽、merge 優先', () => {
+    const l = [
+      { type: 'commit', sha: 'aaaa1111', agent: 'claude' },
+      { type: 'mode', mode: 'ladder', level: 3, at: '2026-11-29T00:00:00Z' },
+      { type: 'commit', sha: 'bbbb2222', agent: 'claude' },
+      { type: 'commit', sha: 'cccc3333', agent: null },
+      { type: 'commit', sha: 'dddd4444', agent: 'cursor' },
+      { type: 'merge', pr: 7, head: 'eeee5555' },
+      { type: 'merge', pr: 7, head: 'eeee5555' },
+      { type: 'merge', pr: 8, head: 'ffff6666' },
+      { type: 'sample', ref: 'dddd444', result: 'OK', agent: null },
+    ];
+    const c = trust.sampleCandidates(l);
+    assert.deepEqual(c.map((x) => x.ref), ['pr7', 'pr8', 'bbbb2222'], '切換前的、人做的、抽過的（短 sha 也認得）都不算；同一個 PR 只算一次');
+    assert.deepEqual(trust.pickSamples(c, 2, () => 0).map((x) => x.ref).sort(), ['pr7', 'pr8'], 'merge 優先');
+    assert.equal(trust.pickSamples(c, 5).length, 3);
+    assert.deepEqual(trust.sampleCandidates([...l, { type: 'sample', ref: 'pr7', result: 'BAD', agent: null }]).map((x) => x.ref), ['pr8', 'bbbb2222']);
+  });
+
+  test('抽樣的證據：OK 只算人記的、BAD 誰記的都算；BAD 建議降級；L2 以上當天沒抽樣會提醒', () => {
+    const base = [{ type: 'mode', mode: 'ladder', level: 2, at: '2026-11-29T00:00:00Z' }, { type: 'commit', sha: 'bbbb2222', agent: 'claude' }];
+    const ok = trust.evidence([...base, { type: 'sample', ref: 'bbbb2222', result: 'OK', agent: null, at: '2026-11-30T01:00:00Z' }, { type: 'sample', ref: 'cccc3333', result: 'OK', agent: 'claude' }]);
+    assert.equal(ok.samplesOk, 1, 'agent 自己記的 OK 不算');
+    assert.equal(ok.lastSample, '2026-11-30T01:00:00Z');
+    const bad = trust.evidence([...base, { type: 'sample', ref: 'bbbb2222', result: 'BAD', agent: 'claude', note: '按鈕沒反應' }]);
+    assert.deepEqual(bad.samplesBad, ['bbbb2222']);
+    assert.match(trust.suggestion(CONFIG({ mode: 'ladder', level: 2 }), bad), /抽樣.*降一級/);
+    assert.equal(trust.suggestion(CONFIG({ mode: 'strict' }), bad), null, 'strict 沒有可以降的');
+    const now = new Date('2026-11-30T12:00:00Z');
+    assert.match(trust.sampleReminder(CONFIG({ mode: 'ladder', level: 2 }), trust.evidence(base), 1, now), /今天還沒抽樣/);
+    assert.equal(trust.sampleReminder(CONFIG({ mode: 'ladder', level: 2 }), ok, 1, now), null, '24 小時內抽過');
+    assert.equal(trust.sampleReminder(CONFIG({ mode: 'ladder', level: 1 }), trust.evidence(base), 1, now), null, 'L1 每個 commit 都經過使用者');
+    assert.equal(trust.sampleReminder(CONFIG({ mode: 'auto' }), trust.evidence(base), 0, now), null, '沒有可以抽的');
+  });
+
   test('agent 的判斷：Claude Code 帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT', () => {
     assert.equal(trust.agentOf({ CLAUDECODE: '1' }), 'claude');
     assert.equal(trust.agentOf({ CURSOR_AGENT: '1' }), 'cursor');
@@ -221,6 +256,28 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
     assert.match(cli(dir, ['merge']).out, /用法/);
     assert.match(cli(dir, ['nope']).out, /不認得的指令/);
   });
+
+  test('sample / sampled：列出要抽查的 commit；記下結果，BAD 讓 status 建議降級；參數錯誤說明用法', (t) => {
+    const dir = repo(t);
+    assert.match(cli(dir, ['sample']).out, /沒有可以抽查的/);
+    cli(dir, ['ladder']);
+    fs.writeFileSync(path.join(dir, 'a.txt'), '1');
+    git(dir, 'add', 'a.txt');
+    git(dir, 'commit', '-qm', 'feat: 加上 a');
+    cli(dir, ['record-commit'], { CLAUDECODE: '1' });
+    const sha = git(dir, 'rev-parse', 'HEAD').stdout.trim();
+    const r = cli(dir, ['sample']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`${sha.slice(0, 7)} feat: 加上 a`));
+    assert.match(r.out, /sampled/);
+    assert.match(cli(dir, ['sampled', 'xyz', 'OK']).out, /用法/);
+    assert.match(cli(dir, ['sampled', sha.slice(0, 7), 'MAYBE']).out, /用法/);
+    const s = cli(dir, ['sampled', sha.slice(0, 7), 'BAD', '按鈕沒反應']);
+    assert.equal(s.code, 0, s.out);
+    assert.deepEqual([ledger(dir).at(-1).type, ledger(dir).at(-1).result, ledger(dir).at(-1).note, ledger(dir).at(-1).agent], ['sample', 'BAD', '按鈕沒反應', null]);
+    assert.match(cli(dir, []).out, /抽樣.*降一級/);
+    assert.match(cli(dir, ['sample']).out, /沒有可以抽查的/, '抽過的不再抽');
+  });
 });
 
 describe('git hooks 沒啟用的提醒（SessionStart、trust.mjs）', { skip: !gitAvailable() && '沒有 git' }, () => {
@@ -251,11 +308,28 @@ describe('git hooks 沒啟用的提醒（SessionStart、trust.mjs）', { skip: !
 
 describe('trust.mjs：GitHub / GitLab', { skip: !gitAvailable() && '沒有 git' }, () => {
   // 假的 gh / glab：依前兩個參數回傳預先準備的輸出，並記下收到的參數；沒準備的回 404
+  // 輸出是陣列時依序回傳（最後一個重複）；{ exit, stderr } 模擬失敗
   const fake = (t, responses) => {
     const dir = makeEmptyDir(t);
     const bin = path.join(dir, 'fake-forge.mjs');
     fs.writeFileSync(path.join(dir, 'responses.json'), JSON.stringify(responses));
-    fs.writeFileSync(bin, `import fs from 'node:fs';\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(path.join(dir, 'log.jsonl'))}, JSON.stringify(args) + '\\n');\nconst r = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'responses.json'))}, 'utf8'))[args.slice(0, 2).join(' ')];\nif (r === undefined) { console.error('HTTP 404 Not Found'); process.exit(1); }\nprocess.stdout.write(r);\n`);
+    const file = (n) => JSON.stringify(path.join(dir, n));
+    fs.writeFileSync(bin, `import fs from 'node:fs';
+const args = process.argv.slice(2);
+fs.appendFileSync(${file('log.jsonl')}, JSON.stringify(args) + '\\n');
+const key = args.slice(0, 2).join(' ');
+let r = JSON.parse(fs.readFileSync(${file('responses.json')}, 'utf8'))[key];
+if (Array.isArray(r)) {
+  const counts = fs.existsSync(${file('counts.json')}) ? JSON.parse(fs.readFileSync(${file('counts.json')}, 'utf8')) : {};
+  const n = counts[key] ?? 0;
+  counts[key] = n + 1;
+  fs.writeFileSync(${file('counts.json')}, JSON.stringify(counts));
+  r = r[Math.min(n, r.length - 1)];
+}
+if (r === undefined) { console.error('HTTP 404 Not Found'); process.exit(1); }
+if (typeof r === 'object') { console.error(r.stderr ?? ''); process.exit(r.exit ?? 1); }
+process.stdout.write(r);
+`);
     const log = () => (fs.existsSync(path.join(dir, 'log.jsonl')) ? fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
     return { bin, log };
   };
@@ -309,15 +383,44 @@ describe('trust.mjs：GitHub / GitLab', { skip: !gitAvailable() && '沒有 git' 
     assert.ok(!f.log().some((a) => a[1] === 'merge'), 'merge 不應該被呼叫');
   });
 
-  test('GitHub：檔案清單用 gh pr diff --name-only（不受 API 筆數上限影響），merge 鎖定 --match-head-commit', (t) => {
+  test('GitHub：檔案清單用 gh pr diff --name-only（不受 API 筆數上限影響）；等 required checks 通過再直接 merge，鎖定 --match-head-commit', (t) => {
     const dir = repo(t);
     setTrust(dir, { mode: 'ladder', level: 3, forge: 'github' });
-    const f = fake(t, { 'pr view': JSON.stringify({ number: 3, state: 'OPEN', headRefOid: HEAD }), 'pr diff': 'docs/a.md\ntests/x.test.ts\n', 'pr merge': '' });
+    const f = fake(t, { 'pr view': JSON.stringify({ number: 3, state: 'OPEN', headRefOid: HEAD }), 'pr diff': 'docs/a.md\ntests/x.test.ts\n', 'pr checks': '', 'pr merge': '' });
     const env = { TRUST_GH_BIN: f.bin };
     cli(dir, ['verdict', '3', 'PASS'], env);
     const r = cli(dir, ['merge', '3'], env);
     assert.equal(r.code, 0, r.out);
-    assert.deepEqual(f.log().at(-1), ['pr', 'merge', '3', '--auto', '--squash', '--match-head-commit', HEAD]);
+    const log = f.log();
+    assert.deepEqual(log.find((a) => a[1] === 'checks'), ['pr', 'checks', '3', '--required', '--watch', '--fail-fast']);
+    assert.deepEqual(log.at(-1), ['pr', 'merge', '3', '--squash', '--match-head-commit', HEAD]);
+    assert.ok(!log.some((a) => a.includes('--auto')), '不用 auto-merge');
+  });
+
+  // 2026-11-30 在真的 GitHub 實測：auto-merge 設好之後才 push 的 commit（reviewer 沒看過）也被合併進 main
+  test('GitHub：checks 沒通過、或等 checks 的時候 PR 有新的 commit → 不 merge', (t) => {
+    const dir = repo(t);
+    setTrust(dir, { mode: 'ladder', level: 3, forge: 'github' });
+    const view = (head) => JSON.stringify({ number: 3, state: 'OPEN', headRefOid: head });
+    const failed = fake(t, { 'pr view': view(HEAD), 'pr diff': 'docs/a.md\n', 'pr checks': { exit: 1, stderr: 'checks\tfail' }, 'pr merge': '' });
+    cli(dir, ['verdict', '3', 'PASS', '--head', HEAD], { TRUST_GH_BIN: failed.bin });
+    const r1 = cli(dir, ['merge', '3'], { TRUST_GH_BIN: failed.bin });
+    assert.equal(r1.code, 1);
+    assert.match(r1.out, /required checks 沒有通過/);
+    assert.ok(!failed.log().some((a) => a[1] === 'merge'), 'checks 失敗不應該 merge');
+    // 2026-11-30 實測：PR 剛開時 GitHub 還沒登記 checks，gh pr checks --watch 直接結束 → 要等 checks 出現
+    const late = fake(t, { 'pr view': view(HEAD), 'pr diff': 'docs/a.md\n', 'pr checks': [{ exit: 1, stderr: "no checks reported on the 'docs/a' branch" }, ''], 'pr merge': '' });
+    const r3 = cli(dir, ['merge', '3'], { TRUST_GH_BIN: late.bin, TRUST_POLL_MS: '10' });
+    assert.equal(r3.code, 0, r3.out);
+    assert.equal(late.log().filter((a) => a[1] === 'checks').length, 2, '等 checks 出現後再看一次');
+    const none = fake(t, { 'pr view': view(HEAD), 'pr diff': 'docs/a.md\n', 'pr checks': { exit: 1, stderr: 'no required checks reported' }, 'pr merge': '' });
+    assert.match(cli(dir, ['merge', '3'], { TRUST_GH_BIN: none.bin, TRUST_POLL_MS: '1' }).out, /required checks 沒有通過/, '一直沒有 checks（main 沒設 required checks）');
+    assert.ok(!none.log().some((a) => a[1] === 'merge'));
+    const moved = fake(t, { 'pr view': [view(HEAD), view('b'.repeat(40))], 'pr diff': 'docs/a.md\n', 'pr checks': '', 'pr merge': '' });
+    const r2 = cli(dir, ['merge', '3'], { TRUST_GH_BIN: moved.bin });
+    assert.equal(r2.code, 1);
+    assert.match(r2.out, /有新的 commit/);
+    assert.ok(!moved.log().some((a) => a[1] === 'merge'), 'head 變了不應該 merge');
   });
 
   test('判斷不出平台 → 請使用者在 trust.json 設 forge；找不到 glab → 說明要安裝', (t) => {
@@ -340,6 +443,32 @@ describe('trust.mjs：GitHub / GitLab', { skip: !gitAvailable() && '沒有 git' 
     assert.equal(item(/protected branch/), true);
     process.env.TRUST_GLAB_BIN = fake(t, { 'api projects/:id': JSON.stringify({ default_branch: 'main', only_allow_merge_if_pipeline_succeeds: true }) }).bin;
     assert.equal(item(/protected branch/), false, 'main 沒有保護（404）');
+  });
+
+  // 2026-11-30 在真的 GitHub 實測：沒要求 CI、admin 可以繞過的保護原本也打勾（只檢查「有沒有 protection」）
+  test('GitHub 前置條件：branch protection 要真的擋得住（CI 必須通過、admin 不能繞過、有 CODEOWNERS 就要 Code Owners 審）', (t) => {
+    const dir = repo(t);
+    const item = () => trust.prerequisites(dir, CONFIG({ forge: 'github', checkCommand: 'x' }), { mode: 'ladder', level: 3 }, { run: () => true }).find((i) => /branch protection/.test(i.text));
+    const P = 'api repos/o/r/branches/main/protection';
+    const strong = { required_status_checks: { contexts: ['checks'], checks: [{ context: 'checks' }] }, enforce_admins: { enabled: true }, required_pull_request_reviews: { require_code_owner_reviews: true } };
+    const set = (responses) => (process.env.TRUST_GH_BIN = fake(t, { 'repo view': JSON.stringify({ nameWithOwner: 'o/r', defaultBranchRef: { name: 'main' } }), ...responses }).bin);
+    t.after(() => delete process.env.TRUST_GH_BIN);
+    set({ [P]: JSON.stringify(strong) });
+    assert.equal(item().ok, true);
+    set({ [P]: JSON.stringify({ required_status_checks: null, enforce_admins: { enabled: false }, required_pull_request_reviews: null }) });
+    assert.equal(item().ok, false, '實測的弱保護');
+    assert.match(item().text, /缺.*必須通過的 status check.*admin.*Code Owners/);
+    set({ [P]: JSON.stringify({ ...strong, required_status_checks: { contexts: [], checks: [] } }) });
+    assert.equal(item().ok, false, 'required status checks 開了但沒選 job');
+    set({ [P]: JSON.stringify({ ...strong, enforce_admins: { enabled: false } }) });
+    assert.match(item().text, /缺.*admin/);
+    fs.rmSync(path.join(dir, '.github', 'CODEOWNERS'));
+    set({ [P]: JSON.stringify({ ...strong, required_pull_request_reviews: null }) });
+    assert.equal(item().ok, true, '沒有 CODEOWNERS 就不要求 Code Owners 審');
+    set({});
+    assert.equal(item().ok, false, '沒有保護（404）');
+    set({ 'api repos/o/r/rules/branches/main': JSON.stringify([{ type: 'required_status_checks' }]) });
+    assert.equal(item().ok, null, '只用 Rulesets：查不到能不能繞過，請使用者確認');
   });
 });
 

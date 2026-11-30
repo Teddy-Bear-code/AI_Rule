@@ -1,4 +1,4 @@
-# CI: runs the checks on every PR. Auto-merge at trust ladder L3 / full auto waits for it to pass (see .claude/docs/shared/trust-ladder.md).
+# CI: runs the checks on every PR. Automatic merges at trust ladder L3 / full auto wait for it to pass (see .claude/docs/shared/trust-ladder.md).
 # It runs the same checks as pre-commit; if checkCommand is set in .claude/trust.json, that runs too.
 # To enable: in GitHub Settings → Branches, protect main and pick this job (checks) under Require status checks.
 name: ci

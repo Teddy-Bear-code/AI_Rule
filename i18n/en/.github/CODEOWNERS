@@ -1,5 +1,5 @@
 # PRs touching these paths always need a review from the listed owners (together with Require review from Code Owners in branch protection).
-# Auto-merge at trust ladder L3 / full auto stops here and waits for a person; see .claude/docs/shared/trust-ladder.md.
+# Automatic merges at trust ladder L3 / full auto stop here and wait for a person; see .claude/docs/shared/trust-ladder.md.
 # [FILL IN: replace @your-team with GitHub accounts or teams; add the protectedPaths from .claude/trust.json (e.g. /src/auth/, /src/payment/)]
 
 # The guardrails themselves: changing them loosens the gates

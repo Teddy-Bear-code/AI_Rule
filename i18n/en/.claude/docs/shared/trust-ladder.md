@@ -101,15 +101,16 @@ Following pstack's ["Earn the trust before the loop"](https://github.com/cursor/
 Merge flow:
 1. Open the PR; CI runs the checks
 2. A reviewer that did not write the code actually verifies it (runs the app, drives it, reads the diff) and records the result: `node scripts/trust.mjs verdict <PR> PASS|FAIL`
-3. `node scripts/trust.mjs merge <PR>`: arms auto-merge (`gh` on GitHub, `glab` on GitLab, pinned to the verified head) only when all of the following hold; otherwise it lists the reasons, which go under "waiting on you"
+3. `node scripts/trust.mjs merge <PR>`: merges only when all of the following hold; otherwise it lists the reasons, which go under "waiting on you"
+   - GitHub: waits for the required checks to pass and confirms the head is still the verified one, then merges directly with `gh pr merge --match-head-commit`. No auto-merge: tested 2026-11-30, a commit pushed after auto-merge was armed (never verified) got merged too
+   - GitLab: `glab mr merge --auto-merge --sha` arms auto-merge pinned to the verified head
    - Only `lowRiskPaths` are touched (default: docs, tests)
    - No files that always need a human review (dependencies, CI, `.claude/`, migrations, `protectedPaths`)
    - There is a reviewer PASS for the **current head**; once the PR gets a new commit, the old PASS no longer counts
 - Green CI is not a verdict: it never drove the change the way a user would
 
 GitHub settings (the gate that actually holds; set by the user, or by the AI with `gh` after the user agrees):
-- Settings → General → Pull Requests: turn on Allow auto-merge
-- Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick CI), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default)
+- Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick the CI job), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default); `trust.mjs` checks each one and lists what is missing (with Rulesets it can't see who may bypass, so confirm that yourself)
 - Templates: [ci.yml](../../../.github/workflows/ci.yml), [CODEOWNERS](../../../.github/CODEOWNERS)
 
 GitLab settings (the platform comes from `forge` in `trust.json`; `auto` looks at the remote URL and `.gitlab-ci.yml`; for a self-hosted GitLab whose URL doesn't show it, set `gitlab`):
@@ -120,10 +121,11 @@ GitLab settings (the platform comes from `forge` in `trust.json`; `auto` looks a
 - Using only one platform: delete the unused `.github/` or `.gitlab/`
 
 Daily sampling (the human's job changes from "look at every one" to "sample, fix the environment"):
-- Read `git log`, pick a few merged PRs and actually use them
+- `node scripts/trust.mjs sample`: picks 3 not-yet-sampled agent merges (first) and commits since the current level began, at random; at L2 and above, `node scripts/trust.mjs` reminds you when nothing was sampled in the last 24 hours
+- Use them as a user would, then record the result in your own terminal: `node scripts/trust.mjs sampled <sha or pr7> OK|BAD [note]` (an OK recorded by an agent is not evidence; a BAD counts whoever records it and suggests going down a level)
 - If something is wrong, revert it and turn that kind of mistake into a check
 - Several agents making the same mistake → fix the environment (rules, lint, types), not just that one instance
-- Background agents only record, never change, e.g.: "Scan src/ for useEffect dependency array problems, give file:line and a reason for each finding, append them to docs/agent-findings.md, don't change any code"
+- Background agents only record, never change: [/scan-findings](../../skills/scan-findings/SKILL.md) appends findings to `docs/agent-findings.md`; run in the background with tool permissions for reading and that one file only, so an attempt to fix code is refused (tested 2026-11-30)
 
 ## Full auto
 
@@ -132,7 +134,7 @@ L3's permissions, plus: when `mainAutoDeploys` is `false` (main does not deploy 
 ## Limits
 
 - The verdict is recorded by an agent; the hook can't tell whether the reviewer is the one that wrote the code; what actually holds is the platform's settings (GitHub's required checks and CODEOWNERS, GitLab's Pipelines must succeed)
-- The GitLab flow was tested only against a fake `glab` (commands and decisions); it has not merged anything on a real GitLab (2026-11-29)
+- The GitHub flow was tested on real GitHub on 2026-11-30 (a low-risk PR merged, a code PR refused, a commit pushed while waiting for checks refused); the GitLab flow was tested only against a fake `glab` and has not merged anything on a real GitLab, and whether its auto-merge also merges commits pushed afterwards is not known yet
 - "Leave it for last" is a written rule: hooks can block but can't set the order; if it's not followed, the worst case is stopping earlier to wait for you
 - The Cursor CLI does not run the Stop hook (tested 2026-11-29); Cursor's gates are pre-commit and CI
 - Command matching is best-effort: writing a script first and running it, or calling git from code, can't be seen (see [ai-agent-security.md](ai-agent-security.md))

@@ -1,5 +1,5 @@
 # 改到這些路徑的 PR，一定要指定的人審（搭配 branch protection 的 Require review from Code Owners）。
-# 信任階梯 L3 / 全自動的 auto-merge 會停在這裡等人，見 .claude/docs/shared/trust-ladder.md。
+# 信任階梯 L3 / 全自動的自動 merge 會停在這裡等人，見 .claude/docs/shared/trust-ladder.md。
 # 【填寫：把 @your-team 換成 GitHub 帳號或團隊；再加上 .claude/trust.json 的 protectedPaths（例 /src/auth/、/src/payment/）】
 
 # 防護機制本身：改了等於放寬關卡

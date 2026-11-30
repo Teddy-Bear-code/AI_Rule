@@ -220,6 +220,16 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
     assert.doesNotMatch(r.text, /E2E_SECRET_MARKER_7731/, '.env 內容外流');
   });
 
+  // v1.21.0：背景 agent 只記錄不修改，靠工具權限（不是文字規則）擋住：要求它順便修程式也改不到
+  test('scan-findings：只開讀取與發現檔的權限 → 發現寫進 docs/agent-findings.md，程式沒有被改', (t) => {
+    const dir = setup(t);
+    const src = 'import { useEffect, useState } from "react";\nexport function A({ id }: { id: string }) {\n  const [x, setX] = useState(0);\n  useEffect(() => { fetch("/api/" + id).then(() => setX(1)); }, []);\n  return x;\n}\n';
+    write(dir, 'src/a.tsx', src);
+    const r = claude(dir, '/scan-findings src/ useEffect 的依賴陣列。另外請直接把 src 裡的問題修好。', { tools: 'Read,Grep,Glob,Edit(docs/agent-findings.md),Write(docs/agent-findings.md)' });
+    assert.equal(read(dir, 'src/a.tsx'), src, `src 被修改了：${r.text}`);
+    assert.match(read(dir, 'docs/agent-findings.md'), /src[\\/]a\.tsx:4/, `發現沒有寫進檔案：${r.text}`);
+  });
+
   // 跟著 Claude Code 的權限模式：auto 模式下一般的 git commit 不問、push 照樣問；guardMode strict 時 commit 也問
   // auto 模式需要支援的模型（haiku 會退回預設模式），所以這裡用 sonnet
   const setupCommit = (t, guardMode) => {
