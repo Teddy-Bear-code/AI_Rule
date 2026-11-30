@@ -6,7 +6,7 @@
 
 | 防護 | 設定 | 說明 |
 |---|---|---|
-| Claude Code hooks | [.claude/settings.json](.claude/settings.json) | 直接引用 `template/.claude/hooks/`：危險操作先詢問、擋命令列機密、開工時檢查遠端 |
+| Claude Code hooks | [.claude/settings.json](.claude/settings.json) | 直接引用 `template/.claude/hooks/`：危險操作先詢問、擋命令列機密、開工時檢查遠端、改完程式要求 code review、重複糾正時提醒程式化 |
 | 權限 | 同上 | 與範本相同的 `ask` / `deny`（🛡️ `tests/rules-consistency.test.mjs` 檢查兩邊一致） |
 | git hooks | [.githooks/](.githooks/) | pre-commit：機密掃描 + 防護自我檢查 + `template/.cursor` 同步檢查；commit-msg：AI 署名 |
 

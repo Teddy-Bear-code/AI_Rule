@@ -12,6 +12,7 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart: runs git fetch automatically; if local is behind the remote, tells the AI to stop and report first
 │   ├── block-inline-secrets.mjs        # PreToolUse: blocks commands that put passwords / tokens on the command line
+│   ├── feedback-reminder.mjs           # UserPromptSubmit: when the user repeats a correction or pastes an error log, reminds the AI to propose a programmatic fix
 │   ├── guard-dangerous-commands.mjs    # PreToolUse: asks first for dangerous commands (including PowerShell), destructive SQL, write SQL via MCP, messages to others, changes to the guardrails, and commands whose content can't be read (Cursor blocks); relaxes commit / push by trust mode
 │   ├── project-rules.json              # this project's own guardrail rules (read by the hooks; kept when the template is upgraded)
 │   ├── require-code-review.mjs         # PostToolUse + Stop: runs checkCommand after code changes; if the 6-aspect Code Review is missing, asks for the review before finishing

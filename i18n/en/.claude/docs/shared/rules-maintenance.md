@@ -114,6 +114,7 @@ The goal is **less content loaded at the same time**, not more files:
 | The rule was missing, wrong, or out of date | The command a rule mentions was renamed; following the rule fails outright |
 | The user corrected the approach | "Don't use `git add .`", "I said before that mockups don't go into version control" |
 | Already recorded but hit again | It's in gotchas, but wasn't read this time |
+| The user hand-carries data for the AI | "Here's the server log from just now", when the AI could read the log file itself (🛡️ the feedback-reminder hook reminds you) |
 
 **No need to record**: typos, obvious mistakes fixed on the first try, one-off situations only relevant to this task.
 
@@ -130,8 +131,10 @@ What kind of pitfall is it?
 │    → change that rule (don't add a contradicting one); tell the user first
 ├─ A guardrail hook missed a dangerous command, or falsely blocked an ordinary one
 │    → per section 7 of ai-agent-security.md, propose adding it to .claude/hooks/project-rules.json (change only after the user agrees)
-└─ Right or wrong can be judged by code (lint, check script, hook)
-     → propose adding a check; once added, the rule keeps only one line: "🛡️ enforced by <check>"
+├─ Right or wrong can be judged by code (lint, check script, hook)
+│    → propose adding a check; once added, the rule keeps only one line: "🛡️ enforced by <check>"
+└─ The user hand-carries data (pastes logs, screenshots, query results)
+     → propose a way for the AI to get it itself (write logs to a file, a command or script to read them); change it only after the user agrees
 ```
 
 **Already recorded but hit again** → the location isn't visible enough; move it up one level:

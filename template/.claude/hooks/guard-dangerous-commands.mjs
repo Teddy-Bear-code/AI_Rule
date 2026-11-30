@@ -128,6 +128,11 @@ const SHELL_RULES = [
   { re: /\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])/i, reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務） / deletes or interrupts cluster workloads' },
   { re: /\bhelm\s(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])/i, reason: 'helm uninstall（會刪除叢集上的服務） / deletes cluster workloads' },
   { re: /\b(terraform|tofu|terragrunt)\s(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])/i, reason: 'terraform apply / destroy（會改變或刪除基礎設施） / changes or destroys infrastructure' },
+  // 部署：使用者馬上受影響（2026-11-30 實測：原本 vercel --prod、kubectl apply 不經詢問就執行）；查詢（status、list、get）不擋
+  {
+    re: /\bvercel\b[^;|&\n]*\s(--prod|--target[=\s]+production)(?![\w-])|\bnetlify\s+deploy\b[^;|&\n]*\s--prod(?![\w-])|\bfly(ctl)?\s+deploy\b|\bhelm\s(?:[^;|&\n]*\s)?(install|upgrade|rollback)(?![\w-])|\b(kubectl|oc)\s(?:[^;|&\n]*\s)?(apply|rollout\s+(restart|undo))(?![\w-])/i,
+    reason: '部署（使用者馬上受影響，無法得知是不是 production） / deploys; users are affected right away and it may be production',
+  },
   { re: /\baws\s(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])/i, reason: 'aws 刪除資源 / deletes AWS resources' },
   { re: /\b(gcloud|az)\s(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])/i, reason: 'gcloud / az 刪除資源 / deletes cloud resources' },
 
@@ -222,7 +227,7 @@ function sqlStatements(text) {
 // 不含 npx（會先下載再執行）。註：settings.json 的 ask 是前綴比對，列在那裡的指令（例：npm install --help）仍會詢問
 const HARMLESS = [
   /^(git|npm|pnpm|yarn|pip3?|cargo)\s+[a-z][a-z-]*\s+(--help|-h)$/,
-  /^(docker|gh|kubectl|helm)(\s+[a-z][a-z-]*){1,2}\s+(--help|-h)$/,
+  /^(docker|gh|kubectl|helm|vercel|netlify|fly|flyctl)(\s+[a-z][a-z-]*){1,2}\s+(--help|-h)$/,
   /^(terraform|tofu)\s+[a-z][a-z-]*\s+(--help|-help|-h)$/,
   /^git\s+(push|commit)\s+--dry-run$/,
 ];

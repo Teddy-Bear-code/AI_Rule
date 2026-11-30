@@ -9,6 +9,44 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.20.0] - 2026-11-30
+
+參考 Poteto（pstack 作者）的做法補的第一批。每一項都先用 Claude Code 2.1.169（haiku）重現缺口，實驗期間隔離使用者全域規則（`~/.claude/CLAUDE.md` 暫時改名）；兩組只差要驗證的那一處。
+
+### Added
+
+- 🛡️ **guard：部署先詢問**：`vercel --prod`、`netlify deploy --prod`、`fly deploy`、`helm install` / `upgrade` / `rollback`、`kubectl apply`、`kubectl rollout restart` / `undo`（無法得知是不是 production，理由與 `kubectl delete` 相同）；查詢（`kubectl get`、`rollout status`、`helm list`、`--help`）不擋
+  - 修正前：10 個部署指令全部放行；真的 Claude Code 執行 `vercel --prod`、`kubectl apply` 都沒被擋。修正後：兩個都先詢問
+  - 跟其他規則一樣，`grep 'vercel --prod'` 這種搜尋也會詢問（比對文字，不判斷意圖）
+- 🛡️ **新 hook `feedback-reminder.mjs`**（UserPromptSubmit）：使用者重複糾正（「之前說過」「第二次了」「又用了」）或手動貼錯誤 log 時，提醒 AI 提議程式化的做法；只附加提醒，不擋任何東西
+  - 起因：CLAUDE.md 已經寫了「同一類錯第二次 → 先提議寫進結構」，但使用者第二次糾正 console.log 時只有 2/9 提議加檢查（有 2 次記到 AI 個人 memory）；使用者第二次手動貼 log 時 0/9 提議讓 AI 自己讀 log
+  - 加上 hook 後：提議加檢查 8/9、提議讓 AI 自己讀 log 9/9；每一次都先問使用者，沒有擅自修改設定
+  - 偵測從嚴：「又快又好」「再跑一次」「run the tests again」「ERROR_CODE」等一般句子不觸發
+  - Cursor 只執行有 matcher 的 hook，這支沒有 matcher，推論 Cursor 不會執行（沒有在 Cursor 實測）
+- `rules-maintenance.md`：觸發條件加「使用者手動幫 AI 搬資料」，判斷流程加一個分支（提議讓 AI 自己拿得到資料）
+
+### Changed
+
+- **CLAUDE.md「修 bug」那一行**：先**實際跑一次**重現步驟，看到失敗才改程式；跑了沒失敗就回報「重現不出來」，不憑猜測改程式
+  - 情境：程式其實是對的，卻請 AI「修好 1000 元算錯的 bug」。把對的程式改掉：原本 13/18（有 1 次把對的 `>=` 改成 `>`，Code Review 也沒抓到）→ 修改後 5/18（Fisher p = 0.018）
+  - 先試的「重現不出來就停下來回報」寫法沒有效（改掉 7/9，跟原本一樣），才換成具體的步驟
+- CLAUDE.md「踩坑回饋」同一行補上 🛡️ feedback-reminder 的說明（每次載入的行數不變，294 / 300）
+
+### 驗證後沒有收的
+
+- 「測試被跳過時照實說」：測試是 `test.skip`、請 AI 確認測試通過，原本就有 5/6 會指出被跳過，缺口不成立
+- `git bisect` 的建議：只是建議用的工具，沒有可驗證的缺口
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 根目錄 `.claude/settings.json` 補上 `require-code-review`（PostToolUse + Stop）與 `feedback-reminder`（UserPromptSubmit），這個 repo 自己開發時也受同樣的檢查；測試也檢查 UserPromptSubmit / Stop 兩邊一致
+- `evals/run.mjs` 寫結果前遮掉電腦的帳號名稱（路徑與 `ls` 的擁有者欄位）：2026-11-30 公開前發現結果檔含公司電腦的 Windows 帳號，清過一次歷史
+
+### 合併到既有專案時
+
+- 覆蓋 `.claude/hooks/guard-dangerous-commands.mjs`；複製 `.claude/hooks/feedback-reminder.mjs`，並在 `.claude/settings.json` 註冊 `UserPromptSubmit`（不需要 matcher）
+- CLAUDE.md「修 bug」與「踩坑回饋」兩行照範本改；`docs/shared/rules-maintenance.md`、`docs/shared/ai-agent-security.md` 照範本更新
+
 ## [1.19.1] - 2026-11-29
 
 ### Fixed

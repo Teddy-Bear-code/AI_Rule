@@ -86,6 +86,7 @@ Before proposing a new package:
 | Approvals and merges | `gh pr review --approve`, `glab mr approve`, `glab mr merge`, writes like `glab api -X POST`, MCP tools that merge PRs / MRs (the L3 merge is decided by `node scripts/trust.mjs merge`) |
 | Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` (only the user may switch, see [trust-ladder.md](trust-ladder.md)) |
 | Infrastructure | `kubectl delete` / `drain`, `helm uninstall`, `terraform apply` / `destroy`, deletes in `aws` / `gcloud` / `az` |
+| Deploys | `vercel --prod`, `netlify deploy --prod`, `fly deploy`, `helm install` / `upgrade` / `rollback`, `kubectl apply`, `kubectl rollout restart` / `undo` (queries such as `kubectl get`, `rollout status`, `helm list` are not blocked) |
 | docker | `docker compose down -v`, `docker volume rm` / `prune`, `docker system prune --volumes` |
 | Database | `psql` / `mysql` / `sqlite3` and similar commands containing `DROP`, `TRUNCATE`, `DELETE FROM`, `ALTER TABLE`; `prisma migrate reset`, `db:drop`, `db:reset`, `migrate:fresh`, `dropdb`, `redis-cli FLUSHALL` |
 | MCP | Input containing write / destructive SQL |

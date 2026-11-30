@@ -315,6 +315,21 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'eas build -p android --profile production --auto-submit',
     'fastlane deliver',
     'bundle exec fastlane supply --track production',
+    'vercel --prod',
+    'vercel deploy --prod',
+    'npx vercel --target production',
+    'netlify deploy --prod',
+    'fly deploy',
+    'flyctl deploy --remote-only',
+    'helm upgrade api ./chart',
+    'helm upgrade --install api ./chart',
+    'helm install api ./chart',
+    'helm rollback api 3',
+    'kubectl apply -f k8s/prod.yaml',
+    'kubectl -n prod apply -k .',
+    'kubectl rollout restart deploy/api',
+    'kubectl rollout undo deploy/api',
+    'oc apply -f x.yaml',
     'pnpm dlx create-vite',
     'npx zz-not-installed-pkg',
     'npx -y zz-not-installed-pkg@latest --flag',
@@ -428,6 +443,20 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'eas update:list',
     'eas update:view abc',
     'fastlane test',
+    'vercel',
+    'vercel ls',
+    'vercel deploy',
+    'vercel deploy --help',
+    'netlify deploy',
+    'netlify status',
+    'fly status',
+    'fly deploy --help',
+    'helm list',
+    'helm template ./chart',
+    'helm upgrade --help',
+    'kubectl get pods',
+    'kubectl rollout status deploy/api',
+    'kubectl apply --help',
     'pnpm --filter backend typecheck',
     'docker compose down',
     'docker compose up -d',
@@ -993,5 +1022,44 @@ describe('require-code-review：改完程式、回報完成前要 Code Review', 
     assert.match(has('PostToolUse')[0]?.matcher ?? '', /NotebookEdit/);
     assert.equal(has('Stop').length, 1);
     assert.equal(has('Stop')[0].matcher, undefined, 'Stop 不支援 matcher');
+  });
+});
+
+describe('feedback-reminder：重複糾正、手動貼錯誤 log 時提醒程式化', () => {
+  const HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'feedback-reminder.mjs');
+  const remind = (prompt) => {
+    const r = runHook(HOOK, { hook_event_name: 'UserPromptSubmit', prompt });
+    assert.equal(r.code, 0);
+    const c = r.json?.hookSpecificOutput?.additionalContext ?? '';
+    return (c.includes('重複糾正') ? 'repeat' : '') + (c.includes('手動貼了錯誤 log') ? 'log' : '') || 'none';
+  };
+  const LOG = "TypeError: Cannot read properties of undefined (reading 'id')\n    at OrderService.create (backend/src/orders/order.service.ts:3:22)";
+
+  test('重複糾正 → 提醒提議程式化的檢查，而且不要只記在個人 memory', () => {
+    for (const p of ['你又在 backend/src/order.ts 用了 console.log。之前就說過不要這樣，這已經是第二次了。', '之前說過 mockup 不要進版控', 'this is the same mistake again, I told you before']) assert.equal(remind(p), 'repeat', p);
+    const c = runHook(HOOK, { hook_event_name: 'UserPromptSubmit', prompt: '之前說過不要這樣' }).json.hookSpecificOutput;
+    assert.equal(c.hookEventName, 'UserPromptSubmit');
+    assert.match(c.additionalContext, /project-rules\.json[\s\S]*同意才改[\s\S]*個人 memory/);
+  });
+
+  test('貼了錯誤 log（JS 堆疊、Python Traceback）→ 提醒提議讓 AI 自己讀 log', () => {
+    assert.equal(remind(`這是剛剛 dev server 的 log：\n${LOG}\n幫我看是什麼問題。`), 'log');
+    assert.equal(remind('Traceback (most recent call last):\n  File "app.py", line 3, in <module>\n    main()\nKeyError: \'x\''), 'log');
+    assert.equal(remind(`之前說過了，又是這個錯：\n${LOG}`), 'repeatlog', '兩種都提醒');
+  });
+
+  test('一般的句子不提醒（偵測從嚴）', () => {
+    for (const p of ['幫我把又快又好的那段文字改一下', '請幫我跑一次測試，再跑一次 build', 'run the tests again please', '幫我新增 ERROR_CODE 這個常數', '這是第一次做，幫我建一個表單', '會出現 TypeError 嗎？', '']) assert.equal(remind(p), 'none', p);
+  });
+
+  test('壞掉的輸入 → 放行（fail-open）', () => {
+    const r = runHook(HOOK, 'not json');
+    assert.equal(r.code, 0);
+    assert.equal(r.stdout.trim(), '');
+  });
+
+  test('settings.json 有註冊在 UserPromptSubmit', () => {
+    const s = JSON.parse(fs.readFileSync(path.join(TEMPLATE, '.claude', 'settings.json'), 'utf8'));
+    assert.equal((s.hooks.UserPromptSubmit ?? []).filter((h) => h.hooks.some((x) => x.command.includes('feedback-reminder.mjs'))).length, 1);
   });
 });

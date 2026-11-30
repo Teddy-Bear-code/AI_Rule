@@ -12,6 +12,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 ├── hooks/
 │   ├── check-remote-on-start.mjs       # SessionStart：自動 git fetch，本機落後遠端就提醒 AI 先停下來回報
 │   ├── block-inline-secrets.mjs        # PreToolUse：擋下把密碼 / token 寫進命令列的指令
+│   ├── feedback-reminder.mjs           # UserPromptSubmit：使用者重複糾正、手動貼錯誤 log 時，提醒 AI 提議程式化的做法
 │   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL、對外發訊息、修改防護機制、看不出內容的指令先詢問（Cursor 擋下）；依信任模式放寬 commit / push
 │   ├── project-rules.json              # 本專案自己的防護規則（hook 會讀進來；範本升級時保留）
 │   ├── require-code-review.mjs         # PostToolUse + Stop：改了程式就跑 checkCommand；沒做 6 面向 Code Review，就要求先審查再結束

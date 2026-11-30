@@ -30,7 +30,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 ### 4. Goal-Driven Execution — define verifiable success criteria first
 
 - Before starting, write down "what counts as success". For multi-step tasks, list a brief plan first
-- Fixing a bug → first build reproducible steps (test, curl, SQL, manual steps); after the fix, verify with the same steps
+- Fixing a bug → first **actually run** the reproduction steps (test, curl, SQL, manual steps) and **change code only after you see it fail**; if it doesn't fail → don't change code, report "could not reproduce" with what you confirmed; after the fix, verify with the same steps
 - Split large implementations into independently verifiable stages. Move to the next stage only after the current one passes
 - 🚨 **HTTP 200 ≠ test passed**: after curl, always read the server log
 
@@ -96,7 +96,7 @@ In any of the following cases, **you must record it after fixing**. Don't fix wi
 - The user corrected your approach ("don't do that", "I told you before")
 
 How to record: the same kind of mistake happens a second time → first propose building it into the structure, in this order: architecture → types → lint (the error message says how to fix it) → tests, because agents don't always follow rules written in docs; odd tool / environment behavior → the matching topic file in [gotchas/](.claude/docs/gotchas/README.md); wrong approach or missing rule → the matching `.claude/rules/*.md` (propose the wording to the user first); a guardrail hook missed something / blocked by mistake → first read section 7 of [ai-agent-security.md](.claude/docs/shared/ai-agent-security.md), **propose** adding an entry to [project-rules.json](.claude/hooks/project-rules.json), and change it only after the user approves. Don't change the hook itself or rewrite the command to get around it.
-Record it in the repo (so Cursor and other computers can see it), not only in the AI's personal memory. When reporting, say "where it was recorded". Process: "Update rules after a gotcha" in [rules-maintenance.md](.claude/docs/shared/rules-maintenance.md)
+Record it in the repo (so Cursor and other computers can see it), not only in the AI's personal memory. When reporting, say "where it was recorded". 🛡️ When the user repeats a correction or pastes an error log by hand, [feedback-reminder.mjs](.claude/hooks/feedback-reminder.mjs) reminds you to propose a programmatic fix. Process: "Update rules after a gotcha" in [rules-maintenance.md](.claude/docs/shared/rules-maintenance.md)
 
 ---
 

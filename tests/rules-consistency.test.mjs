@@ -325,9 +325,9 @@ describe('dogfooding：範本 repo 自己用範本的防護', () => {
     }
   });
 
-  test('範本的 PreToolUse / SessionStart hook 在根目錄都有註冊', () => {
+  test('範本的 PreToolUse / SessionStart / UserPromptSubmit / Stop hook 在根目錄都有註冊', () => {
     const names = (s, event) => (s.hooks[event] ?? []).flatMap((h) => h.hooks.map((x) => x.command.match(/([\w-]+\.mjs)'/)[1]));
-    for (const event of ['PreToolUse', 'SessionStart']) {
+    for (const event of ['PreToolUse', 'SessionStart', 'UserPromptSubmit', 'Stop']) {
       assert.deepEqual(names(settings, event).filter((n) => !names(root, event).includes(n)), [], event);
     }
   });

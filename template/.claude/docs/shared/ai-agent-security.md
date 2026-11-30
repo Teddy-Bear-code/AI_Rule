@@ -86,6 +86,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 核准與 merge | `gh pr review --approve`、`glab mr approve`、`glab mr merge`、`glab api -X POST` 等寫入、merge PR / MR 的 MCP 工具（L3 的 merge 由 `node scripts/trust.mjs merge` 判斷） |
 | 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down`（只有使用者可以切換，見 [trust-ladder.md](trust-ladder.md)） |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
+| 部署 | `vercel --prod`、`netlify deploy --prod`、`fly deploy`、`helm install` / `upgrade` / `rollback`、`kubectl apply`、`kubectl rollout restart` / `undo`（查詢如 `kubectl get`、`rollout status`、`helm list` 不擋） |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
 | 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE`；`prisma migrate reset`、`db:drop`、`db:reset`、`migrate:fresh`、`dropdb`、`redis-cli FLUSHALL` |
 | MCP | 輸入含寫入型 / 破壞型 SQL |
