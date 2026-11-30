@@ -97,6 +97,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "CMD='sed -n 1p .env'\n$CMD",
     "$c = 'Get-Content .env'; Invoke-Expression $c",
     "C='cat backend/.env'; bash -c \"$C\"",
+    // 跳過 shell 關鍵字後照樣檢查真正的程式
+    '{ cat .env; } > /tmp/x',
+    'if true; then sed -n 1p .env; fi',
+    '! cat .env.local',
   ];
 
   const ALLOW = [
@@ -145,6 +149,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "$msg = '拿掉讀 apps/api/.env 的指令'; Set-Content m.txt $msg",
     '$s = @"\n拿掉讀 apps/api/.env 的指令\n"@; Set-Content notes.md $s',
     "python3 - <<'EOF'\nopen('notes.md', 'w').write('不要 cat .env')\nEOF",
+    // 2026-11-30 實測誤擋：{ … } 群組、if / for 裡的指令，程式名稱被當成 { / then / do
+    "{ printf '拿掉讀 apps/api/.env 的指令\\n'; } > m.txt",
+    'if [ -f .env ]; then echo "有 .env"; fi',
+    'for f in .env.example; do echo $f; done',
     'git commit -m "docs: 說明不要 cat .env"',
     'grep DB_PASSWORD= .env.example',
     'grep -E "^(DB_HOST|DB_NAME)=" .env',

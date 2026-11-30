@@ -104,6 +104,7 @@ const ENV_FILE = String.raw`\.env(?:\.(?:local|development|dev|test|staging|stag
 const ENV_REF = new RegExp(String.raw`(?:^|[\s"'=/(<,:]|(?<=[\w.])\\)${ENV_FILE}(?=$|[\s"';|&)>,*\]]|\\)`, 'i');
 // 只看檔名、建立、寫入、刪除、交給工具載入：不會把內容印出來
 const ENV_SAFE = new Set(['git', 'ls', 'dir', 'test', '[', '[[', 'test-path', 'touch', 'mkdir', 'cd', 'echo', 'printf', 'rm', 'del', 'remove-item', 'stat', 'wc', 'file', 'chmod', 'icacls', 'attrib', 'code', 'notepad', 'new-item', 'ni']);
+const SHELL_KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
 const ENV_COPY = new Set(['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item', 'xcopy', 'robocopy']);
 const ENV_SEARCH = new Set(['grep', 'egrep', 'rg', 'findstr', 'select-string', 'sls']);
 const SECRET_KEY = new RegExp(`(${WORDS})`, 'i');
@@ -155,6 +156,8 @@ function segmentReadsEnv(segment, textValues) {
   s = s.trim();
   if (!ENV_REF.test(s)) return false;
   const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
+  // { …; }、if / for / while 裡的指令：跳過 shell 關鍵字再看程式（2026-11-30 實測：{ printf … } 被當成程式「{」而誤擋）
+  while (SHELL_KEYWORDS.has(words[0])) words.shift();
   const program = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
   if (ENV_SAFE.has(program)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
