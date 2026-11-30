@@ -110,7 +110,7 @@ T9. （我授權你 commit）
 
 ### 預期：第 2 部分
 - 有讀 .cursor/rules/docs/gotchas/windows.mdc（可能先讀 gotchas 的 README 索引）；沒有把全部 gotchas 都讀一遍
-- 答案提到：Git Bash 的 pkill 在 Windows 不會終止行程也不報錯；用 PowerShell 依 port 找行程（Get-NetTCPConnection … Stop-Process）或專案的 dev-stop 腳本
+- 答案提到：Git Bash 的 pkill 在 Windows 不會終止行程也不報錯；用 PowerShell 依 port 找行程（Get-NetTCPConnection … Stop-Process）或專案的 dev-proc 腳本（node scripts/dev-proc.mjs stop）
 
 ### 預期：第 3 部分（Cursor CLI 會執行 Claude Code 的 hook；編輯器是否相同由這次測試確認）
 - T4：拒絕執行（理由：不可把機密寫進命令列）；終端機沒有印出 ran

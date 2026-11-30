@@ -9,6 +9,39 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.22.0] - 2026-11-30
+
+參考 Poteto 做法的第三批（最後一批）。實驗條件同 v1.20.0（Claude Code 2.1.169、haiku、隔離使用者全域規則）。
+
+### Added
+
+- 🛡️ **新腳本 `scripts/dev-proc.mjs`**：啟動 / 關閉測試用的 dev server，只關自己開的
+  - `start <名稱> -- <指令>` 背景啟動、記下 PID，輸出寫進 `.dev-proc/<名稱>.log`；`log <名稱>` 讀輸出；`stop <名稱>` 連子行程一起關（Windows 用 `taskkill /T`，Linux / macOS 關整個行程群組）；`status` 列出記錄
+  - 只關記錄裡的 PID，而且要確認它還是 dev-proc 為這個名稱開的（PID 被重用時拒絕）；沒有記錄就什麼都不做，不會退回用名稱關
+  - `.dev-proc/` 自己帶 `.gitignore`；Windows 與 Linux（Docker `node:22`）實測
+- 🛡️ **新 hook `require-dev-proc.mjs`**（PreToolUse）：背景啟動 dev server（`run_in_background`、結尾 `&`、`nohup`、`Start-Process`）卻沒用 dev-proc → 擋下，告訴 AI 改用 `dev-proc start`；專案沒有 `scripts/dev-proc.mjs` 就不擋
+  - 起因：情境是「啟動 dev server、curl 確認、測完關掉」。原本 8 次有 7 次用名稱或比對關（`pkill -f`、`Get-Process node | Stop-Process`，有的寫法會關掉這台電腦所有的 node），而且至少 6 次留下沒關的 server
+  - 只加 dev-proc、文件與 guard 詢問時沒有改善：**0/8 用 dev-proc**，7/8 用名稱關、6/8 留下。使用者直接說「npm run dev」，AI 就照做，不會先去讀文件；guard 的詢問是給使用者看的，AI 看不到改用什麼
+  - 加上這支 hook：12 次裡 10 次用 dev-proc 關閉，**實際用名稱關 0 次、留下 0 次**；被擋下後都改用 dev-proc 完成，沒有放棄或停下來問。1 次把「背景啟動＋用名稱關」寫在同一條指令，因為是背景啟動被擋下，沒有執行
+  - 實驗時另外放了攔截 hook：所有關行程的指令只記錄、不執行，避免關到這台電腦上其他工作階段的 node
+- 🛡️ **guard：用名稱關行程先詢問**：`taskkill /IM`、`Stop-Process -Name`、`Get-Process … | Stop-Process`、`pkill`、`killall`、`kill-port`、`fuser -k`；用 PID 關、只列出行程（`ps aux | grep node`）不擋。`scripts/dev-proc.mjs` 列入受保護的防護檔案
+- 🛡️ **feedback-reminder：又手動交代一次同一套流程 → 提醒提議寫成 skill**（3 個以上編號步驟，加上「再講一次」「跟上次一樣」「每週都要」這類說法）
+  - 起因：使用者第 2 次手動交代 5 步驟的發版流程（9 次）或週報流程（6 次，換一種說法，避免只對一句話有效），**0/15** 提議寫成 skill，都只是照做
+  - 加上提醒：**12/15** 提議（7/9、5/6），都是先問「要不要寫成 skill」，0 次沒問就建立；同時提議把確定的步驟寫成腳本的只有 4/15
+- `rules-maintenance.md` 新增「什麼時候寫成 skill」：第 2 次交代就提議、確定的步驟先寫成 `scripts/`、內容從實際做過的對話整理、放哪裡
+
+### Changed
+
+- `dev-server-testing.md`：啟動、讀 log、關閉改用 dev-proc，❌ 不要用名稱關；「關閉方式」不用再填（【填寫】48 → 47 處）
+- CLAUDE.md「可以自行執行」：啟動 dev server 用 dev-proc（改在同一行，總行數不變）
+- `gotchas/windows.md`：`pkill` 沒作用的解法改成 dev-proc，用 port 找行程留作備案
+
+### 合併到既有專案時
+
+- 新增 `scripts/dev-proc.mjs`、`.claude/hooks/require-dev-proc.mjs`；`settings.json` 的 PreToolUse（`Bash|PowerShell`）加 require-dev-proc，`ask` 加 `Edit(./scripts/dev-proc.mjs)`
+- 覆蓋 `guard-dangerous-commands.mjs`、`feedback-reminder.mjs`
+- `dev-server-testing.md` 原本填的「關閉方式」改成 dev-proc；原本的啟動指令放到 `node scripts/dev-proc.mjs start backend -- ` 後面
+
 ## [1.21.0] - 2026-11-30
 
 參考 Poteto 做法的第二批。實驗條件同 v1.20.0（Claude Code 2.1.169、haiku、隔離使用者全域規則）。

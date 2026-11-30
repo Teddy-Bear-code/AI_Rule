@@ -10,7 +10,7 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 
 - **Symptom**: you think you restarted the service, but tests still show the old behavior; the port stays in use
 - **Cause**: on Windows, Git Bash's `pkill -f "node ..."` neither kills the process nor reports an error; the background task stops only the outer `pnpm`, while `nest start --watch` and `dist/main` stay alive
-- **Fix**: use the project's `dev-stop` script, or find the process by port in PowerShell:
+- **Fix**: start with `node scripts/dev-proc.mjs start` and stop with `stop` (it stops the child processes too); if it was not started that way, find the process by port in PowerShell (❌ do not stop `node` by name; it stops other sessions too):
   ```powershell
   Get-NetTCPConnection -LocalPort 3000 -State Listen |
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }

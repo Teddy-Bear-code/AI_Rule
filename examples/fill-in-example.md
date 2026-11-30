@@ -108,11 +108,10 @@ OrderHub 沒有手機版 → **整份刪除**（連同 `.claude/docs/mobile/`、
 
 二選一後刪掉另一個。OrderHub 的訂單與付款牽涉金額 → 選「**異動紀錄與業務資料同時成功或同時失敗**」。
 
-## `.claude/docs/backend/dev-server-testing.md`（3 處）
+## `.claude/docs/backend/dev-server-testing.md`（2 處）
 
 - 預設 port：`3000`
-- 啟動指令：`pnpm dev:backend`
-- 關閉方式：`先停背景任務，再執行 node scripts/dev-stop.mjs，必須印出「port 3000 已釋放」`
+- 啟動指令：`pnpm dev:backend`（關閉不用填：一律用 `node scripts/dev-proc.mjs stop backend`）
 
 ## `.claude/docs/backend/migration.md`（1 處）
 

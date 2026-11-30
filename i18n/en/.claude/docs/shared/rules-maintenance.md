@@ -47,6 +47,13 @@ Must every conversation know it? (forbidden items, top principles, project facts
 4. Run `node scripts/sync-cursor-rules.mjs`
 5. Put rule docs in their own `docs(rules)` commit
 
+## When to write a skill
+
+- The user walks you through the same procedure by hand a second time → after doing it, propose turning it into a skill (🛡️ the feedback-reminder hook reminds you); create it only after the user agrees
+- Steps with a definite answer (listing commits, bumping the version, running tests) go into `scripts/` first; the skill only says "when to use it, in what order, how to read the results"
+- Write it from conversations where it was actually done, not from scratch; after writing it, use it once to confirm it can be followed
+- Shared with the team: `.claude/skills/<name>/SKILL.md` (Cursor 2.4+ reads it too); just for yourself: `~/.claude/skills/`
+
 ## Sync table (if you change A, also update B)
 
 | What changed | Also update | How it's ensured |

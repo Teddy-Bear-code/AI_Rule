@@ -33,6 +33,7 @@
       "Edit(./scripts/check-guardrails.mjs)",
       "Edit(./scripts/sync-cursor-rules.mjs)",
       "Edit(./scripts/trust.mjs)",
+      "Edit(./scripts/dev-proc.mjs)",
       "Edit(./.claude/trust.json)",
       "Edit(./.claude/hooks/**)",
       "Edit(./.claude/settings.json)",
@@ -119,6 +120,11 @@
           {
             "type": "command",
             "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/block-inline-secrets.mjs').href)\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/.claude/hooks/require-dev-proc.mjs').href)\"",
             "timeout": 5
           }
         ]

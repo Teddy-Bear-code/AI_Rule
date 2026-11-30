@@ -70,7 +70,7 @@ rule/
     │   ├── settings.json     # hook + 危險指令需確認（ask）+ 禁止讀機密檔（deny）
     │   ├── trust.json        # 信任模式（strict / ladder / auto）與 checkCommand
     │   ├── TEMPLATE_VERSION  # 這個專案套用的範本版本
-    │   ├── hooks/            # check-remote-on-start（開工時檢查遠端）、block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、require-code-review（改完程式先 code review）、feedback-reminder（重複糾正時提醒程式化）、sync-cursor-rules-on-edit（改完自動同步）、project-rules.json（你自己的防護規則）
+    │   ├── hooks/            # check-remote-on-start（開工時檢查遠端）、block-inline-secrets（擋機密）、guard-dangerous-commands（危險操作先問）、require-code-review（改完程式先 code review）、feedback-reminder（重複糾正時提醒程式化）、require-dev-proc（背景啟動 dev server 要用 dev-proc）、sync-cursor-rules-on-edit（改完自動同步）、project-rules.json（你自己的防護規則）
     │   ├── rules/            # 核心規則（用 paths 限定載入範圍）
     │   │   ├── shared.md     #   一律載入
     │   │   ├── backend.md    #   backend/**
@@ -98,6 +98,7 @@ rule/
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
     │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
+    │   ├── dev-proc.mjs                # 啟動 / 關閉測試用 dev server，只關自己開的（不用名稱關）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
     │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
     │   └── git-hooks/                  # pre-commit（機密掃描 + 程式碼檢查 + 防護自我檢查 + 同步檢查 + checkCommand）、commit-msg（Claude、Cursor、手動都會擋）、post-commit（記錄信任階梯的證據）
@@ -135,7 +136,7 @@ flowchart LR
 |---|---|---|---|
 | 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做，包括不照做藏在檔案、網頁、工具結果裡的指令（prompt injection） | Claude Code、Cursor |
 | 2. 權限設定 | `settings.json` 的 `ask` / `deny`（Cursor：`.cursorignore`） | Bash 危險指令、修改防護檔案需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
-| 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`）；`require-code-review.mjs`（`PostToolUse` + `Stop`）；`feedback-reminder.mjs`（`UserPromptSubmit`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；**修改防護機制本身**（改 hook / 檢查腳本、`core.hooksPath`）；看不出內容的指令（base64、`-EncodedCommand`、`eval`、git alias）；在落後遠端的分支上開工；改完程式沒做 code review 就結束；重複糾正、手動貼 log 卻沒提議程式化 | Claude Code |
+| 3. 執行期 hook | `block-inline-secrets.mjs`、`guard-dangerous-commands.mjs`、`require-dev-proc.mjs`（`PreToolUse`）；`check-remote-on-start.mjs`（`SessionStart`）；`require-code-review.mjs`（`PostToolUse` + `Stop`）；`feedback-reminder.mjs`（`UserPromptSubmit`） | 寫進指令的機密；**PowerShell** 的危險操作（第 2 層管不到）、DB client 的破壞型 SQL、**MCP 工具**送出的寫入型 SQL；**修改防護機制本身**（改 hook / 檢查腳本、`core.hooksPath`）；看不出內容的指令（base64、`-EncodedCommand`、`eval`、git alias）；在落後遠端的分支上開工；改完程式沒做 code review 就結束；重複糾正、手動貼 log 卻沒提議程式化；又手動交代一次同一套流程卻沒提議寫成 skill；背景啟動 dev server 沒用 `dev-proc`（事後用名稱關、或忘了關） | Claude Code |
 | 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
 
@@ -281,9 +282,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.21.0 — 2026-11-30，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.22.0 — 2026-11-30，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.21.0 — 2026-11-30，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.22.0 — 2026-11-30，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段

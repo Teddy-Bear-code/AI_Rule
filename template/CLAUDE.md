@@ -70,7 +70,7 @@
 
 - 讀取型指令：`ls`、`cat`、`grep`、`git status`、`git diff`、`git log`、`git fetch`
 - typecheck / lint / build / 單元測試（指令見下方 Essential Commands）
-- **dev** DB 的 migration；為了測試啟動 **dev** server（測完必須關，見 [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md)）
+- **dev** DB 的 migration；為了測試啟動 **dev** server（用 `node scripts/dev-proc.mjs start` / `stop`，只關自己開的，🛡️ 沒用會被擋；測完必須關，見 [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md)）
 
 ---
 

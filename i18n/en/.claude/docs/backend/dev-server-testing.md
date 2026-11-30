@@ -11,7 +11,7 @@
 
 ## Start
 
-- Start [FILL IN: e.g. `pnpm dev:backend`] in the background (`run_in_background`) and note the output file path
+- Start with `node scripts/dev-proc.mjs start backend -- [FILL IN: e.g. pnpm dev:backend]`: it records the PID and writes output to `.dev-proc/backend.log` (`node scripts/dev-proc.mjs log backend` prints the last lines); 🛡️ starting it in the background any other way is blocked by [require-dev-proc.mjs](../../hooks/require-dev-proc.mjs)
 - Wait until the log shows the "started" message before testing; if `Error` / `EADDRINUSE` appears → read the log and report; do not just keep waiting
 
 ## Testing: HTTP 200 ≠ pass
@@ -19,7 +19,7 @@
 The backend log is the truth. **After every curl, read the new log lines**:
 
 ```bash
-LOG=<output_file>
+LOG=.dev-proc/backend.log
 BEFORE=$(wc -l < "$LOG")
 
 # Read the token from a file; never put it on the command line
@@ -55,10 +55,10 @@ If you need an empty database, create a separate verification DB; **do not wipe*
 - You are about to change backend code, entities, migrations, or module structure
 - You are about to tell the user "this part is done" or move on to the next phase
 
-How to stop: [FILL IN: e.g. stop the background task first, then run `node scripts/dev-stop.mjs`; it must print that the port is released]
+How to stop: `node scripts/dev-proc.mjs stop backend`: it stops only the process recorded by start and its child processes (e.g. the node started by `node --watch`), and refuses if the PID has been reused by another program
 
-- On Windows, stopping only the background task may not stop everything (the outer pnpm stops, but the watch process is still alive); see [gotchas/windows.md](../gotchas/windows.md)
-- The stop script only handles this project's processes and does not affect other projects on the machine
+- ❌ **Do not stop by name** (`taskkill /IM node.exe`, `Stop-Process -Name node`, `Get-Process node | Stop-Process`, `pkill node`): it also stops node from other sessions, tests and MCP servers (🛡️ the guard asks first). Measured on 2026-11-30: with only this doc and the guard, the AI never used dev-proc in 8 runs, stopped by name or by matching 7 times and left servers running 6 times; with require-dev-proc, it used dev-proc all 8 times, stopping by name 0 times and leaving 0 servers
+- On Windows, stopping only the background task may not stop everything (the outer pnpm stops, but the watch process is still alive); see [gotchas/windows.md](../gotchas/windows.md); starting with dev-proc stops the child processes too
 
 ## Forbidden
 

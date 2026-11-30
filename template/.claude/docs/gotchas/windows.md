@@ -10,7 +10,7 @@ description: Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、
 
 - **症狀**：以為重啟了服務，測試結果卻還是舊行為；port 一直被佔用
 - **原因**：Git Bash 的 `pkill -f "node ..."` 在 Windows 上不會終止行程也不會報錯；背景任務只停外層 `pnpm`，`nest start --watch` 與 `dist/main` 還活著
-- **解法**：用專案的 `dev-stop` 腳本，或用 PowerShell 依 port 找行程：
+- **解法**：用 `node scripts/dev-proc.mjs start` 啟動、`stop` 關閉（會連子行程一起關）；不是用它啟動的，用 PowerShell 依 port 找行程（❌ 不要用名稱關 `node`，會關到別的工作階段）：
   ```powershell
   Get-NetTCPConnection -LocalPort 3000 -State Listen |
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }

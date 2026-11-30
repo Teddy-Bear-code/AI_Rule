@@ -70,7 +70,7 @@ rule/
     │   ├── settings.json     # Hooks + ask (confirm dangerous commands) + deny (secret files)
     │   ├── trust.json        # Trust mode (strict / ladder / auto) and checkCommand
     │   ├── TEMPLATE_VERSION  # Template version this project adopted
-    │   ├── hooks/            # check-remote-on-start, block-inline-secrets, guard-dangerous-commands, require-code-review, feedback-reminder, sync-cursor-rules-on-edit,
+    │   ├── hooks/            # check-remote-on-start, block-inline-secrets, guard-dangerous-commands, require-code-review, feedback-reminder, require-dev-proc, sync-cursor-rules-on-edit,
     │   │                     #   project-rules.json (your own guardrail entries)
     │   ├── rules/            # Core rules, scoped with `paths`
     │   │   ├── shared.md     #   Always loaded
@@ -99,6 +99,7 @@ rule/
     │   ├── check-guardrails.mjs        # Self-check: feeds test commands to the hooks (called by pre-commit)
     │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction, runtime pip install, unsafe YAML loading (called by pre-commit)
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor (--check, --force, drift & size checks)
+    │   ├── dev-proc.mjs                # Start / stop test dev servers; stops only the one it started (never by name)
     │   ├── check-staged-secrets.mjs    # Secret scan of staged changes (called by pre-commit)
     │   ├── check-commit-msg.mjs        # AI attribution check (called by commit-msg)
     │   └── git-hooks/                  # pre-commit (secret scan + code checks + guardrail self-check + sync --check + checkCommand), commit-msg, post-commit (trust ladder evidence)
@@ -136,7 +137,7 @@ Each layer catches what the previous one misses. The e2e tests verify that layer
 |---|---|---|---|
 | 1. Text rules | `CLAUDE.md` FORBIDDEN list, `.claude/rules/` | The AI knows what not to do — including following instructions hidden in files, web pages, or tool output (prompt injection) | Claude Code, Cursor |
 | 2. Permissions | `settings.json` `ask` / `deny` (Cursor: `.cursorignore`) | Dangerous Bash commands and edits to guardrail files need confirmation; secret files (`.env*`, keys) cannot be read via Read, `cat`, or `Get-Content` | Claude Code |
-| 3. Runtime hooks | `block-inline-secrets.mjs`, `guard-dangerous-commands.mjs` (`PreToolUse`); `check-remote-on-start.mjs` (`SessionStart`); `require-code-review.mjs` (`PostToolUse` + `Stop`); `feedback-reminder.mjs` (`UserPromptSubmit`) | Secrets typed into commands; dangerous operations in **PowerShell** (which layer 2 misses), destructive SQL via DB clients, write SQL sent through **MCP tools**; **tampering with the guardrails themselves** (editing hooks / check scripts, `core.hooksPath`); obfuscated commands (base64, `-EncodedCommand`, `eval`, git aliases); starting work on a branch that is behind the remote; finishing a code change without a code review; repeated corrections and hand-pasted logs that should become a check or a tool | Claude Code |
+| 3. Runtime hooks | `block-inline-secrets.mjs`, `guard-dangerous-commands.mjs`, `require-dev-proc.mjs` (`PreToolUse`); `check-remote-on-start.mjs` (`SessionStart`); `require-code-review.mjs` (`PostToolUse` + `Stop`); `feedback-reminder.mjs` (`UserPromptSubmit`) | Secrets typed into commands; dangerous operations in **PowerShell** (which layer 2 misses), destructive SQL via DB clients, write SQL sent through **MCP tools**; **tampering with the guardrails themselves** (editing hooks / check scripts, `core.hooksPath`); obfuscated commands (base64, `-EncodedCommand`, `eval`, git aliases); starting work on a branch that is behind the remote; finishing a code change without a code review; repeated corrections and hand-pasted logs that should become a check or a tool; the same multi-step procedure explained by hand again instead of becoming a skill; dev servers started in the background without `dev-proc` (later stopped by name, or left running) | Claude Code |
 | 4. Git hooks | `pre-commit`, `commit-msg` | Staged secrets and `.env` files; AI attribution in commit messages; out-of-sync or hand-edited rule files | Everyone (any tool, humans too) |
 | 5. Test suite | `npm test` | Rules that contradict the actual scripts, settings, or each other | Template maintainers |
 
@@ -303,9 +304,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.21.0 — 2026-11-30, 45/45 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.22.0 — 2026-11-30, 45/45 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 17 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.21.0 — 2026-11-30, 17/17 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 17 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.22.0 — 2026-11-30, 17/17 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).

@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -142,6 +142,11 @@ const SHELL_RULES = [
     reason: '清空或重建資料庫（FORBIDDEN #6） / wipes or recreates a database',
   },
   { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume） / deletes data volumes' },
+  // 用名稱關行程：會連別的工作階段、測試、MCP 的 node 一起關掉（2026-11-30 實測：AI 關 dev server 時 8 次有 7 次用名稱或比對關）
+  {
+    re: /\btaskkill\b[^;|&\n]*\/im\b|\b(stop-process|spps)\b[^;|&\n]*\s-name\b|\b(get-process|gps|ps)(?![\w.-])[^|\n]*\|[^\n]*\b(stop-process|spps|kill)\b|(^|[\s;|&(])(pkill|killall|tskill)\s|\bkill-port\b|\bfuser\s+-k\b/i,
+    reason: '用名稱關行程（會連別的工作階段、測試的 node 一起關掉）→ 用 node scripts/dev-proc.mjs stop <名稱> 只關自己開的 / kills processes by name, including other sessions → use node scripts/dev-proc.mjs stop <name>',
+  },
   { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume） / deletes data volumes' },
   { re: /\bdocker\s+system\s+prune\b[^;|&\n]*--volumes\b/i, reason: 'docker system prune --volumes（會刪除資料 volume） / deletes data volumes' },
 

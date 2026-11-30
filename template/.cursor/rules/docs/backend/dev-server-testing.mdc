@@ -3,7 +3,7 @@ description: "詳細指南：Backend Dev Server：啟動、看 log 測試、關�
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/dev-server-testing.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:61b016c59550 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/dev-server-testing.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:84b63b703693 -->
 
 # Backend Dev Server：啟動、看 log 測試、關閉
 
@@ -18,7 +18,7 @@ alwaysApply: false
 
 ## 啟動
 
-- 用背景執行（`run_in_background`）啟動【填寫：例 `pnpm dev:backend`】，記下 output 檔路徑
+- 用 `node scripts/dev-proc.mjs start backend -- 【填寫：例 pnpm dev:backend】` 啟動：會記下 PID，輸出寫進 `.dev-proc/backend.log`（`node scripts/dev-proc.mjs log backend` 讀最後幾行）；🛡️ 用別的方式背景啟動會被 [require-dev-proc.mjs](../../../../.claude/hooks/require-dev-proc.mjs) 擋下
 - 等到 log 出現「啟動完成」訊息才開始測；出現 `Error` / `EADDRINUSE` → 讀 log 回報，不要乾等
 
 ## 測試：HTTP 200 ≠ 通過
@@ -26,7 +26,7 @@ alwaysApply: false
 後端 log 才是真相。**每次 curl 後都要讀新增的 log**：
 
 ```bash
-LOG=<output_file>
+LOG=.dev-proc/backend.log
 BEFORE=$(wc -l < "$LOG")
 
 # token 從檔案讀，不寫進命令列
@@ -62,10 +62,10 @@ tail -n +$((BEFORE + 1)) "$LOG" | grep -iE "error|exception|warn|QueryFailed" ||
 - 要修改後端程式碼、entity、migration、module 結構
 - 要回覆使用者「告一段落」或進入下一個階段
 
-關閉方式：【填寫：例 先停背景任務，再執行 `node scripts/dev-stop.mjs`，必須印出 port 已釋放】
+關閉方式：`node scripts/dev-proc.mjs stop backend`：只關 start 時記錄的那個行程與它的子行程（例：`node --watch` 開的 node），PID 被別的程式重用時會拒絕
 
-- Windows 上只停背景任務可能關不乾淨（外層 pnpm 停了，watch 行程還活著），見 [gotchas/windows.md](../gotchas/windows.mdc)
-- 停止腳本只處理本專案的行程，不影響本機其他專案
+- ❌ **不要用名稱關**（`taskkill /IM node.exe`、`Stop-Process -Name node`、`Get-Process node | Stop-Process`、`pkill node`）：會連別的工作階段、測試、MCP 的 node 一起關掉（🛡️ guard 會先詢問）。2026-11-30 實測：只有這份文件與 guard 時，AI 8 次都沒用 dev-proc，7 次用名稱或比對關、6 次留下沒關的 server；加上 require-dev-proc 之後 8 次都用 dev-proc，0 次用名稱關、0 次留下
+- Windows 上只停背景任務可能關不乾淨（外層 pnpm 停了，watch 行程還活著），見 [gotchas/windows.md](../gotchas/windows.mdc)；用 dev-proc 啟動就會連子行程一起關
 
 ## 禁止
 

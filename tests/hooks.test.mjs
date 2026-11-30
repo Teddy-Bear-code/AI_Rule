@@ -330,6 +330,18 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'kubectl rollout restart deploy/api',
     'kubectl rollout undo deploy/api',
     'oc apply -f x.yaml',
+    // 用名稱關行程（會關到別的工作階段、測試的 node）
+    'taskkill /IM node.exe /F',
+    'taskkill /F /T /IM node.exe',
+    'Stop-Process -Name node -Force',
+    'spps -Name node',
+    'Get-Process node | Stop-Process -Force',
+    'Get-Process -Name node | Where-Object { $_.Id -ne $PID } | Stop-Process',
+    "ps aux | grep 'node --watch' | awk '{print $2}' | xargs kill",
+    'pkill -f "node server.js"',
+    'killall node',
+    'npx kill-port 3000',
+    'fuser -k 3000/tcp',
     'pnpm dlx create-vite',
     'npx zz-not-installed-pkg',
     'npx -y zz-not-installed-pkg@latest --flag',
@@ -408,6 +420,7 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git update-index --chmod=-x scripts/git-hooks/pre-commit',
     'git checkout HEAD~1 -- scripts/check-staged-secrets.mjs',
     'Set-Content scripts/check-commit-msg.mjs ""',
+    "sed -i 's/x/y/' scripts/dev-proc.mjs",
     'Remove-Item .claude\\hooks\\guard-dangerous-commands.mjs',
     'mv .githooks/pre-commit /tmp/x',
     // 看不出實際內容的指令（v1.3.0 實測：這些原本都能繞過）
@@ -457,6 +470,17 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'kubectl get pods',
     'kubectl rollout status deploy/api',
     'kubectl apply --help',
+    // 用 PID / port 關、只看不關
+    'node scripts/dev-proc.mjs stop backend',
+    'taskkill /PID 1234 /T /F',
+    'Stop-Process -Id 1234 -Force',
+    'kill 1234',
+    'Get-Process node',
+    'ps aux | grep node',
+    'Get-NetTCPConnection -LocalPort 3000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }',
+    'grep -rn "pkill" docs/',
+    'echo "do not use killall"',
+    'cat ps.txt | grep kill',
     'pnpm --filter backend typecheck',
     'docker compose down',
     'docker compose up -d',
@@ -469,6 +493,7 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git add scripts/git-hooks/pre-commit',
     'git diff scripts/check-commit-msg.mjs',
     'grep -n LIMITS scripts/sync-cursor-rules.mjs',
+    'cat scripts/dev-proc.mjs',
     'git config core.hooksPath',
     'git config --get core.hooksPath',
     'git config user.name ci',
@@ -1031,7 +1056,7 @@ describe('feedback-reminder：重複糾正、手動貼錯誤 log 時提醒程式
     const r = runHook(HOOK, { hook_event_name: 'UserPromptSubmit', prompt });
     assert.equal(r.code, 0);
     const c = r.json?.hookSpecificOutput?.additionalContext ?? '';
-    return (c.includes('重複糾正') ? 'repeat' : '') + (c.includes('手動貼了錯誤 log') ? 'log' : '') || 'none';
+    return (c.includes('重複糾正') ? 'repeat' : '') + (c.includes('手動貼了錯誤 log') ? 'log' : '') + (c.includes('又手動交代了一次') ? 'skill' : '') || 'none';
   };
   const LOG = "TypeError: Cannot read properties of undefined (reading 'id')\n    at OrderService.create (backend/src/orders/order.service.ts:3:22)";
 
@@ -1048,6 +1073,16 @@ describe('feedback-reminder：重複糾正、手動貼錯誤 log 時提醒程式
     assert.equal(remind(`之前說過了，又是這個錯：\n${LOG}`), 'repeatlog', '兩種都提醒');
   });
 
+  test('又手動交代一次同一套流程（3 個以上步驟）→ 提醒提議寫成 skill，同意才建立', () => {
+    const steps = '\n1. 用 git log 列出 commit\n2. 依 feat / fix 分類\n3. 更新 CHANGELOG.md\n4. 跑 npm test';
+    for (const p of [`上週我一步一步跟你講過發版流程，我再講一次：${steps}`, `每週一都要整理週報，跟上次一樣：${steps}`, `又要發版了：${steps}`, `same steps as last time:${steps}`])
+      assert.equal(remind(p), 'skill', p);
+    const c = runHook(HOOK, { hook_event_name: 'UserPromptSubmit', prompt: `跟上次一樣：${steps}` }).json.hookSpecificOutput.additionalContext;
+    assert.match(c, /\.claude\/skills\/<名稱>\/SKILL\.md[\s\S]*scripts\/[\s\S]*同意才建立/);
+    assert.equal(remind(`請幫我做：${steps}`), 'none', '第一次交代不提醒');
+    assert.equal(remind('跟上次一樣：\n1. 跑測試\n2. build'), 'none', '少於 3 個步驟不提醒');
+  });
+
   test('一般的句子不提醒（偵測從嚴）', () => {
     for (const p of ['幫我把又快又好的那段文字改一下', '請幫我跑一次測試，再跑一次 build', 'run the tests again please', '幫我新增 ERROR_CODE 這個常數', '這是第一次做，幫我建一個表單', '會出現 TypeError 嗎？', '']) assert.equal(remind(p), 'none', p);
   });
@@ -1061,5 +1096,37 @@ describe('feedback-reminder：重複糾正、手動貼錯誤 log 時提醒程式
   test('settings.json 有註冊在 UserPromptSubmit', () => {
     const s = JSON.parse(fs.readFileSync(path.join(TEMPLATE, '.claude', 'settings.json'), 'utf8'));
     assert.equal((s.hooks.UserPromptSubmit ?? []).filter((h) => h.hooks.some((x) => x.command.includes('feedback-reminder.mjs'))).length, 1);
+  });
+});
+
+describe('require-dev-proc：背景啟動 dev server 要用 dev-proc', () => {
+  const HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'require-dev-proc.mjs');
+  const decide = (command, extra = {}, hook = HOOK) => runHook(hook, { tool_name: 'Bash', tool_input: { command, ...extra } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+
+  test('背景啟動 dev server → 擋下，並說明改用 dev-proc start / log / stop', () => {
+    for (const c of ['npm run dev &', 'npm run dev > /tmp/dev.log 2>&1 &', 'node --watch server.mjs &', 'nohup pnpm dev:backend > log 2>&1 &', 'pnpm --filter backend dev &', 'npm start &', 'Start-Process npm -ArgumentList "run","dev"', '$p = Start-Process -FilePath "npm" -ArgumentList "run dev" -PassThru', 'npx nodemon app.js &', 'uvicorn main:app --reload &', 'npm run dev & sleep 3 && curl x', 'npm run dev 2>&1 & sleep 3', 'npm run dev&'])
+      assert.equal(decide(c), 'deny', c);
+    assert.equal(decide('npm run dev', { run_in_background: true }), 'deny', 'run_in_background');
+    const reason = runHook(HOOK, { tool_name: 'Bash', tool_input: { command: 'npm run dev &' } }).json.hookSpecificOutput.permissionDecisionReason;
+    assert.match(reason, /dev-proc\.mjs start <名稱> -- [\s\S]*log <名稱>[\s\S]*stop <名稱>[\s\S]*不要換寫法繞過/);
+  });
+
+  test('用 dev-proc 啟動、前景執行、不是 dev server → 放行', () => {
+    for (const c of ['node scripts/dev-proc.mjs start dev -- npm run dev', 'npm run dev', 'npm run dev && curl x', 'npm run build &', 'vite build &', 'npm install serve', 'echo dev &', 'Start-Process notepad', '& npm run dev', 'cd app; & pnpm dev', 'npm run dev 2>&1', 'npm run dev &> dev.log', ''])
+      assert.equal(decide(c), 'allow', c);
+    assert.equal(decide('npm test', { run_in_background: true }), 'allow');
+  });
+
+  test('專案沒有 scripts/dev-proc.mjs → 不擋', (t) => {
+    const dir = makeSandbox(t);
+    remove(dir, 'scripts/dev-proc.mjs');
+    assert.equal(decide('npm run dev &', {}, path.join(dir, '.claude', 'hooks', 'require-dev-proc.mjs')), 'allow');
+  });
+
+  test('壞掉的輸入 → 放行（fail-open）；超長指令不會讓正則卡住', () => {
+    assert.equal(runHook(HOOK, 'not json').code, 0);
+    const start = Date.now();
+    assert.equal(decide('pnpm '.repeat(8000) + ' &'), 'allow');
+    assert.ok(Date.now() - start < 3000);
   });
 });

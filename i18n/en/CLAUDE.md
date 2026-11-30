@@ -70,7 +70,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 
 - Read-only commands: `ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `git fetch`
 - typecheck / lint / build / unit tests (commands in Essential Commands below)
-- Migrations on the **dev** DB; starting a **dev** server for testing (must stop it after testing, see [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md))
+- Migrations on the **dev** DB; starting a **dev** server for testing (use `node scripts/dev-proc.mjs start` / `stop`, which stops only what you started; 🛡️ blocked otherwise; must stop it after testing, see [dev-server-testing.md](.claude/docs/backend/dev-server-testing.md))
 
 ---
 

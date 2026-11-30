@@ -87,6 +87,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down`（只有使用者可以切換，見 [trust-ladder.md](trust-ladder.md)） |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | 部署 | `vercel --prod`、`netlify deploy --prod`、`fly deploy`、`helm install` / `upgrade` / `rollback`、`kubectl apply`、`kubectl rollout restart` / `undo`（查詢如 `kubectl get`、`rollout status`、`helm list` 不擋） |
+| 用名稱關行程 | `taskkill /IM`、`Stop-Process -Name`、`Get-Process … | Stop-Process`、`pkill`、`killall`、`kill-port`、`fuser -k`（會關到別的工作階段、測試的 node；改用 `node scripts/dev-proc.mjs stop <名稱>`；用 PID 關、只列出行程不擋；🛡️ 背景啟動 dev server 沒用 dev-proc 會被 `require-dev-proc.mjs` 擋下） |
 | docker | `docker compose down -v`、`docker volume rm` / `prune`、`docker system prune --volumes` |
 | 資料庫 | `psql` / `mysql` / `sqlite3` 等指令含 `DROP`、`TRUNCATE`、`DELETE FROM`、`ALTER TABLE`；`prisma migrate reset`、`db:drop`、`db:reset`、`migrate:fresh`、`dropdb`、`redis-cli FLUSHALL` |
 | MCP | 輸入含寫入型 / 破壞型 SQL |
@@ -116,7 +117,7 @@ hook 是比對文字的盡力防護，有心繞過一定繞得過。真正不能
 | 防護檔案 | 用 Edit / Write 改 | 用 shell 改 |
 |---|---|---|
 | `.claude/settings.json`、`.claude/hooks/`、`.claude/trust.json` | Claude Code 內建保護＋🛡️ settings.json `ask` 的 `Edit(...)`（固定的 `ask` 在 bypassPermissions 模式也有效，2026-11-29 實測）；Cursor：🛡️ guard hook 擋下 | 🛡️ guard hook 先詢問（Cursor 擋下） |
-| `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/check-guardrails.mjs`、`scripts/sync-cursor-rules.mjs`、`scripts/trust.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具）；Cursor：🛡️ guard hook 擋下 | 🛡️ guard hook 先詢問（Cursor 擋下） |
+| `scripts/git-hooks/**`、`scripts/check-staged-secrets.mjs`、`scripts/check-commit-msg.mjs`、`scripts/check-guardrails.mjs`、`scripts/sync-cursor-rules.mjs`、`scripts/trust.mjs`、`scripts/dev-proc.mjs` | 🛡️ settings.json `ask` 的 `Edit(...)`（已實測同時涵蓋 Write 工具）；Cursor：🛡️ guard hook 擋下 | 🛡️ guard hook 先詢問（Cursor 擋下） |
 | `core.hooksPath` | — | 🛡️ guard hook 先詢問；專案自訂的 hooks 目錄（不是 `scripts/git-hooks/`）也會自動保護 shell 修改，但 Edit 工具要自己在 settings.json 加 `Edit(./<目錄>/**)`（自我檢查會提醒） |
 
 需要修改這些檔案時（例：調整 `sync-cursor-rules.mjs` 的行數上限），照常提出，使用者確認後就能改（Cursor 會擋下，由使用者自己改）。

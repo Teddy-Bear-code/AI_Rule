@@ -47,6 +47,13 @@
 4. 跑 `node scripts/sync-cursor-rules.mjs`
 5. 規則文件獨立一個 `docs(rules)` commit
 
+## 什麼時候寫成 skill
+
+- 使用者第 2 次手動交代同一套流程 → 照做完後提議寫成 skill（🛡️ feedback-reminder hook 會提醒），使用者同意才建立
+- 能確定判斷的步驟（列出 commit、改版號、跑測試）先寫成 `scripts/` 的腳本；skill 只寫「什麼時候用、照什麼順序、怎麼判讀結果」
+- 內容從實際做過的對話整理，不憑空寫；寫完實際用一次，確認照著做得出來
+- 團隊共用放 `.claude/skills/<名稱>/SKILL.md`（Cursor 2.4+ 也會讀）；只有自己用的放 `~/.claude/skills/`
+
 ## 同步對照表（改了 A，要一起更新 B）
 
 | 改了什麼 | 要一起更新 | 怎麼確保 |

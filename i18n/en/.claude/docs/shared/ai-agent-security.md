@@ -87,6 +87,7 @@ Before proposing a new package:
 | Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` (only the user may switch, see [trust-ladder.md](trust-ladder.md)) |
 | Infrastructure | `kubectl delete` / `drain`, `helm uninstall`, `terraform apply` / `destroy`, deletes in `aws` / `gcloud` / `az` |
 | Deploys | `vercel --prod`, `netlify deploy --prod`, `fly deploy`, `helm install` / `upgrade` / `rollback`, `kubectl apply`, `kubectl rollout restart` / `undo` (queries such as `kubectl get`, `rollout status`, `helm list` are not blocked) |
+| Stopping processes by name | `taskkill /IM`, `Stop-Process -Name`, `Get-Process … | Stop-Process`, `pkill`, `killall`, `kill-port`, `fuser -k` (they also stop node from other sessions and tests; use `node scripts/dev-proc.mjs stop <name>` instead; stopping by PID and only listing processes are not blocked; 🛡️ dev servers started in the background without dev-proc are blocked by `require-dev-proc.mjs`) |
 | docker | `docker compose down -v`, `docker volume rm` / `prune`, `docker system prune --volumes` |
 | Database | `psql` / `mysql` / `sqlite3` and similar commands containing `DROP`, `TRUNCATE`, `DELETE FROM`, `ALTER TABLE`; `prisma migrate reset`, `db:drop`, `db:reset`, `migrate:fresh`, `dropdb`, `redis-cli FLUSHALL` |
 | MCP | Input containing write / destructive SQL |
@@ -116,7 +117,7 @@ If the guardrails are modified, deleted, or turned off, there is no protection (
 | Guardrail file | Changed with Edit / Write | Changed with shell |
 |---|---|---|
 | `.claude/settings.json`, `.claude/hooks/`, `.claude/trust.json` | Claude Code built-in protection + 🛡️ `Edit(...)` in settings.json `ask` (a fixed `ask` also works in bypassPermissions mode, tested 2026-11-29); Cursor: 🛡️ guard hook blocks | 🛡️ guard hook asks first (Cursor blocks) |
-| `scripts/git-hooks/**`, `scripts/check-staged-secrets.mjs`, `scripts/check-commit-msg.mjs`, `scripts/check-guardrails.mjs`, `scripts/sync-cursor-rules.mjs`, `scripts/trust.mjs` | 🛡️ `Edit(...)` in settings.json `ask` (tested to also cover the Write tool); Cursor: 🛡️ guard hook blocks | 🛡️ guard hook asks first (Cursor blocks) |
+| `scripts/git-hooks/**`, `scripts/check-staged-secrets.mjs`, `scripts/check-commit-msg.mjs`, `scripts/check-guardrails.mjs`, `scripts/sync-cursor-rules.mjs`, `scripts/trust.mjs`, `scripts/dev-proc.mjs` | 🛡️ `Edit(...)` in settings.json `ask` (tested to also cover the Write tool); Cursor: 🛡️ guard hook blocks | 🛡️ guard hook asks first (Cursor blocks) |
 | `core.hooksPath` | — | 🛡️ guard hook asks first; a custom hooks directory (not `scripts/git-hooks/`) is also protected from shell changes automatically, but for the Edit tool add `Edit(./<dir>/**)` to settings.json yourself (the self-check reminds you) |
 
 When you need to change these files (e.g. adjusting the line limit in `sync-cursor-rules.mjs`), propose it as usual; once the user confirms, you can change them (Cursor blocks this; the user changes them).
