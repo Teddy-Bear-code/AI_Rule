@@ -9,6 +9,36 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.23.0] - 2026-11-30
+
+### Added
+
+- **`install.mjs --update`：用三方合併把已套用範本的專案升級到新版**（新檔 `lib/update.mjs`）
+  - 每個檔案比對三份：專案當初裝的版本（依專案的 `.claude/TEMPLATE_VERSION` 找 tag）、新版（範本 repo 本機最新的版本 tag）、專案現在的檔案。專案沒改過 → 換成新版；只有專案改過 → 保留；兩邊都改過 → `git merge-file` 合併；範本新增 → 補上
+  - 衝突不寫進原檔（`settings.json` 或 hook 被寫進 `<<<<<<<`，防護會整個失效）：合併結果放在 `.template-update/files/`（資料夾自帶 `.gitignore`，不會被誤 commit）。解完執行 `--update --continue`，檢查沒有衝突標記、JSON 能解析、`.mjs` 通過 `node --check` 才搬回原位；刪掉暫存檔 ＝ 保留專案版本；`--abort` 放棄
+  - 還有衝突沒解完就不改 `TEMPLATE_VERSION`：先改了，下次會用新版當基準，範本的修改就漏掉了
+  - 只裝打過 tag 的正式版，不讀範本 repo 的工作區（測試未發布版本用 `--from-worktree`）
+  - 專案必須是 git repo 且工作區乾淨，更新結果才能用 git 檢查、還原（`--no-git-check` 略過）；不刪除檔案，也不補回專案刪掉的檔案（防護檔案被刪會額外警告）；兩邊都改過的 JSON 一律交給人確認
+  - 完成後重新產生 `.cursor/rules`、跑 `check-guardrails.mjs`；依專案的 `CLAUDE.md` 判斷是中文版還是英文版
+  - 沒有版本標記的早期專案：`--base <版本>` 指定，或照舊用 `--diff` 手動合併
+  - 起因：已經有 5～10 個專案要常常同步新版，原本只能用 `--diff` 看差異後逐一手動合併
+  - 實測：用真實的 v1.14.0 範本模擬專案（填了【填寫】、加了一條自訂規則、`settings.json` 加了一條 `ask`），升級到 v1.19.1：18 個檔案直接更新、`CLAUDE.md` 自動合併（填寫與自訂規則都保留）、補上 12 個新檔案、`settings.json` 進暫存區；`--continue` 擋下殘留標記與少了逗號的 JSON，解完後 `.cursor/rules` 重新產生、防護自我檢查通過
+- `install.mjs --diff`：專案版本落後時，提示可以改用 `--update --dry-run`
+
+### Changed
+
+- `rules-maintenance.md`（「共用的規則範本有更新」那一列）、`.claude/README.md`（`TEMPLATE_VERSION` 的說明）：改成用 `--update`
+- `trust-ladder.md`、`verify-app/SKILL.md`、README：補上 pstack 的原始碼連結（MIT 授權），並註明信任清單第 4、5 項改寫自 pstack 的 `07-overnight.md`。指向具體檔案的連結鎖定在 commit 4d5593e，因為 pstack 幾乎每天更新。逐字比對 pstack 0.15.49 原始碼：程式碼沒有重疊（只有 Node.js 固定寫法與 MIT 授權條文）
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 新增 `tests/update.test.mjs`（17 個情境，自己建假的範本 repo 並打版本 tag，不依賴真實歷史；CI 的 checkout 沒有 tag），並加進 `test:scripts`（Node 18 / 20）
+- 故意弄壞 5 處（不檢查衝突標記、不檢查工作區、有衝突也改版本、JSON 逐行合併、補回刪掉的檔案），每一處都有測試失敗；Windows 與 Linux（Docker `node:22`）都通過
+
+### 合併到既有專案時
+
+- 範本裡只改了兩份文件的說明；之後的版本可以直接用 `--update` 升級
+
 ## [1.22.1] - 2026-11-30
 
 ### Fixed
