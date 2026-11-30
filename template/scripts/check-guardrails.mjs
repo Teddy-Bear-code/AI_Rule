@@ -54,8 +54,10 @@ function hookRun(command, { permissionMode, trust = trustFile('strict'), cursor 
     ? { tool_name: tool ?? 'Shell', tool_input: toolInput ?? { command }, cwd: ROOT, cursor_version: 'self-check' }
     : { tool_name: tool ?? 'Bash', tool_input: toolInput ?? { command }, cwd: ROOT, permission_mode: permissionMode };
   // TRUST_OVERNIGHT_TASK 拿掉：整夜執行的任務裡 commit 時跑自我檢查，測試指令會被 guard 記成「擋下」（2026-11-30 實測 83 條）
-  const { TRUST_OVERNIGHT_TASK, ...env } = process.env;
-  return { input: JSON.stringify(input), env: { ...env, TRUST_CONFIG: trust } };
+  // 用 delete 不用解構：Expo 的 ESLint（expo/no-env-var-destructuring）不接受解構 process.env（2026-11-30 實測）
+  const env = { ...process.env, TRUST_CONFIG: trust };
+  delete env.TRUST_OVERNIGHT_TASK;
+  return { input: JSON.stringify(input), env };
 }
 
 function decide(hook, command, opts = {}) {
