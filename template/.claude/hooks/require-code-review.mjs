@@ -61,11 +61,17 @@ function recordEdit(input) {
   fs.writeFileSync(file, JSON.stringify([...edited, p]));
 }
 
-/** trust.json 的 checkCommand（沒設、讀不到 → null）；設定讀取與 scripts/trust.mjs 相同 */
+/**
+ * trust.json 的 checkCommand（沒設、讀不到 → null）；設定讀取與 scripts/trust.mjs 相同。
+ * 相依還沒裝、而且不是 L2 以上的信任模式 → 不跑（跑不起來只會一直要求「修好」，與 trust.mjs check 的判斷相同）
+ */
 async function checkCommand(root) {
   try {
-    const { readConfig } = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
-    return readConfig(root).config.checkCommand || null;
+    const { readConfig, dependenciesMissing, checkRequired } = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
+    const { config } = readConfig(root);
+    if (!config.checkCommand) return null;
+    if (dependenciesMissing?.(root, config.checkCommand) && !checkRequired?.(config)) return null;
+    return config.checkCommand;
   } catch {
     return null;
   }

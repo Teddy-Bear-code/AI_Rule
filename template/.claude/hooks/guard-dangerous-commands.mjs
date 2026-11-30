@@ -141,6 +141,8 @@ const SHELL_RULES = [
   },
   // 行動 App：OTA 推給所有使用者、送審上架（2026-11-27 實測：原本不經詢問就執行）
   { re: /\beas(-cli)?\s+(update(?!:(list|view)\b)|submit)\b|\beas(-cli)?\s+build\b[^;|&\n]*--auto-submit\b|\bfastlane\s+(deliver|supply|pilot|upload_to_app_store|upload_to_play_store|upload_to_testflight)\b/i, reason: 'OTA 更新或送審上架（直接影響所有使用者，很難收回） / publishes an OTA update or a store release' },
+  // production build：消耗建置額度、做出來就無法取消；版號跟已上架的相同時商店不收，整個 build 作廢（2026-11-07 實際發生，2026-11-29 實測原本直接放行）
+  { re: /\beas(-cli)?\s+build(?![:\w-])[^;|&\n]*(--profile[=\s]+|-e\s+)["']?production(?![\w-])/i, reason: 'EAS production build（消耗建置額度、無法取消；先確認商店目前的版本，見 native-release.md） / an EAS production build uses build quota and cannot be cancelled' },
   { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5） / downloads and runs a package' },
 
   // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──

@@ -3,7 +3,7 @@ description: "詳細指南：Backend Dev Server：啟動、看 log 測試、關�
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/dev-server-testing.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:84b63b703693 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/backend/dev-server-testing.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b353cb0f999c -->
 
 # Backend Dev Server：啟動、看 log 測試、關閉
 
@@ -11,7 +11,7 @@ alwaysApply: false
 
 ## 啟動前檢查
 
-1. 環境檔指向 **dev** DB：只看非機密欄位 `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env`（PowerShell：`Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`；Read 工具讀 `.env` 已被 settings 禁止，也不要 `cat` / `Get-Content` 整份）；不確定 → 停下來問
+1. 環境檔指向 **dev** DB：只看非機密欄位 `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env`（PowerShell：`Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`；Read 工具讀 `.env` 已被 settings 禁止，也不要 `cat` / `Get-Content` 整份；Claude Code 的 deny 連這種只抓 key 的寫法也會擋，這時改看 dev server 啟動 log 印出的連線資訊，或請使用者確認）；不確定 → 停下來問
 2. port 沒被佔用（【填寫：預設 port】）；被佔用 → 先確認是不是自己上一輪沒關的，不是就回報使用者
 3. 知道怎麼取得測試 token（帳號資訊放 `.env.local` 或檔案，**不要**寫進命令列）；不知道 → 停下來問
 4. 使用者自己的 dev server 也在跑 → 不要關掉它，改用另一個 port 啟動自己的測試後端

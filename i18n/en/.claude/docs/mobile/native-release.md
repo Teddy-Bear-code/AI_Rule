@@ -1,7 +1,7 @@
 # Releasing a native app: OTA, store, builds
 
 > Read this before pushing an OTA update, submitting to a store, or setting up the build environment. The rules summary is in [mobile-native.md](../../rules/mobile-native.md).
-> All of these **affect every user directly** and are hard to undo: 🛡️ `eas update`, `eas submit`, and `fastlane` store commands ask first via the guard hook.
+> All of these **affect every user directly** and are hard to undo: 🛡️ `eas update`, `eas submit`, `eas build` with the production profile (uses build quota, cannot be cancelled), and `fastlane` store commands ask first via the guard hook.
 
 ## 1. OTA updates (JS hot updates)
 

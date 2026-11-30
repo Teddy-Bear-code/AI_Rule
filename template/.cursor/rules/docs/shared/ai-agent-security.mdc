@@ -3,7 +3,7 @@ description: "詳細指南：AI Agent 安全（提示注入、MCP、新套件、
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:8f1856146465 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:48c6f23233f9 -->
 
 # AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護與補充防護機制）
 
@@ -71,7 +71,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 情境 | 防護 | 範圍與限制 |
 |---|---|---|
 | 把機密寫進命令列 | 🛡️ `block-inline-secrets.mjs`（PreToolUse） | Bash、PowerShell；機密型環境變數與參數、URL 帳密、Authorization 標頭、`mysql -p` / `sshpass -p` / `redis-cli -a` / `docker login -p`、`aws configure set`、格式明確的金鑰。**沒列到的工具參數、沒有固定格式的密碼看不出來** |
-| 讀取機密檔 | 🛡️ settings.json `deny`；Cursor 用 `.cursorignore` | Claude Code：Read 工具、Bash `cat`、PowerShell `Get-Content` 都會擋（已實測）；Cursor：只擋讀檔工具，終端機仍讀得到；`.env.example` 刻意不擋，因為 AI 要更新它 |
+| 讀取機密檔 | 🛡️ settings.json `deny`；🛡️ `block-inline-secrets` 也擋 shell 讀機密環境檔；Cursor 用 `.cursorignore` | Claude Code：Read 工具、Bash `cat`、PowerShell `Get-Content` 都會擋（已實測），但一長串組合指令（`cd … && ls | head && (test -f .env && sed … .env | sed …)`）deny 沒擋到、密碼外流（2026-11-29 實測），所以 hook 再擋一層，Cursor 的終端機也一起擋；`docker compose config` 會印出展開後的值，也擋；`.env.example` 刻意不擋，因為 AI 要更新它 |
 | 機密被 commit | 🛡️ `check-staged-secrets.mjs`（pre-commit） | 環境檔、SSH 私鑰檔、格式明確的金鑰；不是完整掃描，要完整請用 gitleaks |
 | 機密進 log | 文字規則（shared.md「Error Handling 與 Logging」） | 沒有程式檢查 |
 

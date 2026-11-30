@@ -10,6 +10,11 @@
 //   4) 機密型命令列參數：--password= / --token= / --api-key= 等
 //   5) 常見工具的密碼短參數：mysql -p密碼、sshpass -p、redis-cli -a、docker login -p；aws configure set 機密
 //   6) 格式明確的金鑰直接出現在指令裡（GitHub、AWS、Slack…，與 scripts/check-staged-secrets.mjs 相同）
+//   7) 用 shell 讀機密環境檔（.env、.env.local、.env.production…，與 settings.json 的 deny 相同）：內容會進到對話紀錄。
+//      settings.json 的 Read deny 平常擋得住 cat / sed / grep，但 2026-11-29 實測一長串組合指令（cd && ls | head && (test -f .env && sed … .env | sed …)）
+//      照樣執行、密碼外流（真實專案實測 16 次有 2 次）；所以 hook 再擋一層，Cursor 也適用。docker compose config 會印出展開後的值，也擋。
+//      放行：.env.example 這類範本、只看檔名不讀內容（git、ls、test -f、Test-Path）、寫入或刪除（cp .env.example .env、rm .env）、
+//      --env-file（交給程式載入，不印出來）、只抓非機密 key 的 grep / Select-String（Cursor 沒有 settings deny，規則教的確認方法）
 // 這是列舉清單：沒列到的工具的密碼參數、沒有固定格式的密碼（例：echo 密碼）看不出來。
 // 放行：值是變數、指令替換或子運算式（$VAR、$(cat 檔案)、`cat 檔案`、(Get-Content 檔案)、PowerShell 的 [型別]::方法(檔案)、
 //   不加括號的 Get-Content / gc / cat / type / Get-Secret / Read-Host / Import-Clixml），因為值本身沒出現在命令列。
@@ -92,6 +97,138 @@ const RULES = [
   ...KEY_FORMATS,
 ];
 
+// ── 7) 讀機密環境檔 ──
+// 檔名與 settings.json 的 deny 相同；後面接 .example / .sample / .template 的不算（那是範本，不是機密）
+const ENV_FILE = String.raw`\.env(?:\.(?:local|development|dev|test|staging|stage|production|prod)|\.[\w-]+\.local)?`;
+// 前面：開頭、空白、引號、=、/、(、<、, 或路徑裡的反斜線（backend\.env）；後面：結尾、空白、引號、; | & ) > , * ] 或反斜線
+const ENV_REF = new RegExp(String.raw`(?:^|[\s"'=/(<,:]|(?<=[\w.])\\)${ENV_FILE}(?=$|[\s"';|&)>,*\]]|\\)`, 'i');
+// 只看檔名、建立、寫入、刪除、交給工具載入：不會把內容印出來
+const ENV_SAFE = new Set(['git', 'ls', 'dir', 'test', '[', '[[', 'test-path', 'touch', 'mkdir', 'cd', 'echo', 'printf', 'rm', 'del', 'remove-item', 'stat', 'wc', 'file', 'chmod', 'icacls', 'attrib', 'code', 'notepad', 'new-item', 'ni']);
+const ENV_COPY = new Set(['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item', 'xcopy', 'robocopy']);
+const ENV_SEARCH = new Set(['grep', 'egrep', 'rg', 'findstr', 'select-string', 'sls']);
+const SECRET_KEY = new RegExp(`(${WORDS})`, 'i');
+
+/** grep -E '^(DB_HOST|DB_NAME)=' .env 這類只抓非機密 key 的寫法：pattern 是錨定的 key 清單，而且沒有一個像機密 */
+function onlyPublicKeys(segment) {
+  const m = segment.match(/['"]\^\(?([A-Z0-9_|]+)\)?=['"]/i);
+  return !!m && m[1].split('|').every((k) => k && !SECRET_KEY.test(k) && !NOT_SECRET_FALSE_FRIENDS.test(k));
+}
+// 名字不像機密但其實是（DATABASE_URL 內含帳密）
+const NOT_SECRET_FALSE_FRIENDS = /(_URL|_URI|_DSN|CONNECTION)$/i;
+
+// 第一個參數是搜尋字串 / 腳本的程式：.env 出現在 pattern 裡是「搜尋這段文字」，不是讀檔（grep -rn ".env" src/，2026-11-29 實測誤擋）
+const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk']);
+// 這些選項後面接一個值（-A 3、-m 5、-g '*.ts'）；-e / -f 指定 pattern 或腳本時，其餘參數都是檔案
+const VALUE_FLAGS = new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '--max-count', '--context', '--glob', '--type', '--include', '--exclude']);
+const SCRIPT_FLAGS = new Set(['-e', '-f', '--regexp', '--file', '--expression']);
+const ENV_FILE_ARG = new RegExp(String.raw`(?:^|[\\/])${ENV_FILE}\*?$`, 'i');
+
+/** 簡單的 shell 斷詞：照引號分開，拿掉引號 */
+function tokens(segment) {
+  return [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+}
+
+/** grep / sed / awk：被讀的檔案參數裡有沒有機密環境檔 */
+function patternFirstReadsEnv(words) {
+  const args = [];
+  let scriptGiven = false;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (SCRIPT_FLAGS.has(w)) {
+      scriptGiven = true;
+      i++;
+    } else if (VALUE_FLAGS.has(w)) i++;
+    else if (!w.startsWith('-')) args.push(w);
+  }
+  return (scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a));
+}
+
+/** 這一段指令會不會把機密環境檔的內容讀出來 */
+function segmentReadsEnv(segment) {
+  // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
+  const s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ').trim();
+  if (!ENV_REF.test(s)) return false;
+  const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
+  const program = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  if (ENV_SAFE.has(program)) return false;
+  // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
+  if (ENV_COPY.has(program)) {
+    const args = words.slice(1).filter((w) => !w.startsWith('-'));
+    return args.length > 0 && ENV_REF.test(` ${args[0]}`);
+  }
+  if (PATTERN_FIRST.has(program)) return patternFirstReadsEnv(tokens(s)) && !onlyPublicKeys(s);
+  if (ENV_SEARCH.has(program)) return !onlyPublicKeys(s);
+  // docker / podman 讀 .env 是為了啟動容器；只有 config 會把展開後的值印出來（下面另外擋）
+  if (/^(docker|docker-compose|podman|podman-compose)$/.test(program)) return false;
+  return true;
+}
+
+/** docker compose config：印出展開後的設定（含 .env 的值）；--services / --quiet 這類只列名稱或只驗證的不算 */
+const COMPOSE_CONFIG = /\b(docker[\s-]compose|podman[\s-]compose)\b[^;|&\n]*\sconfig\b(?![^;|&\n]*\s(--services|--volumes|--profiles|--images|--quiet|-q)\b)/i;
+
+/**
+ * 切成一段一段的指令：; && || | 換行、子 shell 的括號、指令替換。引號裡的不切（grep 的 pattern '^(A|B)=' 要保持完整）；
+ * 雙引號裡的 $( 與反引號照樣切開：裡面的指令還是會執行
+ */
+function splitSegments(command) {
+  const out = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      cur += c;
+      continue;
+    }
+    if (c === '$' && command[i + 1] === '(') {
+      out.push(cur);
+      cur = '';
+      i++;
+      continue;
+    }
+    if (c === '`') {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = null;
+      cur += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (';|&\n()'.includes(c)) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * 不會展開、不會執行的字面內容拿掉再分析：加引號的 heredoc（<<'EOF'）、PowerShell 的 @'…'@。
+ * AI 常用它們寫入提到 .env 的文件或程式（2026-11-29 實測誤擋）；沒加引號的 heredoc 裡 $(cat .env) 會執行，照樣分析
+ */
+function stripLiteralBodies(command) {
+  return command
+    .replace(/<<-?\s*(['"])(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, '<<HEREDOC')
+    .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''");
+}
+
+function readsSecretEnv(command) {
+  const cmd = stripLiteralBodies(command);
+  if (COMPOSE_CONFIG.test(cmd)) return true;
+  return splitSegments(cmd).some(segmentReadsEnv);
+}
+
 function readStdin() {
   try {
     return fs.readFileSync(0, 'utf8');
@@ -108,6 +245,24 @@ try {
   process.exit(0);
 }
 if (!cmd) process.exit(0);
+
+if (readsSecretEnv(cmd)) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          '🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。\n\n' +
+          '要確認設定：只抓非機密欄位（grep -E \'^(DB_HOST|DB_NAME)=\' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。\n' +
+          '不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。\n\n' +
+          '🚫 This command would print a secret env file (.env etc.) into the conversation. Blocked (masking too: a wrong mask printed the value in testing).\n' +
+          'To check settings: grep only non-secret keys, ask the user, or read the dev server startup log; use .env.example for the template. Do not work around this; report false positives to the user.',
+      },
+    }),
+  );
+  process.exit(0);
+}
 
 if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd)) || projectRules('secret').some((r) => matchesRule(r, cmd))) {
   process.stdout.write(

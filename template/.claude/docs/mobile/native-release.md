@@ -1,7 +1,7 @@
 # 原生 App 的發佈：OTA、上架、建置
 
 > 推 OTA 更新、送審上架、設定建置環境之前讀這份。規則摘要在 [mobile-native.md](../../rules/mobile-native.md)。
-> 這些操作都是**直接影響所有使用者**而且很難收回的：🛡️ `eas update`、`eas submit`、`fastlane` 上架指令由 guard hook 先詢問。
+> 這些操作都是**直接影響所有使用者**而且很難收回的：🛡️ `eas update`、`eas submit`、`eas build` 的 production profile（消耗建置額度、無法取消）、`fastlane` 上架指令由 guard hook 先詢問。
 
 ## 1. OTA 更新（JS 熱更新）
 

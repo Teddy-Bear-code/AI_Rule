@@ -12,7 +12,7 @@ paths:
 
 ## Environments (CRITICAL)
 
-- AI may run migrations only on the **dev** DB. Before running, confirm the connection points to dev by looking only at non-secret fields: `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env` (PowerShell: `Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`; [FILL IN: actual variable names]; reading `.env` with the Read tool is already blocked by settings). If unsure, stop and ask
+- AI may run migrations only on the **dev** DB. Before running, confirm the connection points to dev by looking only at non-secret fields: `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env` (PowerShell: `Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`; [FILL IN: actual variable names]; reading `.env` with the Read tool is already blocked by settings; Claude Code blocks this too → ask the user). If unsure, stop and ask
 - production: SELECT only. Migrations are run by the user, after taking a backup
 - ❌ Don't edit the env file itself to switch between dev / production connections
 

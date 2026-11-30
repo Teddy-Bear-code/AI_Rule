@@ -181,6 +181,25 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
     assert.equal(cli(dir, ['check']).code, 1);
   });
 
+  test('check：相依還沒裝（有 package.json、沒有 node_modules）→ 嚴謹模式提醒並略過；L2 以上照樣擋', (t) => {
+    const dir = repo(t);
+    write(dir, 'package.json', '{ "name": "x", "private": true }');
+    setTrust(dir, { checkCommand: 'npm run check' });
+    const r = cli(dir, ['check']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /相依套件還沒裝/);
+    assert.equal(ledger(dir).at(-1).skipped, 'dependencies');
+    assert.equal(trust.evidence(ledger(dir)).failedChecks, 0, '略過不算檢查失敗');
+    setTrust(dir, { mode: 'ladder', level: 2 });
+    const strictish = cli(dir, ['check']);
+    assert.equal(strictish.code, 1);
+    assert.match(strictish.out, /不能略過/);
+    fs.mkdirSync(path.join(dir, 'node_modules'));
+    setTrust(dir, { mode: 'strict', checkCommand: 'npm --version' });
+    assert.equal(cli(dir, ['check']).code, 0, '裝好之後就照常執行');
+    assert.equal(trust.dependenciesMissing(dir, 'node scripts/x.mjs'), false, '不是套件管理工具的指令不判斷');
+  });
+
   test('record-commit：記下 sha 與是不是 agent；被 revert 的 agent commit 會建議降級', (t) => {
     const dir = repo(t);
     cli(dir, ['ladder']);
@@ -466,6 +485,7 @@ describe('Stop hook：改了程式就跑 checkCommand', () => {
     const env = { TMP: dir, TEMP: dir, TMPDIR: dir, CLAUDE_PROJECT_DIR: dir };
     const session_id = `s-${Math.random().toString(36).slice(2)}`;
     return {
+      dir,
       edit: (file_path) => runHook(REVIEW, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input: { file_path } }, { env }),
       stop: (extra = {}) => runHook(REVIEW, { hook_event_name: 'Stop', session_id, last_assistant_message: '耦合 冪等 孤兒 重造輪子 BUG 風險 都沒有問題', ...extra }, { env }),
     };
@@ -488,6 +508,16 @@ describe('Stop hook：改了程式就跑 checkCommand', () => {
     const d = ctx(t, 'node -e "process.exit(1)"');
     d.edit('/p/README.md');
     assert.equal(d.stop().stdout.trim(), '');
+  });
+
+  test('相依還沒裝 → 嚴謹模式不跑 checkCommand（跑不起來只會一直要求修好）', (t) => {
+    const c = ctx(t, 'npm run check');
+    write(c.dir, 'package.json', '{ "name": "x", "private": true, "scripts": { "check": "exit 1" } }');
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop().stdout.trim(), '', '沒有 node_modules：不跑、不擋');
+    fs.mkdirSync(path.join(c.dir, 'node_modules'));
+    c.edit('/p/src/a.ts');
+    assert.match(c.stop().json?.reason ?? '', /檢查沒有通過/, '裝好之後照常跑（這裡的 check 會失敗）');
   });
 
   test('檢查失敗又沒審查 → 兩件事一次說完；已經被要求過一次就放行', (t) => {

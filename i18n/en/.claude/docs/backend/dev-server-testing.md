@@ -4,7 +4,7 @@
 
 ## Pre-start checks
 
-1. The env file points to the **dev** DB: check only non-secret keys with `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env` (PowerShell: `Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`; reading `.env` with the Read tool is already blocked by settings, and do not `cat` / `Get-Content` the whole file); not sure → stop and ask
+1. The env file points to the **dev** DB: check only non-secret keys with `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env` (PowerShell: `Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='`; reading `.env` with the Read tool is already blocked by settings, and do not `cat` / `Get-Content` the whole file; Claude Code's deny also blocks this key-only form, so use the connection info printed in the dev server startup log, or ask the user); not sure → stop and ask
 2. The port is free ([FILL IN: default port]); taken → first check whether it is yours from a previous round that you did not stop; if not, report to the user
 3. You know how to get a test token (account info goes in `.env.local` or a file, **never** on the command line); you don't → stop and ask
 4. The user's own dev server is also running → do not stop it; start your own test backend on another port

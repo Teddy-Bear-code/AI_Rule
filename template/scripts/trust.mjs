@@ -149,7 +149,7 @@ export function evidence(ledger, revertedText = '') {
   const recent = ledger.slice(lastMode + 1);
   const commits = recent.filter((e) => e.type === 'commit' && e.agent);
   const reverted = commits.filter((c) => [...revertedText.matchAll(/This reverts commit ([0-9a-f]{7,40})/g)].some((m) => c.sha.startsWith(m[1]) || m[1].startsWith(c.sha)));
-  const failedChecks = recent.filter((e) => e.type === 'check' && e.agent && !e.ok).length;
+  const failedChecks = recent.filter((e) => e.type === 'check' && e.agent && e.ok === false).length; // ok: null 是相依沒裝而略過
   return { since, agentCommits: commits.length, reverted: reverted.map((c) => c.sha), failedChecks };
 }
 
@@ -297,10 +297,28 @@ function status(root) {
   return problems.length ? 1 : 0;
 }
 
+/**
+ * checkCommand 跑不起來的情況：用 npm / pnpm / yarn / bun 的指令，但專案根目錄有 package.json 卻沒有 node_modules
+ * （2026-11-29：還沒裝相依的 clone，pre-commit 擋下每一個 commit，錯誤是「tsc 不是內部或外部命令」）
+ */
+export function dependenciesMissing(root, command) {
+  if (!/^\s*(npm|pnpm|yarn|bun|npx|pnpx|bunx)\b/.test(command)) return false;
+  return fs.existsSync(path.join(root, 'package.json')) && !fs.existsSync(path.join(root, 'node_modules'));
+}
+
+/** 信任模式 L2 以上 / 全自動靠檢查放手，不能略過 */
+export const checkRequired = (config) => config.mode === 'auto' || (config.mode === 'ladder' && config.level >= 2);
+
 function check(root) {
   const { config, problems } = readConfig(root);
   if (problems.length) return fail(problems);
   if (!config.checkCommand) return 0;
+  if (dependenciesMissing(root, config.checkCommand)) {
+    if (checkRequired(config)) return fail([`相依套件還沒裝（沒有 node_modules），checkCommand 跑不起來；信任模式 ${label(config)} 不能略過檢查，請先安裝相依 / dependencies are not installed and this trust mode cannot skip checkCommand`]);
+    say(`⚠️ 相依套件還沒裝（沒有 node_modules），這次略過 checkCommand：${config.checkCommand}。裝好之後才會檢查 / dependencies are not installed; skipping checkCommand this time`);
+    appendLedger({ type: 'check', ok: null, skipped: 'dependencies', agent: agentOf() }, root);
+    return 0;
+  }
   const ok = runCheckCommand(root, config.checkCommand);
   appendLedger({ type: 'check', ok, agent: agentOf() }, root);
   if (!ok) return fail([`checkCommand 失敗：${config.checkCommand}。修好再 commit；不可以為了通過而放寬檢查 / checkCommand failed; fix it, do not loosen the checks`]);
@@ -311,7 +329,8 @@ function check(root) {
 // TRUST_GH_BIN / TRUST_GLAB_BIN：指到一支 node 腳本代替 gh / glab，只給測試用（回傳假的 PR 資料、記錄收到的參數）
 function forgeCli(root, forge, args) {
   const name = forge === 'gitlab' ? 'glab' : 'gh';
-  const fake = process.env[`TRUST_${name.toUpperCase()}_BIN`];
+  // 靜態讀取：Expo 的 ESLint（expo/no-dynamic-env-var）不接受 process.env[動態名稱]（2026-11-29 實測）
+  const fake = forge === 'gitlab' ? process.env.TRUST_GLAB_BIN : process.env.TRUST_GH_BIN;
   const r = fake
     ? spawnSync(process.execPath, [fake, ...args], { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true })
     : spawnSync(name, args, { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true });
