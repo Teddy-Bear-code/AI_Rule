@@ -39,7 +39,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 | **Single Source of Truth** | 規則只在 `.claude/` 維護一次，同步腳本自動產生 `.cursor/rules/*.mdc` |
 | **Context Engineering** | 規則用 `paths` frontmatter 限定範圍，碰到後端檔案才載入後端規則——干擾更少、token 更省 |
 | **AI Guardrails** | `PreToolUse` hook 擋下寫進命令列、認得出來的機密（金鑰格式、常見密碼參數），並讓危險操作先詢問，涵蓋 **Bash、PowerShell、MCP 工具**（git commit / push、改寫歷史、遞迴刪除、安裝套件、破壞型 SQL、常見的雲端 / 叢集刪除）；`SessionStart` hook 在分支落後遠端時提醒 AI；`settings.json` 禁止讀取機密檔 |
-| **信任階梯（Trust Ladder）** | 參考 pstack 作者 Poteto 的做法：`strict` → `ladder` L1–L3 → `auto`，用證據一階一階放手（agent 自己驗證、自己 commit、低風險 PR 自動 merge）；**one-way door（deploy、刪資料、force push、對外發訊息、裝套件）任何模式都要人決定**。只有你能切換：`node scripts/trust.mjs`；L3 的自動 merge 支援 GitHub 與 GitLab（[說明](template/.claude/docs/shared/trust-ladder.md)） |
+| **信任階梯（Trust Ladder）** | 參考 [pstack](https://github.com/cursor/plugins/tree/main/pstack) 作者 Poteto 的做法：`strict` → `ladder` L1–L3 → `auto`，用證據一階一階放手（agent 自己驗證、自己 commit、低風險 PR 自動 merge）；**one-way door（deploy、刪資料、force push、對外發訊息、裝套件）任何模式都要人決定**。只有你能切換：`node scripts/trust.mjs`；L3 的自動 merge 支援 GitHub 與 GitLab（[說明](template/.claude/docs/shared/trust-ladder.md)） |
 | **AI 專屬資安** | 明確規範 **prompt injection（提示注入）**、MCP 權限、AI 幻想出來的套件名（slopsquatting） |
 | **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
 | **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--update` 用三方合併升級專案（只換掉你沒改過的檔案，衝突交給你處理），`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |

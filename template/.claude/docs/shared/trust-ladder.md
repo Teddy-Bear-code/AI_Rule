@@ -1,6 +1,6 @@
 # 信任階梯（Trust Ladder）
 
-> 起源：Poteto（pstack 作者）一個月 merge 幾千個 PR 的做法：先讓 agent 能自己驗證，再一階一階放手，越信任就交給它越大、越多的工作。
+> 起源：Poteto（[pstack](https://github.com/cursor/plugins/tree/main/pstack) 作者，MIT 授權）一個月 merge 幾千個 PR 的做法：先讓 agent 能自己驗證，再一階一階放手，越信任就交給它越大、越多的工作。
 > 套用這份規則不等於可以不看：放手要用證據換，one-way door 永遠要人決定。
 > 設定檔：[trust.json](../../trust.json)；查看狀態與切換：`node scripts/trust.mjs`
 
@@ -37,7 +37,7 @@
 
 ### 「等你決定」（ladder / auto）
 
-信任模式下，one-way door 不卡住整個任務（pstack 的「Never block on the human」）：
+信任模式下，one-way door 不卡住整個任務（pstack 的[「Never block on the human」](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/skills/principle-never-block-on-the-human/SKILL.md)）：
 1. 先完成不依賴這一步的工作
 2. 依賴它的部分停在原地，不換寫法繞過
 3. 回報的最後列出「等你決定」，每一項寫：要做什麼（完整指令）、為什麼需要、建議、證據、風險、不做會怎樣
@@ -71,7 +71,7 @@ node scripts/trust.mjs strict          # 回到嚴謹模式
 
 ### 進入 L3 / 全自動前
 
-照 pstack「Earn the trust before the loop」，切換時會逐項列出：
+照 pstack [「Earn the trust before the loop」](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/07-overnight.md)，切換時會逐項列出（第 4、5 項改寫自那份清單）：
 1. `checkCommand` 已設定，而且現在通過（baseline 全綠）
 2. verify skill 填好，而且實際跑過一次
 3. CI 每個 PR 都跑檢查；main 有 branch protection

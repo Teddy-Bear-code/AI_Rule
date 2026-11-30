@@ -6,7 +6,7 @@ description: 改完 UI 或 API 後，啟動 app、像使用者一樣操作主要
 # Verify App
 
 > 給 agent「手和眼」：自己把 app 跑起來、實際操作、留下證據，而不是只看 build 或單元測試（信任階梯 L1，見 [trust-ladder.md](../../docs/shared/trust-ladder.md)）。
-> 結構參考 pstack 的 verification skill（Launch、Doctor、Drive、Evidence、Cleanup、功能地圖）。這份是骨架：所有佔位都填完、並實際跑過一次才算完成，沒跑過的 skill 只是草稿。
+> 結構參考 pstack 的 [verification skill](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/skills/create-verification-skill/SKILL.md)（Launch、Doctor、Drive、Evidence、Cleanup、功能地圖）。這份是骨架：所有佔位都填完、並實際跑過一次才算完成，沒跑過的 skill 只是草稿。
 
 ## Launch
 

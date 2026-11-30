@@ -6,7 +6,7 @@ description: After UI or API changes, start the app, drive the main flows like a
 # Verify App
 
 > Give the agent "hands and eyes": run the app itself, actually use it, and leave evidence, instead of only looking at the build or unit tests (trust ladder L1, see [trust-ladder.md](../../docs/shared/trust-ladder.md)).
-> Structure follows pstack's verification skill (Launch, Doctor, Drive, Evidence, Cleanup, feature map). This is a skeleton: it's done only after every placeholder is filled in and it was actually run once; a skill that was never run is just a draft.
+> Structure follows pstack's [verification skill](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/skills/create-verification-skill/SKILL.md) (Launch, Doctor, Drive, Evidence, Cleanup, feature map). This is a skeleton: it's done only after every placeholder is filled in and it was actually run once; a skill that was never run is just a draft.
 
 ## Launch
 

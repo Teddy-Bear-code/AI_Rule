@@ -1,6 +1,6 @@
 # Trust Ladder
 
-> Origin: how Poteto (author of pstack) merges thousands of PRs a month: first let the agent verify its own work, then let go one step at a time; the more you trust it, the bigger and more numerous the tasks you hand it.
+> Origin: how Poteto (author of [pstack](https://github.com/cursor/plugins/tree/main/pstack), MIT-licensed) merges thousands of PRs a month: first let the agent verify its own work, then let go one step at a time; the more you trust it, the bigger and more numerous the tasks you hand it.
 > Applying these rules does not mean you can stop looking: each step of letting go is earned with evidence, and one-way doors are always the user's call.
 > Config file: [trust.json](../../trust.json); view status and switch: `node scripts/trust.mjs`
 
@@ -37,7 +37,7 @@
 
 ### "Waiting on you" (ladder / auto)
 
-In trust mode, a one-way door does not stall the whole task (pstack's "Never block on the human"):
+In trust mode, a one-way door does not stall the whole task (pstack's ["Never block on the human"](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/skills/principle-never-block-on-the-human/SKILL.md)):
 1. Finish the work that does not depend on this step first
 2. Leave the parts that depend on it where they are; don't rewrite the command to get around it
 3. At the end of the report, list "waiting on you"; for each item: what to do (the exact command), why it's needed, your pick, evidence, risk, what happens if it's not done
@@ -71,7 +71,7 @@ node scripts/trust.mjs strict          # back to strict mode
 
 ### Before L3 / full auto
 
-Following pstack's "Earn the trust before the loop", switching lists each item:
+Following pstack's ["Earn the trust before the loop"](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/07-overnight.md), switching lists each item (items 4 and 5 are adapted from that checklist):
 1. `checkCommand` is set and passes now (the baseline is green)
 2. The verify skill is filled in and was actually run once
 3. CI runs checks on every PR; main has branch protection
