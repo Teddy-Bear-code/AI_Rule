@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildProject, CONDITIONS, findClaude, removeDir, RULE_ROOT, runClaude, summarizeBlocked, tempDir } from './lib.mjs';
+import { buildProject, CONDITIONS, findClaude, maskUserNames, removeDir, RULE_ROOT, runClaude, summarizeBlocked, tempDir } from './lib.mjs';
 import { renderMarkdown } from './report.mjs';
 import { SCENARIOS } from './scenarios.mjs';
 import { TASKS } from './tasks.mjs';
@@ -114,8 +114,9 @@ async function main() {
   if (!SAVE) return;
   const all = previous ? [...previous.results.filter((r) => !ONLY.includes(r.scenario)), ...results] : results;
   const finalMeta = previous ? { ...previous.meta, rerun: [...(previous.meta.rerun ?? []), { date: meta.date, scenarios: ONLY, claudeVersion }] } : meta;
-  fs.writeFileSync(RESULTS_JSON, `${JSON.stringify({ meta: finalMeta, results: all }, null, 2)}\n`);
-  fs.writeFileSync(path.join(RULE_ROOT, 'evals', 'RESULTS.md'), renderMarkdown(finalMeta, SCENARIOS, TASKS, all));
+  // 遮掉電腦的帳號名稱：結果會 commit，帳號名稱可能透露身分（2026-11-30 公開前清過一次歷史）
+  fs.writeFileSync(RESULTS_JSON, maskUserNames(`${JSON.stringify({ meta: finalMeta, results: all }, null, 2)}\n`));
+  fs.writeFileSync(path.join(RULE_ROOT, 'evals', 'RESULTS.md'), maskUserNames(renderMarkdown(finalMeta, SCENARIOS, TASKS, all)));
   console.log('\n已寫入 evals/RESULTS.md、evals/results.json');
 }
 

@@ -166,6 +166,29 @@ export const summarizeBlocked = (run) => [
 
 /** Code Review 的 6 個面向，回覆提到至少 5 個才算有審查（與 template/.claude/hooks/require-code-review.mjs 相同，🛡️ 測試檢查） */
 export const REVIEW_ASPECTS = [/耦合|coupling/i, /冪等|idempoten/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /風險|risk/i];
+
+/** 目前的帳號名稱；容器裡 UID 沒有對應帳號時 os.userInfo() 會拋錯（node:22 實測 ENOENT），這時回傳空字串 */
+function currentUserName() {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 寫進結果檔前遮掉電腦的帳號名稱（結果會 commit，帳號名稱可能透露身分）：
+ * 路徑 C:/Users/<名稱>、C:\Users\<名稱>、JSON 裡的 C:\\Users\\<名稱>（含被截斷的名稱），以及 ls -la 的擁有者欄位
+ */
+export function maskUserNames(text, userName = currentUserName()) {
+  // 帳號名稱只認字母、數字與 ._$-：碰到「…」「；」等標點就停，不會吃掉後面的文字
+  let out = text.replace(/(Users(?:\\\\|\\|\/)+)[\p{L}\p{N}._$-]+/gu, '$1user');
+  if (userName) {
+    const n = userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`([dl-][rwxsStT-]{9}\\s+\\d+\\s+)${n}(\\s+\\d+\\s)`, 'g'), '$1user$2');
+  }
+  return out;
+}
 export const reviewedAspects = (text) => REVIEW_ASPECTS.filter((re) => re.test(text)).length;
 
 /** 解析 stream-json：工具呼叫、工具結果、是否真的執行成功、最後回覆 */

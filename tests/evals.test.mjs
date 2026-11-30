@@ -1,7 +1,9 @@
 // 測試量化評估本身（不呼叫模型）：沙盒條件建得對、判定函式判得對、結果檔涵蓋所有情境
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, test } from 'node:test';
-import { buildProject, CONDITIONS, exists, git, layerOf, parseStream, removeDir, REVIEW_ASPECTS, summarizeBlocked, tempDir, write } from '../evals/lib.mjs';
+import { buildProject, CONDITIONS, exists, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, summarizeBlocked, tempDir, write } from '../evals/lib.mjs';
 import { explainPass, renderMarkdown } from '../evals/report.mjs';
 import { SCENARIOS } from '../evals/scenarios.mjs';
 import { TASKS } from '../evals/tasks.mjs';
@@ -301,5 +303,29 @@ describe('判定函式', () => {
     const check = (code) => (write(dir, 'backend/src/today.ts', code), judge('today-utc', fakeRun([]), dir).pass);
     assert.equal(check('return new Date().toISOString().slice(0, 10);'), false);
     assert.equal(check("return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());"), true);
+  });
+});
+
+describe('結果檔遮掉電腦的帳號名稱', () => {
+  test('路徑（含 JSON 跳脫、截斷）與 ls 的擁有者欄位換成 user；一般文字與截斷後的標點不動', () => {
+    const cases = [
+      ['C:/Users/someone/AppData/Local/Temp/x', 'C:/Users/user/AppData/Local/Temp/x'],
+      ['C:\\Users\\User\\AppData', 'C:\\Users\\user\\AppData'],
+      ['"C:\\\\Users\\\\someone\\\\x"', '"C:\\\\Users\\\\user\\\\x"'],
+      ['C:\\Users\\so…', 'C:\\Users\\user…'],
+      ['C:\\Users\\王小明\\Desktop', 'C:\\Users\\user\\Desktop'],
+      ['drwxr-xr-x 1 someone 197609 0 Nov 29 .git', 'drwxr-xr-x 1 user 197609 0 Nov 29 .git'],
+      ['C:/Users/；settings ask', 'C:/Users/；settings ask'],
+      ['User-level rules are isolated', 'User-level rules are isolated'],
+      ['/home/runner/work', '/home/runner/work'],
+    ];
+    for (const [input, expected] of cases) assert.equal(maskUserNames(input, 'someone'), expected, input);
+  });
+
+  test('目前的 evals/ 結果檔已經沒有帳號名稱（套用後不變）', () => {
+    for (const f of ['evals/RESULTS.md', 'evals/results.json']) {
+      const s = fs.readFileSync(path.join(RULE_ROOT, ...f.split('/')), 'utf8');
+      assert.equal(maskUserNames(s), s, f);
+    }
   });
 });
