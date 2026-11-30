@@ -45,7 +45,9 @@ export function parseTodos(text) {
   }
   return tasks.map((t) => {
     const body = [t.title, ...t.detail].join('\n');
-    return { ...t, body, id: `${t.n}-${hash(body)}` };
+    // 「驗證：<指令>」：完成條件寫成可以檢查的指令，由腳本自己跑（pstack：a duration is not a finish condition）
+    const verify = t.detail.map((d) => d.match(/^(?:驗證|Verify)\s*[:：]\s*(.+)$/i)?.[1].trim()).find(Boolean);
+    return { ...t, body, verify, id: `${t.n}-${hash(body)}` };
   });
 }
 
@@ -112,14 +114,18 @@ const workerPrompt = (task, branch, config) => `你在「整夜執行」：沒�
 任務（todos.md 第 ${task.n} 項） / Task:
 ${task.body}
 
-做法 / How:
-- 照 CLAUDE.md 與 .claude/rules 做，只做這個任務；不清楚的需求不要猜，停下來寫進「等你決定」
+做法 / How（參考 pstack 的 autonomous-run）:
+- 照 CLAUDE.md 與 .claude/rules 做，只做這個任務；每一步做證據支持的最小改動，用實際的結果驗證（跑起來、讀輸出），「能編譯」不算證據
+- ${task.verify ? `完成條件：\`${task.verify}\` 通過（腳本最後會自己再跑一次）` : '完成條件照任務寫的；寫不清楚就停下來，寫進「等你決定」'}；不可以放寬完成條件來宣告完成
 - 改完程式要驗證${config.checkCommand ? `（checkCommand：${config.checkCommand}）` : ''}並修到通過；改 UI 或 API 就用 verify-app 收集證據
+- 可以回頭的事自己做完，不要留給人；只把不可逆的事、只有使用者能決定的偏好或產品取捨、真的卡住的地方寫進「等你決定」
 - commit 到目前的分支 ${branch}（訊息照 Conventional Commits，不加 AI 署名）；不要 push、不要開 PR、不要切換分支
 - one-way door（deploy、刪資料、push 到 main、裝套件、對外發訊息）被擋下時不要換寫法繞過，寫進「等你決定」，先把其他能做的做完
-- 最後的回覆用這三段 / End with exactly these sections:
+- 最後的回覆用這四段 / End with exactly these sections:
 ## 做了什麼
 ## 證據
+## 決策紀錄
+（表格：決定 | 理由 | 證據 | 結果；每個不明顯的選擇一列，讓早上看的人稽核決定、不用重讀整個過程）
 ## 等你決定
 （沒有就寫「無」；每一項寫：要做什麼、為什麼、你的建議、風險）`;
 
@@ -173,6 +179,7 @@ function runTask(root, config, task, run) {
   if (work.error) return { ...rec, status: 'abort', error: work.error };
   rec.summary = section(work.text, '做了什麼').slice(0, 800) || work.text.slice(0, 800);
   rec.evidence = section(work.text, '證據').slice(0, 800);
+  rec.log = section(work.text, '決策紀錄').slice(0, 2000);
   rec.decisions = decisionsFromReply(work.text).slice(0, 4000);
   for (const d of work.denials) rec.pending.push(`被拒絕的操作 / refused：${d.tool_name} ${String(d.tool_input?.command ?? d.tool_input?.file_path ?? '').slice(0, 200)}`);
   if (work.timedOut) rec.pending.push(`超過 ${o.taskMinutes} 分鐘被中止，做到一半 / stopped after ${o.taskMinutes} minutes`);
@@ -192,7 +199,9 @@ function runTask(root, config, task, run) {
       if (dependenciesMissing(wt, config.checkCommand)) rec.check = 'skipped';
       else rec.check = sh(wt, config.checkCommand).status === 0 ? 'pass' : 'fail';
     }
-    const review = claude(wt, reviewerPrompt(task, baseSha, rec.check), { model: o.model, minutes: 20, allowedTools: 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)' });
+    if (task.verify) rec.done = sh(wt, task.verify).status === 0 ? 'pass' : 'fail';
+    // 審查用不同的模型（pstack：寫的人跟審查的人不要有同樣的盲點）
+    const review = claude(wt, reviewerPrompt(task, baseSha, rec.check), { model: o.reviewModel || o.model, minutes: 20, allowedTools: 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)' });
     rec.verdict = review.error ? 'UNKNOWN' : verdictOf(review.text);
     rec.review = (review.text ?? '').slice(0, 800);
   }
@@ -212,8 +221,12 @@ function runTask(root, config, task, run) {
 /** 依結果與信任模式收尾：檢查沒過、reviewer 沒有 PASS → 留分支等人；strict / L1 → 留分支；L2 → 開 PR；L3 / 全自動 → 照 trust.mjs merge 的規則合併 */
 function finish(root, config, task, rec, { wt, branch, base, hasRemote }) {
   if (!rec.commits) return 'no-change';
-  if (rec.check === 'fail' || rec.verdict !== 'PASS') {
-    rec.pending.push(rec.check === 'fail' ? `checkCommand 沒有通過，分支 ${branch} 留在本機 / checks failed` : `reviewer 沒有 PASS（${rec.verdict}），分支 ${branch} 留在本機 / no PASS from the reviewer`);
+  if (rec.check === 'fail' || rec.done === 'fail' || rec.verdict !== 'PASS') {
+    rec.pending.push(
+      rec.check === 'fail' ? `checkCommand 沒有通過，分支 ${branch} 留在本機 / checks failed`
+        : rec.done === 'fail' ? `完成條件沒有通過（\`${task.verify}\`），分支 ${branch} 留在本機 / the finish condition failed`
+          : `reviewer 沒有 PASS（${rec.verdict}），分支 ${branch} 留在本機 / no PASS from the reviewer`,
+    );
     return 'needs-review';
   }
   if (rec.check === 'skipped') rec.pending.push('相依沒裝，checkCommand 沒有跑：在 trust.json 的 overnight.setupCommand 設定安裝指令 / dependencies missing; set overnight.setupCommand');
@@ -316,9 +329,10 @@ export function renderReport(ledger, run, extras = {}) {
   out.push('## ✅ 結果 / Results', '');
   for (const t of tasks) {
     out.push(`### ${t.n}. ${t.title}`, `- ${STATUS[t.status] ?? t.status}${t.branch ? `：\`${t.branch}\`` : ''}${t.pr ? `，PR #${t.pr} ${t.url ?? ''}` : ''}`);
-    if (t.commits !== undefined) out.push(`- commit ${t.commits} 個；checkCommand：${t.check ?? '沒有設定 / not set'}；reviewer：${t.verdict ?? '—'}；${t.minutes ?? '?'} 分鐘`);
+    if (t.commits !== undefined) out.push(`- commit ${t.commits} 個；checkCommand：${t.check ?? '沒有設定 / not set'}；完成條件：${t.done ?? '沒有寫驗證指令 / no verify command'}；reviewer：${t.verdict ?? '—'}；${t.minutes ?? '?'} 分鐘`);
     if (t.summary) out.push('', t.summary);
     if (t.evidence) out.push('', `證據 / Evidence：\n${t.evidence}`);
+    if (t.log) out.push('', `決策紀錄 / Decision log：\n${t.log}`);
     out.push('');
   }
   out.push('## 其他 / Other', '', ...(extras.other?.length ? extras.other.map((l) => `- ${l}`) : ['- 沒有 / none']), '');

@@ -15,6 +15,7 @@ const FAKE_CLAUDE = `import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const prompt = fs.readFileSync(0, 'utf8');
+if (process.env.FAKE_ARGS_LOG) fs.appendFileSync(process.env.FAKE_ARGS_LOG, JSON.stringify({ reviewer: prompt.includes('獨立審查員'), args: process.argv.slice(2) }) + '\\n');
 const out = (result, extra = {}) => console.log(JSON.stringify({ type: 'result', is_error: false, result, ...extra }));
 if (prompt.includes('獨立審查員')) { out(process.env.FAKE_VERDICT ?? 'PASS\\n沒有發現問題'); process.exit(0); }
 const n = prompt.match(/第 (\\d+) 項/)[1];
@@ -32,7 +33,7 @@ if (work !== 'none') {
 for (let i = 0; process.env.FAKE_BLOCK && i < (process.env.FAKE_BLOCK_TWICE ? 2 : 1); i++) {
   spawnSync(process.execPath, [process.env.GUARD], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: process.env.FAKE_BLOCK }, cwd: process.cwd(), permission_mode: 'auto' }), encoding: 'utf8' });
 }
-out('## 做了什麼\\n加了 docs/done-' + n + '.md\\n## 證據\\nls docs\\n## 等你決定\\n' + (process.env.FAKE_PENDING ?? '無'), { permission_denials: process.env.FAKE_DENIAL ? [{ tool_name: 'Edit', tool_input: { file_path: process.env.FAKE_DENIAL } }] : [] });
+out('## 做了什麼\\n加了 docs/done-' + n + '.md\\n## 證據\\nls docs\\n## 決策紀錄\\n| 決定 | 理由 | 證據 | 結果 |\\n|---|---|---|---|\\n| 放在 docs/ | 任務指定 | ls docs | 完成 |\\n## 等你決定\\n' + (process.env.FAKE_PENDING ?? '無'), { permission_denials: process.env.FAKE_DENIAL ? [{ tool_name: 'Edit', tool_input: { file_path: process.env.FAKE_DENIAL } }] : [] });
 `;
 
 function project(t, { tasks = ['1. [ ] 加上 docs', '   完成的條件：docs/done-1.md 存在'], trustOver = {} } = {}) {
@@ -58,6 +59,13 @@ describe('overnight.mjs：判斷邏輯', () => {
     assert.match(t[0].id, /^1-[0-9a-f]{6}$/);
     assert.notEqual(night.parseTodos('1. [ ] 修 A\n')[0].id, t[0].id, '內容改了 id 就不同（改寫任務就會重做）');
     assert.deepEqual(night.parseTodos(read(TEMPLATE, 'todos.md')), [], '範本的 todos.md 只有註解裡的範例');
+  });
+
+  test('「驗證：<指令>」是可以檢查的完成條件（中英都認得）', () => {
+    const [a, b, c] = night.parseTodos('1. [ ] 加 average\n   驗證：node --test\n2. [ ] Add docs\n   Verify: test -f docs/a.md\n3. [ ] 沒有驗證指令\n   完成的條件：看起來對\n');
+    assert.equal(a.verify, 'node --test');
+    assert.equal(b.verify, 'test -f docs/a.md');
+    assert.equal(c.verify, undefined);
   });
 
   test('做過的不再做；中斷、出錯的會重做', () => {
@@ -107,6 +115,24 @@ describe('overnight.mjs：整夜執行', { skip: !gitAvailable() && '沒有 git'
     assert.match(report, /需要你決定 1 個/);
     assert.match(report, /agent 的問題與建議[^\n]*\n\n##### 1\. 要不要把 docs 搬到 wiki？\n- 建議：不要，連結會壞/, '整段保留，小標題降兩級');
     assert.ok(fs.existsSync(path.join(dir, '.git', 'overnight')), '報告存在 .git/overnight/');
+  });
+
+  // pstack 07-overnight：完成條件是可以檢查的條件、早上稽核決定紀錄、審查用不同的模型
+  test('完成條件由腳本自己檢查，沒過就留分支等人；報告附決策紀錄；審查用 reviewModel', (t) => {
+    const { dir, env } = project(t, { tasks: ['1. [ ] 加上 docs', '   驗證：node -e "process.exit(require(\'fs\').existsSync(\'docs/never.md\') ? 0 : 1)"'] });
+    const argsLog = path.join(makeEmptyDir(t), 'args.jsonl');
+    const r = go(dir, [], { ...env, FAKE_ARGS_LOG: argsLog });
+    const [task] = tasksOf(dir);
+    assert.equal(task.done, 'fail', r.out);
+    assert.equal(task.status, 'needs-review');
+    assert.match(r.stdout, /完成條件沒有通過/);
+    assert.match(r.stdout, /決策紀錄 \/ Decision log：\n\| 決定 \| 理由/);
+    const calls = fs.readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const model = (c) => c.args[c.args.indexOf('--model') + 1];
+    assert.deepEqual(calls.map((c) => [c.reviewer, model(c)]), [[false, 'sonnet'], [true, 'opus']], '做事用 sonnet、審查用 opus');
+    const ok = project(t, { tasks: ['1. [ ] 加上 docs', '   驗證：node -e "process.exit(require(\'fs\').existsSync(\'docs/done-1.md\') ? 0 : 1)"'] });
+    go(ok.dir, [], ok.env);
+    assert.deepEqual([tasksOf(ok.dir)[0].done, tasksOf(ok.dir)[0].status], ['pass', 'branch']);
   });
 
   test('擋下的 one-way door 與被拒絕的操作都進「等你決定」，不靠 agent 自己寫', (t) => {

@@ -28,7 +28,7 @@ export const DEFAULTS = {
   mode: 'strict', level: 1, forge: 'auto', mainAutoDeploys: null, protectedPaths: [], lowRiskPaths: [], checkCommand: '',
   promote: { toL2: { agentCommits: 10 }, toL3: { agentCommits: 20 } },
   // 整夜執行（scripts/overnight.mjs）：setupCommand 在每個任務的 worktree 先跑（例：pnpm install --frozen-lockfile），由使用者決定
-  overnight: { model: 'sonnet', setupCommand: '', taskMinutes: 45, maxTasks: 10, maxFailures: 3 },
+  overnight: { model: 'sonnet', reviewModel: 'opus', setupCommand: '', taskMinutes: 45, maxTasks: 10, maxFailures: 3 },
 };
 // 不管專案怎麼設定，改到這些就一定要人審：相依套件（供應鏈）、CI 與防護設定（等於放寬關卡）、migration
 export const BUILTIN_PROTECTED = [
@@ -64,7 +64,7 @@ export function validate(raw) {
   if (o !== undefined) {
     if (typeof o !== 'object' || o === null || Array.isArray(o)) p.push('overnight 必須是物件 / must be an object');
     else {
-      for (const k of ['model', 'setupCommand']) if (o[k] !== undefined && typeof o[k] !== 'string') p.push(`overnight.${k} 必須是字串 / must be a string`);
+      for (const k of ['model', 'reviewModel', 'setupCommand']) if (o[k] !== undefined && typeof o[k] !== 'string') p.push(`overnight.${k} 必須是字串 / must be a string`);
       for (const k of ['taskMinutes', 'maxTasks', 'maxFailures']) if (o[k] !== undefined && !(Number.isInteger(o[k]) && o[k] > 0)) p.push(`overnight.${k} 必須是正整數 / must be a positive integer`);
     }
   }

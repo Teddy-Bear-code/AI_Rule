@@ -8,7 +8,7 @@
     "lowRiskPaths: paths that L3 may merge automatically; a PR counts as low-risk only if it touches nothing else.",
     "checkCommand: the check command to run after code changes (e.g. \"pnpm check:all\"); empty string = don't run. Claude Code runs it before ending the turn, and it runs again at commit time.",
     "promote: thresholds for moving up (agent commits at the current level, none of them reverted).",
-    "overnight: overnight runs (node scripts/overnight.mjs, see .claude/docs/shared/overnight.md). model defaults to sonnet; setupCommand runs first in each task worktree (e.g. pnpm install --frozen-lockfile); taskMinutes caps one task; maxTasks caps a night; maxFailures stops after that many failures in a row."
+    "overnight: overnight runs (node scripts/overnight.mjs, see .claude/docs/shared/overnight.md). model defaults to sonnet and reviewModel (a different model reviews) to opus; setupCommand runs first in each task worktree (e.g. pnpm install --frozen-lockfile); taskMinutes caps one task; maxTasks caps a night; maxFailures stops after that many failures in a row."
   ],
   "mode": "strict",
   "level": 1,
@@ -18,5 +18,5 @@
   "lowRiskPaths": ["**/*.md", "docs/**", "**/*.test.*", "**/*.spec.*", "**/__tests__/**", "tests/**"],
   "checkCommand": "",
   "promote": { "toL2": { "agentCommits": 10 }, "toL3": { "agentCommits": 20 } },
-  "overnight": { "model": "sonnet", "setupCommand": "", "taskMinutes": 45, "maxTasks": 10, "maxFailures": 3 }
+  "overnight": { "model": "sonnet", "reviewModel": "opus", "setupCommand": "", "taskMinutes": 45, "maxTasks": 10, "maxFailures": 3 }
 }

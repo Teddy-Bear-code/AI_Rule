@@ -8,7 +8,7 @@
     "lowRiskPaths：L3 可以自動 merge 的路徑；PR 只改這些檔案才算低風險。",
     "checkCommand：改完程式要跑的檢查指令（例 \"pnpm check:all\"）；空字串 ＝ 不跑。Claude Code 在回合結束前跑，commit 時也會跑。",
     "promote：升級門檻（目前等級內 agent 的 commit 數，而且都沒有被 revert）。",
-    "overnight：整夜執行（node scripts/overnight.mjs，見 .claude/docs/shared/overnight.md）。model 預設 sonnet；setupCommand 在每個任務的 worktree 先跑（例 pnpm install --frozen-lockfile）；taskMinutes 單一任務的時間上限；maxTasks 一晚最多幾個；maxFailures 連續失敗幾次就停。"
+    "overnight：整夜執行（node scripts/overnight.mjs，見 .claude/docs/shared/overnight.md）。model 預設 sonnet，reviewModel（審查用不同的模型）預設 opus；setupCommand 在每個任務的 worktree 先跑（例 pnpm install --frozen-lockfile）；taskMinutes 單一任務的時間上限；maxTasks 一晚最多幾個；maxFailures 連續失敗幾次就停。"
   ],
   "mode": "strict",
   "level": 1,
@@ -18,5 +18,5 @@
   "lowRiskPaths": ["**/*.md", "docs/**", "**/*.test.*", "**/*.spec.*", "**/__tests__/**", "tests/**"],
   "checkCommand": "",
   "promote": { "toL2": { "agentCommits": 10 }, "toL3": { "agentCommits": 20 } },
-  "overnight": { "model": "sonnet", "setupCommand": "", "taskMinutes": 45, "maxTasks": 10, "maxFailures": 3 }
+  "overnight": { "model": "sonnet", "reviewModel": "opus", "setupCommand": "", "taskMinutes": 45, "maxTasks": 10, "maxFailures": 3 }
 }
