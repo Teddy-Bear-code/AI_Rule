@@ -40,6 +40,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 | **Context Engineering** | 規則用 `paths` frontmatter 限定範圍，碰到後端檔案才載入後端規則——干擾更少、token 更省 |
 | **AI Guardrails** | `PreToolUse` hook 擋下寫進命令列、認得出來的機密（金鑰格式、常見密碼參數），並讓危險操作先詢問，涵蓋 **Bash、PowerShell、MCP 工具**（git commit / push、改寫歷史、遞迴刪除、安裝套件、破壞型 SQL、常見的雲端 / 叢集刪除）；`SessionStart` hook 在分支落後遠端時提醒 AI；`settings.json` 禁止讀取機密檔 |
 | **信任階梯（Trust Ladder）** | 參考 [pstack](https://github.com/cursor/plugins/tree/main/pstack) 作者 Poteto 的做法：`strict` → `ladder` L1–L3 → `auto`，用證據一階一階放手（agent 自己驗證、自己 commit、低風險 PR 自動 merge）；**one-way door（deploy、刪資料、force push、對外發訊息、裝套件）任何模式都要人決定**。只有你能切換：`node scripts/trust.mjs`；L3 的自動 merge 支援 GitHub 與 GitLab（[說明](template/.claude/docs/shared/trust-ladder.md)） |
+| **整夜執行** | 參考 Poteto 的 noodle：睡前在 `todos.md` 寫任務，`node scripts/overnight.mjs --until 07:00`；每個任務一個 worktree，腳本自己跑檢查、獨立 reviewer 審查，依信任模式留分支、開 PR 或合併；**不跳過權限確認**，擋下的 one-way door 自動記下來，早上的報告最上面就是「等你決定」（[說明](template/.claude/docs/shared/overnight.md)） |
 | **AI 專屬資安** | 明確規範 **prompt injection（提示注入）**、MCP 權限、AI 幻想出來的套件名（slopsquatting） |
 | **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
 | **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--update` 用三方合併升級專案（只換掉你沒改過的檔案，衝突交給你處理），`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
@@ -65,6 +66,7 @@ rule/
 └── template/                 # ← 要放進專案根目錄的內容
     ├── CLAUDE.md             # 最高原則、FORBIDDEN、溝通、必讀表、專案事實（填寫）、指令（填寫）
     ├── AGENTS.md             # Cursor / 其他 agent 的入口
+    ├── todos.md              # 整夜執行的任務清單（睡前寫）
     ├── .cursorignore         # Cursor 讀檔工具讀不到的機密檔
     ├── .claude/
     │   ├── README.md
@@ -83,7 +85,7 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # 詳細指南（按需讀）
     │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
-    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability、trust-ladder
+    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability、trust-ladder、overnight
     │   │   ├── gotchas/      #   踩過的坑：README 索引 + 依主題分檔（每份 ≤150 行）
     │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing、
     │   │   │                 #   file-handling、web-security、points-and-rewards
@@ -91,11 +93,12 @@ rule/
     │   │   ├── mobile/       #   pwa、native-release
     │   │   └── python/       #   packaging
     │   ├── agents/reviewer.md  # 唯讀的獨立審查員（L3 的 merge 需要它的 PASS）
-    │   └── skills/           # validate-plan、verify-app（啟動 app 收集證據）、trust（/trust 切換模式）
+    │   └── skills/           # validate-plan、verify-app（啟動 app 收集證據）、trust（/trust 切換模式、抽查）、scan-findings（背景掃描只記錄）
     ├── .github/              # ci.yml（與 pre-commit 相同的檢查）、CODEOWNERS（一律要人審的路徑）
     ├── .gitlab/              # ci/trust-checks.yml（用 include 加進既有的 .gitlab-ci.yml）、CODEOWNERS；只用一個平台就刪掉另一個
     ├── scripts/
     │   ├── trust.mjs                   # 信任模式：狀態、切換、證據、L3 的 merge 判斷
+    │   ├── overnight.mjs               # 整夜執行：照 todos.md 一個一個做，早上看「等你決定」
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
     │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
@@ -306,9 +309,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
-- **最後一次完整 e2e 通過**：v1.23.0 — 2026-11-30，Windows、Claude Code 2.1.169（haiku、auto 模式用 sonnet），45/45，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v1.24.0 — 2026-12-01，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），48/48，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.23.0 — 2026-11-30，17/17，Windows、Cursor CLI 2026.11.22、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.24.0 — 2026-12-01，18/18，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段

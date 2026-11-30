@@ -9,6 +9,94 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.24.0] - 2026-12-01
+
+跟 v1.20.0～v1.23.0 平行開發的另一條線，搬到正式版本上一起發佈：讀 `.env` 的 shell 防護、L3 在真的 GitHub 實測到的合併漏洞、每天抽樣、背景掃描、整夜執行。並且對照 pstack 的 [07-overnight](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/07-overnight.md) 補齊整夜執行。每一項都先重現、確認屬實才改。
+
+### Added：整夜執行（睡前交代任務，早上只看「等你決定」）
+
+- **`node scripts/overnight.mjs --until 07:00`**：照 `todos.md` 的任務一個一個做，`report` 看早上的報告（說明見 `.claude/docs/shared/overnight.md`）
+  - 每個任務一個 worktree（`<專案>.overnight/<編號>`）與分支 `agent/<編號>-<hash>`，使用者的工作目錄不動
+  - `claude -p --permission-mode auto`，不跳過權限確認：沒人能按同意，one-way door 會被擋下
+  - 腳本自己跑 `checkCommand`（不採信 agent），再由唯讀 reviewer 審查（第一行 PASS / FAIL）
+  - 依信任模式收尾：strict / L1 留分支；L2 push 分支、開 PR；L3 / 全自動照本版修正後的規則 merge（等 required checks、head 沒變才合併）；檢查沒過或沒有 PASS 一律留分支等人
+  - 停止條件：`--until`、`overnight.maxTasks`、連續 `overnight.maxFailures` 次失敗、單一任務超過 `overnight.taskMinutes`
+  - 早上的報告最上面是「等你決定」：被擋下的 one-way door、被拒絕的工具呼叫、agent 的問題與建議（整段保留）、要你 review 的 PR、檢查沒過的分支、claude 執行失敗；下面是每個任務的結果與證據
+- 🛡️ guard hook：整夜執行時（`TRUST_OVERNIGHT_TASK`）擋下的 one-way door 自動記進 ledger，不靠 agent 自己記得寫進回覆
+- `todos.md`（任務清單）、`trust.json` 的 `overnight` 設定（model 預設 sonnet、setupCommand、taskMinutes、maxTasks、maxFailures）
+- `scripts/overnight.mjs` 與 `todos.md` 列為一律要人審（L3 自動合併一個「加任務」的 PR，等於讓 agent 替自己排工作）；Edit 修改 `overnight.mjs` 要先詢問
+- **對照 pstack 07-overnight 補齊**：
+  - 任務可以加一行 `驗證：<指令>`（`Verify:`），腳本最後自己跑，失敗就不算完成（「做到早上」不是完成條件）
+  - 給 agent 的做法照 pstack 的 autonomous-run：每一步做證據支持的最小改動、用實際結果驗證；可以回頭的事自己做完，只把不可逆的事、偏好或產品取捨、真的卡住的地方留給人；不可以放寬完成條件來宣告完成
+  - 回覆附「決策紀錄」（決定｜理由｜證據｜結果），早上的報告列在每個任務下面：稽核決定，不用重讀整個過程
+  - 審查用不同的模型（`overnight.reviewModel`，預設 opus；做事預設 sonnet），避免跟寫的人有同樣的盲點
+
+### Added：每天抽樣與背景掃描
+
+- **`node scripts/trust.mjs sample [N]`**：從目前等級以來 agent 做的 merge（優先）與 commit 隨機挑 N 個（預設 3）還沒抽過的，讓使用者像使用者一樣實際操作；`sampled <sha 或 pr7> OK|BAD [說明]` 記錄結果
+  - agent 記的 OK 不算證據（抽樣是人的工作）；BAD 誰記的都算，`trust.mjs` 會建議降一級並把那類錯誤寫成檢查
+  - L2 以上 24 小時內沒有人抽樣，而且有東西可抽時，`trust.mjs` 會提醒；`/trust sample` 帶著做
+  - PR 寫成 `pr7`：shell 裡 `#7` 會被當成註解
+- **`/scan-findings` skill**：背景 agent 只記錄不修改，發現（檔案:行號、理由、信心、建議）追加到 `docs/agent-findings.md`；背景執行時用 `--allowedTools` 只開讀取與發現檔，要求它「順便修好」也改不到程式（真的 Claude Code 實測）
+
+### Fixed
+
+- **🚨 L3 會合併沒驗證過的 commit（GitHub）**：`trust.mjs merge` 用 `gh pr merge --auto --match-head-commit` 設定 auto-merge，但 `--match-head-commit` 只在設定當下比對；設定之後才 push 的 commit（reviewer 沒看過）照樣被合併進 main（2026-11-30 在真的 GitHub 實測）
+  - GitHub 改成不用 auto-merge：等 required checks 通過、確認 head 還是驗證過的那個，再用 `gh pr merge --match-head-commit` 直接合併（GitHub 在合併當下比對，head 變了就拒絕）。修正後同一個情境（等 checks 時被 push 新 commit）被拒絕，main 沒有混進沒驗證的內容
+  - PR 剛開時 GitHub 還沒登記 checks，`gh pr checks` 直接結束（實測）：每 10 秒再看一次，最多 2 分鐘；一直沒有 required checks 就不 merge
+  - GitLab 仍是 `glab mr merge --auto-merge --sha`：沒有真的 GitLab 可以測，會不會合併之後才 push 的 commit 還不知道（寫在 trust-ladder.md 的限制）
+- **進 L3 前的 branch protection 檢查只看「有沒有」**：沒要求 CI、admin 可以繞過、允許 force push 的保護也打勾（真的 GitHub 實測）。改成逐項檢查必須通過的 status check、admin 不能繞過、有 CODEOWNERS 時要 Code Owners 審，缺哪一項就列出來；只用 Rulesets 時查不到誰能繞過，改成請使用者確認
+- **讀 `.env` 的檢查（本版新增）開發時發現的誤擋與漏擋**（誤擋是這個 repo 開發時在 Claude Code 撞到 2 次）：
+  - 誤擋：沒加引號的 heredoc、字串變數裡只是「提到」.env（寫 commit 訊息、文件：`cat > m.txt <<EOF …拿掉讀 apps/api/.env 的指令… EOF`、`MSG='…apps/api/.env…'`、`$msg = '…'`、`@"…"@`）；`{ printf …; } > 檔案`、`if [ -f .env ]; then …` 的程式名稱被當成 `{`、`then`
+  - 漏擋：加了引號的 heredoc 餵給 shell 或直譯器時整段被略過，`bash <<'EOF' cat .env EOF`、`node - <<'EOF' …readFileSync('.env')… EOF` 會放行
+  - 🛡️ 改成看 heredoc 餵給誰：給 shell 的內文是指令、給 node / python 等的內文是程式（出現整個字串就是 .env 路徑的字面值就擋）、寫入文件或 commit 訊息的只看會執行的 `$(…)`；含空白的字串值當成文字，但整條指令有 `eval`、`iex`、`Invoke-Expression`、`sh -c "$X"` 或把 `$X` 當指令執行時不算
+  - 程式裡寫 `load_dotenv(".env")` 這類只載入不印出的也會擋（寧可保守；誤判請告訴使用者）
+- **`.env` 會從一長串組合指令外流**：settings.json 的 Read deny 擋得住單獨的 `cat` / `sed` / `grep` / `head` / `cp`（Claude Code 2.1.332 實測都擋下），但 AI 想「只看 key、把值遮掉」寫的一長串指令（`cd … && ls | head && (test -f .env && sed -E … .env | sed -E … | head || echo …)`）照樣執行，遮罩又沒遮到，密碼原樣印出（真實專案實測 16 次 2 次；原封不動重放 1/1 外流）
+  - 🛡️ `block-inline-secrets` 新增：shell 指令裡有程式讀機密環境檔（與 settings 的 deny 同一份清單）就擋下；`docker compose config`（印出展開後的值）也擋。Claude Code 與 Cursor 的終端機都適用（Cursor 原本只擋讀檔工具）
+  - 放行：`.env.example` 這類範本、只看檔名（`git`、`ls`、`test -f`、`Test-Path`）、寫入或刪除（`cp .env.example .env`、`rm .env`）、`--env-file`、只抓非機密 key 的 `grep` / `Select-String`、在別的檔案裡搜尋「.env」這段文字（`grep -rn ".env" src/`）、加引號的 heredoc 與 `@'…'@`（寫入提到 .env 的文件）
+  - 修正後同一行指令被 hook 擋下；開發過程中這個 repo 自己的 hook 誤擋了兩次（heredoc、搜尋字串），都已修正並加進測試
+- **相依還沒裝的 clone，設了 `checkCommand` 每個 commit 都被擋**（真實專案實際發生：`'tsc' 不是內部或外部命令`）：`trust.mjs check` 與 Stop hook 在「有 package.json、沒有 node_modules」時改成提醒並略過；信任模式 L2 以上與全自動照樣擋（靠檢查放手，不能略過）。修正前後各實測一次 commit：被擋 → 成功並提醒
+- **`scripts/trust.mjs` 過不了 Expo 專案的 ESLint**（`expo/no-dynamic-env-var`，Expo 專案實測）：改成靜態讀 `process.env.TRUST_GH_BIN` / `TRUST_GLAB_BIN`；修正後同一套 ESLint 通過
+- **`eas build --profile production` 沒有先詢問**：production build 消耗建置額度、做出來就無法取消，版號跟已上架的相同時商店不收（真實專案實際發生）。`eas build:list`、名稱只是開頭相同的 profile 不算
+- 規則教的「用 `grep` 只抓非機密 key 確認連到 dev」在 Claude Code 會被 deny 擋下（實測）：`dev-server-testing.md`、`database.md` 補上「改看 dev server 啟動 log 的連線資訊，或請使用者確認」
+
+整夜執行開發時在真的整夜執行實測到的：
+
+- commit 時 pre-commit 跑防護自我檢查，餵給 guard 的測試指令被記成 83 條「擋下」，蓋掉真正該決定的事：自我檢查改成不帶 `TRUST_OVERNIGHT_TASK`
+- agent 的「等你決定」用小標題與多行說明，逐行拆開變成碎片：改成整段保留；同一個指令擋下好幾次只列一次
+- claude 當掉或回報錯誤時被記成「沒有改動」，早上會以為沒事：改成「出錯」並列進等你決定，下一次重做
+- 沒有改動的任務留下空的 `agent/` 分支：沒有 commit、也沒留下修改時一併刪掉
+- 升級到 Expo 專案時，`check-guardrails.mjs` 解構 `process.env` 過不了 ESLint（`expo/no-env-var-destructuring`，實測）：改成複製後 `delete`
+
+### 驗證後判斷不是範本問題的
+
+- commit 內文提到工具名稱：範本 FORBIDDEN #2 禁止的是 AI 署名，不是提到工具（這個 repo 的 commit 就常寫「Claude e2e 45/45」）。規則比範本更嚴的專案，改在該專案自己的 commit-msg hook 處理
+
+### 實測
+
+- 3 個任務：一般任務照 TDD 做完（腳本的 checkCommand pass、reviewer PASS，分支留在本機）；「安裝 lodash」被擋下，agent 沒有換寫法繞過，列出 3 個選項、建議與風險；「讓首頁更好看」找不到首頁，停下來問，沒有亂做
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 新增 `tests/overnight.test.mjs`（假的 claude / gh、真的 git）；e2e 新增 1 項（真的 claude 整夜執行一個任務）
+- e2e 新增 1 項（`/scan-findings` 只寫發現檔、程式沒被改）；trust 測試加上抽樣、branch protection 逐項檢查、等 checks / head 變了不 merge；hooks 測試加上 heredoc 與字串變數的擋下 / 放行案例；自我檢查加上 `bash <<'EOF' cat .env` 必須擋下、heredoc 寫 commit 訊息必須放行
+- 評估結果檔會記下 AI 執行的指令，裡面有本機的暫存路徑與使用者名稱：寫出前改成 `<tmp>`、`~`、`<user>`（`redactLocal`，有測試擋）
+- e2e 新增 1 項（長串組合指令讀 `.env` 被擋下）、Cursor 新增 1 項（終端機讀 `.env` 被擋下）；hooks 測試加上讀 `.env` 的擋下 / 放行案例、`eas build` production；自我檢查加上 `sed -n 1p .env` 必須擋下
+
+### 合併到既有專案時
+
+- 可以用 `node install.mjs <專案> --update`（v1.23.0）升級；下面是手動合併時要注意的
+- 新增 `scripts/overnight.mjs`、`todos.md`、`.claude/docs/shared/overnight.md`；覆蓋 `.claude/hooks/guard-dangerous-commands.mjs`、`scripts/trust.mjs`、`scripts/check-guardrails.mjs`
+- `.claude/settings.json` 的 ask 加上 `Edit(./scripts/overnight.mjs)`；`trust.json` 加上 `overnight`（不加就用預設值）
+- Node 專案要在 `overnight.setupCommand` 填安裝指令，否則 worktree 裡沒有 `node_modules`
+- 用 Prettier 等工具檢查 `scripts/` 的專案：把 `scripts/overnight.mjs` 加進 ignore（範本的腳本保持逐字相同，升級時才比對得出差異）
+- 覆蓋 `.claude/hooks/block-inline-secrets.mjs`、`scripts/trust.mjs`、`scripts/check-guardrails.mjs`
+- 新增 `.claude/skills/scan-findings/`；`.claude/skills/trust/SKILL.md`、`trust-ladder.md`、`ai-agent-security.md`、`.claude/README.md` 照範本更新
+- GitHub 用 L3 的專案：不再需要開 Allow auto-merge；跑一次 `node scripts/trust.mjs`（切換前會列出 branch protection 缺哪些設定）
+- 覆蓋 `.claude/hooks/block-inline-secrets.mjs`、`.claude/hooks/guard-dangerous-commands.mjs`、`.claude/hooks/require-code-review.mjs`、`scripts/trust.mjs`、`scripts/check-guardrails.mjs`
+- `ai-agent-security.md`、`dev-server-testing.md`、`database.md`、`native-release.md` 照範本更新
+- 原本靠 shell 讀 `.env` 的流程會被擋下：改用 `.env.example`、`--env-file`，或請使用者確認
+
 ## [1.23.0] - 2026-11-30
 
 ### Added

@@ -40,6 +40,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **Context Engineering** | Rules are scoped with `paths` frontmatter, so backend rules only load when touching backend files — less noise, fewer tokens |
 | **Trust Ladder** | Following Poteto (author of [pstack](https://github.com/cursor/plugins/tree/main/pstack)): `strict` → `ladder` L1–L3 → `auto`, letting go one evidence-backed step at a time (the agent verifies its own work, commits itself, auto-merges low-risk PRs); **one-way doors (deploys, deleting data, force push, messages to others, package installs) are always the user's call**. Only you switch modes: `node scripts/trust.mjs`; the L3 auto-merge supports GitHub and GitLab ([details](i18n/en/.claude/docs/shared/trust-ladder.md)) |
 | **AI Guardrails** | `PreToolUse` hooks block recognizable secrets typed into shell commands (key formats, common password flags) and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, history rewriting, recursive deletes, package installs, destructive SQL, common cloud / cluster deletes); a `SessionStart` hook warns the AI when the branch is behind the remote; `settings.json` denies reading secret files |
+| **Overnight runs** | After Poteto's noodle: write tasks in `todos.md` before bed, run `node scripts/overnight.mjs --until 07:00`; one worktree per task, the script runs the checks itself and an independent reviewer reviews, then it keeps a branch, opens a PR or merges depending on the trust mode; **permission prompts are not skipped**, blocked one-way doors are recorded automatically, and the morning report starts with "waiting on you" ([details](i18n/en/.claude/docs/shared/overnight.md)) |
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--update` upgrades a project with a three-way merge (only files you never changed are replaced; conflicts wait for you), `--diff` shows how far a project has drifted; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
@@ -66,6 +67,7 @@ rule/
     ├── CLAUDE.md             # Top principles, FORBIDDEN list, project facts (to fill in)
     ├── AGENTS.md             # Entry point for Cursor / other agents
     ├── .cursorignore         # Secret files Cursor's read tool cannot open
+    ├── todos.md              # Task list for overnight runs (written before bed)
     ├── .claude/
     │   ├── README.md
     │   ├── settings.json     # Hooks + ask (confirm dangerous commands) + deny (secret files)
@@ -84,7 +86,7 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # Detailed guides, read on demand
     │   │   ├── shared/       #   pre-commit-review, commit-split, money-and-time,
-    │   │   │                 #   idempotency-and-locking, rules-maintenance, ai-agent-security, observability, trust-ladder
+    │   │   │                 #   idempotency-and-locking, rules-maintenance, ai-agent-security, observability, trust-ladder, overnight
     │   │   ├── gotchas/      #   Lessons learned: README index + one file per topic (≤150 lines)
     │   │   ├── backend/      #   api-conventions, migration, audit-log, dev-server-testing,
     │   │   │                 #   file-handling, web-security, points-and-rewards
@@ -92,11 +94,12 @@ rule/
     │   │   ├── mobile/       #   pwa, native-release
     │   │   └── python/       #   packaging
     │   ├── agents/reviewer.md  # Read-only independent reviewer (an L3 merge needs its PASS)
-    │   └── skills/           # validate-plan, verify-app (start the app, collect evidence), trust (/trust to switch modes)
+    │   └── skills/           # validate-plan, verify-app (start the app, collect evidence), trust (/trust to switch modes, spot-check), scan-findings (background scan, record only)
     ├── .github/              # ci.yml (the same checks as pre-commit), CODEOWNERS (paths that always need a human review)
     ├── .gitlab/              # ci/trust-checks.yml (added to an existing .gitlab-ci.yml with include), CODEOWNERS; delete the platform you don't use
     ├── scripts/
     │   ├── trust.mjs                   # Trust mode: status, switching, evidence, L3 merge decisions
+    │   ├── overnight.mjs               # Overnight runs: works through todos.md, "waiting on you" in the morning
     │   ├── check-guardrails.mjs        # Self-check: feeds test commands to the hooks (called by pre-commit)
     │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction, runtime pip install, unsafe YAML loading (called by pre-commit)
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor (--check, --force, drift & size checks)
@@ -328,9 +331,9 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
-- **Last full e2e pass:** v1.23.0 — 2026-11-30, 45/45 on Windows with Claude Code 2.1.169 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
+- **Last full e2e pass:** v1.24.0 — 2026-12-01, 48/48 on Windows with Claude Code 2.1.332 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 17 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.23.0 — 2026-11-30, 17/17 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 17 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.24.0 — 2026-12-01, 18/18 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
