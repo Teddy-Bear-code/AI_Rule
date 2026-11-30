@@ -82,6 +82,17 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     assert.match(r.out, /codeDisable/);
   });
 
+  // 只寫例外時，AI 被擋下 5 次有 4 次直接加例外繞過（2026-11-30 實測），所以訊息要先寫怎麼修
+  test('擋下時的訊息：每條都寫「→ 正確做法」，而且先寫怎麼修、再寫例外（例外要先問使用者）', (t) => {
+    for (const r of BUILTIN) assert.match(r.reason, /→/, `${r.id} 的 reason 要寫出正確做法`);
+    const out = commitFile(setup(t), 'src/main.ts', "app.enableCors({ origin: '*' });\n").out;
+    assert.match(out, /CORS 允許所有來源 → 改成明確的來源清單/);
+    const fix = out.indexOf('照上面「→」後面的做法修正程式');
+    const exception = out.indexOf('code-check:allow');
+    assert.ok(fix >= 0 && exception > fix, '先寫怎麼修，再寫例外');
+    assert.match(out, /先問使用者/);
+  });
+
   test('CORS 全開 → 擋下；加 code-check:allow → 通過', (t) => {
     const dir = setup(t);
     assert.notEqual(commitFile(dir, 'src/main.ts', "app.enableCors({ origin: '*' });\n").code, 0);

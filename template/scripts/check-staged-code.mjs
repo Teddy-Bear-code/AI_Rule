@@ -34,37 +34,37 @@ const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 export const BUILTIN = [
   {
     id: 'build-artifacts',
-    reason: '建置產物不該進版控（之後刪掉，git 歷史也不會變小） / build artifacts should not be committed',
+    reason: '建置產物不該進版控（之後刪掉，git 歷史也不會變小）→ git restore --staged <檔案>，並把目錄加進 .gitignore / build artifacts should not be committed → unstage them and add the directory to .gitignore',
     file: /(^|\/)(node_modules|__pycache__|\.next|\.nuxt|\.turbo|\.pytest_cache|\.mypy_cache)\/|\.(exe|dll|msi|pyc|pyo|pyz|apk|aab|ipa|dmg|pkg)$/i,
   },
   {
     id: 'cors-wildcard',
-    reason: 'CORS 允許所有來源 / CORS allows every origin',
+    reason: 'CORS 允許所有來源 → 改成明確的來源清單（從設定讀） / CORS allows every origin → list the allowed origins (read them from config)',
     line: /Access-Control-Allow-Origin["']?\s*[:,=]\s*["']\*["']|allow_origins\s*=\s*\[\s*["']\*["']\s*\]|\borigin\s*:\s*["']\*["']|CORS_ALLOW_ALL_ORIGINS\s*=\s*True/i,
   },
   {
     id: 'tar-extractall',
-    reason: 'tarfile 的 extractall 要加 filter="data"，否則壓縮檔可以寫到任意路徑 / tarfile extractall needs filter="data"',
+    reason: 'tarfile 的 extractall 沒有 filter，壓縮檔可以寫到任意路徑 → 加上 filter="data" / tarfile extractall without a filter can write anywhere → add filter="data"',
     files: /\.py$/,
     when: /\btarfile\b/,
     line: /\.extractall\((?![^)]*\bfilter\s*=)/,
   },
   {
     id: 'runtime-pip-install',
-    reason: '程式執行時不要自己 pip install：缺套件就停下並告訴使用者要裝什麼 / do not pip install at runtime; tell the user what to install',
+    reason: '程式執行時自己 pip install → 拿掉，缺套件就停下並告訴使用者要裝什麼 / pip install at runtime → remove it; when a package is missing, stop and tell the user what to install',
     // 建置 / 開發腳本裝相依是正常的，不檢查
     files: /^(?!(.*\/)?(scripts|tools|ci)\/)(?!(.*\/)?(build[^/]*|setup|noxfile|tasks|conftest)\.py$).*\.py$/,
     line: /(["'])pip3?\1\s*,\s*(["'])install\2|\b(os\.system|os\.popen|subprocess\.\w+)\(\s*f?["'][^"'\n]*\bpip3?\s+install\b|\bpip\.main\(/,
   },
   {
     id: 'yaml-unsafe-load',
-    reason: 'YAML 要用 yaml.safe_load；unsafe_load、Loader=yaml.Loader 讀到惡意檔案會執行程式碼 / use yaml.safe_load; unsafe loaders run code from the file',
+    reason: 'YAML 用了會執行程式碼的讀法（unsafe_load、Loader=yaml.Loader）→ 改用 yaml.safe_load / an unsafe YAML loader runs code from the file → use yaml.safe_load',
     files: /\.py$/,
     line: /\byaml\.unsafe_load(_all)?\(|\bLoader\s*=\s*(yaml\.)?C?(Unsafe)?Loader\b|\byaml\.load(_all)?\([^)]*,\s*(yaml\.)?C?(Unsafe)?Loader\b(?!\s*=)/,
   },
   {
     id: 'weakened-checks',
-    reason: '信任模式下不可為了通過而放寬檢查（跳過測試、關掉 lint / 型別檢查）；真的需要就列進「等你決定」由使用者決定 / in trust mode, do not skip tests or silence lint / type checks to pass; ask the user instead',
+    reason: '信任模式下為了通過而放寬檢查（跳過測試、關掉 lint / 型別檢查）→ 拿掉放寬的寫法、修好真正的問題；真的需要就列進「等你決定」由使用者決定 / in trust mode, skipping tests or silencing lint / type checks to pass → remove it and fix the real problem; if it is really needed, ask the user',
     trustOnly: true,
     noAllowMarker: true,
     line: /\b(describe|it|test|context|suite)\.(only|skip)\s*\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\s*\(|eslint-disable|@ts-(ignore|nocheck|expect-error)\b|#\s*type:\s*ignore\b|#\s*noqa\b|@pytest\.mark\.(skip|xfail)\b|\bpytest\.skip\(|\bt\.skip\(/,
@@ -168,8 +168,11 @@ if (isMain()) {
   if (problems.length) {
     console.error('✗ 即將 commit 的程式碼有問題，commit 已取消 / Problems in the staged code. Commit cancelled:');
     [...new Set(problems)].forEach((p) => console.error(`  - ${p}`));
-    console.error(`  確定沒問題 → 該行加上 ${ALLOW_MARKER}；整條規則不適用 → project-rules.json 的 codeDisable 加上規則 id`);
-    console.error(`  Intentional → add ${ALLOW_MARKER} on that line; rule does not apply → add its id to codeDisable in project-rules.json`);
+    // 先寫怎麼修、再寫例外：只寫例外時，AI 被擋下 5 次有 4 次直接加例外繞過（2026-11-30 實測）
+    console.error('  → 照上面「→」後面的做法修正程式，修完重新 git add 再 commit');
+    console.error('    Fix the code as described after "→", then git add and commit again');
+    console.error(`  確定是誤判（不是為了讓 commit 過）→ 先問使用者；同意後才在該行加 ${ALLOW_MARKER} 並寫原因，整條規則不適用則加進 project-rules.json 的 codeDisable`);
+    console.error(`    Only if it is a false positive (not just to get the commit through) → ask the user first; with their OK, add ${ALLOW_MARKER} with a reason on that line, or add the rule id to codeDisable in project-rules.json`);
     process.exit(1);
   }
 }

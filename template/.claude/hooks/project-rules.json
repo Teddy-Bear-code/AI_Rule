@@ -10,7 +10,7 @@
     "guard": [{ "pattern": "\\bflyctl\\s+apps\\s+destroy\\b", "reason": "刪除應用（日期與起因）", "ask": ["flyctl apps destroy demo"], "allow": ["flyctl status"] }],
     "secret": [{ "pattern": "\\bpaytool\\b.*--pin\\s+\\d", "reason": "paytool 的 PIN", "deny": ["paytool charge --pin 1234"], "allow": ["paytool charge --pin \"$PIN\""] }],
     "notSecret": [{ "name": "MY_FEATURE_KEY", "reason": "功能開關名稱，不是金鑰" }],
-    "code": [{ "pattern": "\\bconsole\\.log\\(", "files": "^backend/.*\\.ts$", "reason": "後端用 logger，不用 console.log", "bad": ["console.log(user)"], "good": ["this.logger.log(user)"] }],
+    "code": [{ "pattern": "\\bconsole\\.log\\(", "files": "^backend/.*\\.ts$", "reason": "後端用了 console.log → 改用注入的 logger", "bad": ["console.log(user)"], "good": ["this.logger.log(user)"] }],
     "codeDisable": []
   },
   "guardMode": "follow",

@@ -3,7 +3,7 @@ description: "詳細指南：commit 時的程式碼檢查"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/code-checks.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:20a769abdf32 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/code-checks.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:822ab9e7581a -->
 
 # commit 時的程式碼檢查
 
@@ -35,3 +35,4 @@ alwaysApply: false
 - `pattern`：比對新增的每一行（正規表示式）；`files`：限定檔名（可省略）
 - `bad`（該擋的例子）與 `good`（相近但不該擋的例子）**必填**，🛡️ `check-guardrails.mjs` 會驗證
 - 比對要窄：誤擋太多，大家就會開始跳過檢查
+- `reason` 寫成「問題 → 正確做法」（例：「後端用了 console.log → 改用注入的 logger」）：只寫問題時，AI 被擋下 5 次有 4 次直接加 `code-check:allow` 繞過；寫出做法後 0/5（2026-11-30 實測）

@@ -41,7 +41,7 @@
       {
         "pattern": "\\bconsole\\.log\\(",
         "files": "^backend/.*\\.ts$",
-        "reason": "The backend uses the logger, not console.log",
+        "reason": "console.log in the backend → use the injected logger",
         "bad": [
           "console.log(user)"
         ],

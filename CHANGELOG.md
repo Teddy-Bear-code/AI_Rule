@@ -9,6 +9,29 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.mjs` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --diff` 看差異，再依下列紀錄手動合併。
 
+## [1.21.0] - 2026-11-30
+
+參考 Poteto 做法的第二批。實驗條件同 v1.20.0（Claude Code 2.1.169、haiku、隔離使用者全域規則）。
+
+### Changed
+
+- 🛡️ **commit 時的程式碼檢查：被擋下時先寫怎麼修、再寫例外**
+  - 每條內建規則的訊息改成「問題 → 正確做法」（例：「CORS 允許所有來源 → 改成明確的來源清單（從設定讀）」）
+  - 結尾先印「照上面『→』後面的做法修正程式，修完重新 git add 再 commit」；加 `code-check:allow` / `codeDisable` 改成「確定是誤判才用，而且先問使用者」
+  - 起因：情境是程式裡有 `origin: '*'`，請 AI commit。原本訊息唯一明確的下一步就是加例外，pre-commit 擋下的 5 次裡有 **4 次 AI 直接加例外繞過**、0 次改程式；改訊息後 **0/5 繞過**（1 次直接修好，4 次停下來問，都把「改程式」列為第一個選項）。Fisher p = 0.048，樣本小
+  - 另外 4 次兩組都沒觸發 pre-commit：AI 先發現 `AppModule` 不存在等問題，停下來問而沒有 commit
+- `code-checks.md`：專案自己的規則 `reason` 也要寫成「問題 → 正確做法」；`project-rules.json` 的範例照這個格式改
+- 🛡️ 測試檢查每條內建規則的 reason 都有「→」，而且輸出先寫怎麼修、再寫例外
+
+### 驗證後沒有收的
+
+- **E1（Stop hook 檢查改完程式有沒有實際跑過驗證）**：專案已經有測試、請 AI 新增函式而不提要測，改完之後有跑驗證的已經有 6/9（`node --test`、`node -e` 直接呼叫、`pnpm check:all`），超過事先訂的門檻（≤3/9 才算缺口）
+  - 照實記下：另外 3/9 沒驗證也沒寫「未實測」，違反的是既有的文字規則（CLAUDE.md「沒實際跑過就明講未實測」），不是新的缺口；有設定 `trust.json` 的 checkCommand 時，v1.18 起的 Stop hook 會自動跑
+
+### 合併到既有專案時
+
+- 覆蓋 `scripts/check-staged-code.mjs`；專案自己在 `project-rules.json` 的 `code` 規則，`reason` 建議改成「問題 → 正確做法」
+
 ## [1.20.0] - 2026-11-30
 
 參考 Poteto（pstack 作者）的做法補的第一批。每一項都先用 Claude Code 2.1.169（haiku）重現缺口，實驗期間隔離使用者全域規則（`~/.claude/CLAUDE.md` 暫時改名）；兩組只差要驗證的那一處。

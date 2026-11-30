@@ -439,7 +439,7 @@ describe('commit 時的 weakened-checks（不可為了通過而放寬檢查）',
     for (const line of ['it.only("x", () => {})', 'describe.skip("x", () => {})', '// eslint-disable-next-line', '// @ts-ignore', 'xit("x", () => {}) // code-check:allow']) {
       const r = stage(t, 'auto', `${line}\n`);
       assert.equal(r.code, 1, line);
-      assert.match(r.out, /不可為了通過而放寬檢查/);
+      assert.match(r.out, /為了通過而放寬檢查.*→ 拿掉放寬的寫法/);
     }
   });
 

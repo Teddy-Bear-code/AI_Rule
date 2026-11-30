@@ -28,3 +28,4 @@ Add an entry to `code` in `project-rules.json` (follow the example in the file),
 - `pattern`: matched against each added line (regular expression); `files`: limits which file names (optional)
 - `bad` (examples to block) and `good` (similar examples not to block) are **required**; 🛡️ `check-guardrails.mjs` verifies them
 - Keep the match narrow: if it blocks too much, people start skipping the check
+- Write `reason` as "problem → the right way" (e.g. "console.log in the backend → use the injected logger"): with only the problem, the AI added `code-check:allow` to get around it 4 times out of 5; with the fix spelled out, 0 of 5 (tested 2026-11-30)
