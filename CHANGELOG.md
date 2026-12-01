@@ -21,6 +21,8 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **計畫文件標出可平行的步驟、狀態跟著實作更新**（`rules/plan-docs.md`、`/validate-plan` Phase 1）：實作步驟每一步註明「可平行」或「依賴 <步驟>」（判斷照 `parallel-work.md`），`/validate-plan` 缺了會補；開始實作改「實作中」，DoD 全部打勾改「已完成」並移到 `docs/implementation/completed-plans/`，由做實作的 agent 在同一個改動裡更新
   - 起因：計畫沒寫哪些步驟能同時做，平行開發的規則用不上；狀態欄只列了選項，沒說誰、什麼時候改，計畫做完還停在「待實作」
 - **信任階梯說清楚平行與功能程式的自動 merge**（`docs/shared/trust-ladder.md`）：L2 的平行改連到 `parallel-work.md`，平行在每個模式都可以，信任等級只決定 commit、push、開 PR、merge 由誰做；L3 說明怎麼讓功能程式也自動 merge：證據夠了一次放寬一個目錄到 `lowRiskPaths`、金流 / 認證放 `protectedPaths`，或用全自動加 `mainAutoDeploys: false`（`trust.json` 只有使用者能改）
+- **`parallel-work.md` 補上疊在別的 PR 上的做法**：對方 merge 前先把自己的 base 改成 main
+  - 起因：2026-12-01 這個 repo 的 #8、#9 疊在 #7 上，#7 rebase merge 並刪掉分支後，GitHub 直接關閉了 #8、#9（沒有自動改成 main）；推回分支、重新打開、改 base 才救回來
 
 ## [1.27.0] - 2026-12-01
 
