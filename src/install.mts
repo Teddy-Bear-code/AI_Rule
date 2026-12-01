@@ -41,7 +41,8 @@ if (!target) {
   console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--dry-run | --diff [檔案...] | --update [--continue | --abort]]');
   process.exit(1);
 }
-if (!(LANG in LANGS)) {
+// 用 hasOwn 而不是 in：in 會把 toString、constructor 這些物件原型上的名稱也當成支援的語言
+if (!Object.hasOwn(LANGS, LANG)) {
   console.error(`✗ 不支援的語言 / Unsupported language：${LANG}（可用 / available：${Object.keys(LANGS).join('、')}）`);
   process.exit(1);
 }

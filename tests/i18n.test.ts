@@ -117,6 +117,14 @@ describe('install.mjs --lang en', () => {
   test('--lang 只接受 zh-TW 或 en', (t) => {
     const r = runNode(path.join(RULE_ROOT, 'install.mjs'), [makeEmptyDir(t), '--lang', 'fr']);
     assert.notEqual(r.code, 0);
+    // 物件原型上的名稱不是語言（以前用 in 檢查，toString 會被接受）
+    for (const lang of ['toString', 'constructor', '__proto__']) {
+      const dir = makeEmptyDir(t);
+      const p = runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--lang', lang]);
+      assert.notEqual(p.code, 0, lang);
+      assert.match(p.stderr, /Unsupported language/, lang);
+      assert.deepEqual(fs.readdirSync(dir), [], `${lang}：不應該寫入任何檔案`);
+    }
   });
 
   test('--diff --lang en 用英文版比對', (t) => {
