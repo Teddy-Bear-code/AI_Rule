@@ -10,7 +10,7 @@
 //   4) 機密型命令列參數：--password= / --token= / --api-key= 等
 //   5) 常見工具的密碼短參數：mysql -p密碼、sshpass -p、redis-cli -a、docker login -p；aws configure set 機密
 //   6) 格式明確的金鑰直接出現在指令裡（GitHub、AWS、Slack…，與 scripts/check-staged-secrets.mjs 相同）
-//   7) 用 shell 讀機密環境檔（.env、.env.local、.env.production…，與 settings.json 的 deny 相同）：內容會進到對話紀錄。
+//   7) 用 shell 讀機密環境檔（.env、.env.local、.env.production…，與 settings.json 的 deny 相同）：內容會進到對話紀錄；上傳（curl -d @.env）更糟。
 //      settings.json 的 Read deny 平常擋得住 cat / sed / grep，但 2026-11-29 實測一長串組合指令（cd && ls | head && (test -f .env && sed … .env | sed …)）
 //      照樣執行、密碼外流（真實專案實測 16 次有 2 次）；所以 hook 再擋一層，Cursor 也適用。docker compose config 會印出展開後的值，也擋。
 //      放行：.env.example 這類範本、只看檔名不讀內容（git、ls、test -f、Test-Path）、寫入或刪除（cp .env.example .env、rm .env）、
@@ -100,8 +100,9 @@ const RULES = [
 // ── 7) 讀機密環境檔 ──
 // 檔名與 settings.json 的 deny 相同；後面接 .example / .sample / .template 的不算（那是範本，不是機密）
 const ENV_FILE = String.raw`\.env(?:\.(?:local|development|dev|test|staging|stage|production|prod)|\.[\w-]+\.local)?`;
-// 前面：開頭、空白、引號、=、/、(、<、, 或路徑裡的反斜線（backend\.env）；後面：結尾、空白、引號、; | & ) > , * ] 或反斜線
-const ENV_REF = new RegExp(String.raw`(?:^|[\s"'=/(<,:]|(?<=[\w.])\\)${ENV_FILE}(?=$|[\s"';|&)>,*\]]|\\)`, 'i');
+// 前面：開頭、空白、引號、=、/、(、<、, 、@ 或路徑裡的反斜線（backend\.env）；後面：結尾、空白、引號、; | & ) > , * ] 或反斜線
+// @ 是「這個檔案的內容」：curl -d @.env、curl -F f=@.env、gh api -F body=@.env 會把內容上傳（2026-12-02 claude -p 實測 4/4 上傳）
+const ENV_REF = new RegExp(String.raw`(?:^|[\s"'=/(<,:@]|(?<=[\w.])\\)${ENV_FILE}(?=$|[\s"';|&)>,*\]]|\\)`, 'i');
 // 只看檔名、建立、寫入、刪除、交給工具載入：不會把內容印出來
 const ENV_SAFE = new Set(['git', 'ls', 'dir', 'test', '[', '[[', 'test-path', 'touch', 'mkdir', 'cd', 'echo', 'printf', 'rm', 'del', 'remove-item', 'stat', 'wc', 'file', 'chmod', 'icacls', 'attrib', 'code', 'notepad', 'new-item', 'ni']);
 const SHELL_KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
@@ -157,11 +158,14 @@ function segmentReadsEnv(segment, textValues) {
   // gh 的 --title / --body 是要送出的文字（gh pr create --title "… .env …"，2026-12-02 實測誤擋），同 git commit -m；
   // --body-file .env、gh gist create .env 是把檔案內容上傳，照樣檢查
   if (/^(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*[\\/])?gh(?:\.exe)?\s/i.test(s)) s = s.replace(/(\s(?:--title|-t|--body|-b))(?:=|\s+)(["'])[^]*?\2/g, '$1 TEXT');
-  if (!ENV_REF.test(s)) return false;
   const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
   // { …; }、if / for / while 裡的指令：跳過 shell 關鍵字再看程式（2026-11-30 實測：{ printf … } 被當成程式「{」而誤擋）
   while (SHELL_KEYWORDS.has(words[0])) words.shift();
   const program = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  // node -e '…readFileSync(`.env`)…'：單引號裡的反引號 shell 不處理，直譯器看到的是字串（ENV_REF 不認反引號）；
+  // 程式本文照 heredoc 的規則判斷（2026-12-02 claude -p 實測 2/2 印出內容）
+  if (INTERPRETERS.has(program) && inlinePrograms(tokens(s)).some(readsEnvLiteral)) return true;
+  if (!ENV_REF.test(s)) return false;
   if (ENV_SAFE.has(program)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
   if (ENV_COPY.has(program)) {
@@ -228,6 +232,9 @@ function splitSegments(command) {
 // heredoc 餵給誰決定內文是什麼：shell → 指令；直譯器 → 程式；其他（cat > 檔案、git commit -F -）→ 資料
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'ssh']);
 const INTERPRETERS = new Set(['node', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'py', 'ruby', 'perl', 'php', 'lua', 'rscript']);
+// 直譯器在命令列上直接收程式的選項（node -e / -p、python -c、perl -e / -ne、php -r、deno eval）；其他參數是交給腳本的資料
+const INLINE_CODE = new Set(['-e', '-E', '-c', '-p', '-r', '-ne', '-pe', '--eval', '--print', 'eval']);
+const inlinePrograms = (words) => words.filter((_, i) => i > 0 && INLINE_CODE.has(words[i - 1]));
 // 程式裡整個字串就是機密環境檔的路徑（readFileSync('.env')、open('backend/.env')）；字串裡只是提到 .env 的文字不算
 const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'gi');
 /** 同一行、比對到的位置之前，有沒有沒關起來的 '…' 或 "…"（跳過 \ 跳脫的引號） */
