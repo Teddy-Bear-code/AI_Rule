@@ -324,7 +324,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
 - **最後一次完整 e2e 通過**：v1.28.0 — 2026-12-01，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），48/48，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑型別檢查、產生檔案檢查與 `npm test`（Node 18 / 20 先把測試編譯成 JS 再跑範本相關的測試）。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.28.0 — 2026-12-01，19/19，Windows、Cursor CLI 2026.12.01、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 19 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.28.0 — 2026-12-01，19/19，Windows、Cursor CLI 2026.12.01、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
