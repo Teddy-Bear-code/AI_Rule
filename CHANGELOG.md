@@ -10,6 +10,15 @@
 feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 release PR 把 `[Unreleased]` 改成版本號。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [Unreleased]
+
+### Fixed
+
+- **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋程式字串裡的 Markdown**：heredoc 餵給 node / python 的程式裡，字串寫了反引號包住的 `` `.env` ``（例：`"讀 `.env` 從 0/3 變成 1/3"`）會被當成讀檔而擋下；反引號包住的路徑出現在另一個 `'…'` / `"…"` 字串裡時，改成當作文字
+  - 起因：2026-12-02 發版 v1.28.0 時，用 python 改 README 的評估數字被擋；AI RULE home 1 先前也在 node heredoc 遇過同樣的誤擋
+  - 真的讀檔照樣擋：`open('.env')`、`pathlib.Path('.env').read_text()`、`dotenv_values(".env")`、node 的 `readFileSync('.env')` 與 `` readFileSync(`.env`) ``、JS 巢狀 template literal、Python f-string 裡讀檔都有測試
+  - 只看同一行：跨行字串裡的 `` `.env` `` 仍會被擋（偏保守，不會放過真的讀檔）
+
 ## [1.28.0] - 2026-12-01
 
 ### Added

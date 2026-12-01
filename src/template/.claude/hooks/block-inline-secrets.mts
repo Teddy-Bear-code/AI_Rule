@@ -235,7 +235,30 @@ function splitSegments(command: string): string[] {
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'ssh']);
 const INTERPRETERS = new Set(['node', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'py', 'ruby', 'perl', 'php', 'lua', 'rscript']);
 // 程式裡整個字串就是機密環境檔的路徑（readFileSync('.env')、open('backend/.env')）；字串裡只是提到 .env 的文字不算
-const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'i');
+const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'gi');
+/** 同一行、比對到的位置之前，有沒有沒關起來的 '…' 或 "…"（跳過 \ 跳脫的引號） */
+function insideQuotes(line: string): boolean {
+  const open = { "'": false, '"': false };
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (c === '\\') i += 1;
+    else if (c === "'" && !open['"']) open["'"] = !open["'"];
+    else if (c === '"' && !open["'"]) open['"'] = !open['"'];
+  }
+  return open["'"] || open['"'];
+}
+/**
+ * 程式裡有字串就是機密環境檔的路徑。反引號包住的 `.env` 在 '…' / "…" 字串裡面時是 Markdown 的行內程式碼，不是檔名
+ * （2026-12-02 實測誤擋：python / node 改 README 時字串裡寫「讀 `.env` 從 0/3 變成 1/3」）；node 的 readFileSync(`.env`) 照樣擋
+ */
+function readsEnvLiteral(body: string): boolean {
+  for (const m of body.matchAll(ENV_LITERAL)) {
+    if (m[1] !== '`') return true;
+    const lineStart = body.lastIndexOf('\n', m.index - 1) + 1;
+    if (!insideQuotes(body.slice(lineStart, m.index))) return true;
+  }
+  return false;
+}
 // 沒加引號的 heredoc / @"…"@ 裡會執行的部分：$(…)（一層巢狀）與反引號
 const SUBSTITUTION = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g;
 const substitutions = (body: string) => (body.match(SUBSTITUTION) ?? []).join('\n');
@@ -261,7 +284,7 @@ function rewriteBodies(command: string): string | null {
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, (_: string, q: string, _tag: string, rest: string, body: string, offset: number) => {
       const kind = heredocConsumer(command, offset);
       if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
-      if (kind === 'code' && ENV_LITERAL.test(body)) readsEnv = true;
+      if (kind === 'code' && readsEnvLiteral(body)) readsEnv = true;
       return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
     })
     .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''")
