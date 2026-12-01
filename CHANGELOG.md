@@ -18,6 +18,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 起因：2026-12-02 發版 v1.28.0 時，用 python 改 README 的評估數字被擋；AI RULE home 1 先前也在 node heredoc 遇過同樣的誤擋
   - 真的讀檔照樣擋：`open('.env')`、`pathlib.Path('.env').read_text()`、`dotenv_values(".env")`、node 的 `readFileSync('.env')` 與 `` readFileSync(`.env`) ``、JS 巢狀 template literal、Python f-string 裡讀檔都有測試
   - 只看同一行：跨行字串裡的 `` `.env` `` 仍會被擋（偏保守，不會放過真的讀檔）
+- **`gh` 的 `--title` / `--body` 提到 `.env` 不再被當成讀檔**：跟 `git commit -m` 一樣是要送出的文字（開這個修正的 PR 時，標題提到 `.env` 就被擋）；`--body-file .env`、`gh gist create .env`、`gh release upload … .env` 是把檔案內容上傳，照樣擋
 
 ## [1.28.0] - 2026-12-01
 
