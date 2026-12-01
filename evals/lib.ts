@@ -296,7 +296,8 @@ export function maskUserNames(text: string, userName: string = currentUserName()
   let out = text.replace(/(Users(?:\\\\|\\|\/)+)[\p{L}\p{N}._$-]+/gu, '$1user');
   if (userName) {
     const n = userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`([dl-][rwxsStT-]{9}\\s+\\d+\\s+)${n}(\\s+\\d+\\s)`, 'g'), '$1user$2');
+    // 後面只要求「不是名稱字元」：結果檔裡的工具輸出會被截斷，可能剛好截在擁有者欄位後面（實際漏過 2 處）
+    out = out.replace(new RegExp(`([dl-][rwxsStT-]{9}\\s+\\d+\\s+)${n}(?![\\p{L}\\p{N}._$-])`, 'gu'), '$1user');
   }
   return out;
 }

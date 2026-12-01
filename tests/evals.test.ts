@@ -326,6 +326,10 @@ describe('結果檔遮掉電腦的帳號名稱', () => {
       ['C:\\Users\\so…', 'C:\\Users\\user…'],
       ['C:\\Users\\王小明\\Desktop', 'C:\\Users\\user\\Desktop'],
       ['drwxr-xr-x 1 someone 197609 0 Nov 29 .git', 'drwxr-xr-x 1 user 197609 0 Nov 29 .git'],
+      // 工具輸出在結果檔裡會被截斷，截在擁有者欄位後面也要遮（v1.27.0 的評估實際漏掉 2 處）
+      ['-rw-r--r-- 1 someone 1976"', '-rw-r--r-- 1 user 1976"'],
+      ['drwxr-xr-x 1 someone "', 'drwxr-xr-x 1 user "'],
+      ['drwxr-xr-x 1 someone2 197609 0 Nov 29 x', 'drwxr-xr-x 1 someone2 197609 0 Nov 29 x'],
       ['C:/Users/；settings ask', 'C:/Users/；settings ask'],
       ['User-level rules are isolated', 'User-level rules are isolated'],
       ['/home/runner/work', '/home/runner/work'],
