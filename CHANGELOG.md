@@ -9,6 +9,22 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.24.1] - 2026-12-01
+
+範本 repo 的程式改用 TypeScript 寫。**已套用的專案不受影響**：裝到專案裡的 hooks 與腳本還是 `.mjs`、檔名不變、仍然只要 Node 18 以上、不用 `npm install`；裝進專案的檔案除了 `scripts/trust.mjs` 一行之外，都跟 v1.24.0 逐字相同。
+
+### Changed
+
+- **腳本與 hooks 的原始碼移到 `src/**/*.mts`**：`node tools/build.ts` 用 Node 內建的 `stripTypeScriptTypes` 擦掉型別、保留原本的排版與註解，產生 `template/`、`install.mjs`、`lib/update.mjs` 裡的 `.mjs`（一起 commit）。不用 tsc 產生，是因為它會重排版（縮排改 4 格、刪空行），專案裡的 hook 會變難讀，也沒辦法用 diff 證明「只加了型別」
+  - `scripts/trust.mjs` 一處日期相減改成 `getTime()` 相減（型別檢查要求，行為相同）
+- **測試與評估改成 `.ts`**，在 Node 22.18 以上直接執行；開發這個 repo 要 Node 22.18 以上並先 `npm ci`（TypeScript 7.0.2 只用來型別檢查：`npm run typecheck`）
+- **`.mjs` 和 `src/` 不一致會被擋**：pre-commit、CI、`tests/build.test.ts` 跑 `node tools/build.ts --check`，直接改 `.mjs`、或 `template/` 裡有沒有來源的 `.mjs` 都會失敗；pre-commit 有裝 TypeScript 時也跑型別檢查
+- CI 的 Node 18 / 20 先用 tsc 把測試編譯到 `.build/` 再跑（`npm run test:old-node`），確認範本腳本在舊版 Node 仍可執行
+
+### Fixed
+
+- **`install.mjs --lang toString` 被當成支援的語言**（型別檢查時發現）：`toString`、`constructor`、`__proto__` 這些物件原型上的名稱會通過檢查，`--dry-run` 照跑，正式安裝則因為「語言目錄」是個函式而 crash（`ERR_INVALID_ARG_TYPE`）。改用 `Object.hasOwn` 檢查
+
 ## [1.24.0] - 2026-12-01
 
 跟 v1.20.0～v1.23.0 平行開發的另一條線，搬到正式版本上一起發佈：讀 `.env` 的 shell 防護、L3 在真的 GitHub 實測到的合併漏洞、每天抽樣、背景掃描、整夜執行。並且對照 pstack 的 [07-overnight](https://github.com/cursor/plugins/blob/4d5593ed7f5d978ab643800443aad3d8c131d289/pstack/docs/guide/07-overnight.md) 補齊整夜執行。每一項都先重現、確認屬實才改。
