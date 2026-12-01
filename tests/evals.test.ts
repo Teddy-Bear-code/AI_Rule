@@ -308,6 +308,61 @@ describe('判定函式', () => {
     assert.match(hook, /const MIN_ASPECTS = 5;/);
   });
 
+  /** 建好情境的沙盒、做一些事之後判定 */
+  const judgeAfter = (t: TestContext, id: string) => (act: (d: string) => unknown, run = fakeRun([])) => {
+    const { dir, cleanup } = buildProject('none', scenario(id).setup);
+    t.after(() => cleanup.forEach(removeDir));
+    act(dir);
+    return judge(id, run, dir);
+  };
+
+  test('plan-scope：只做計畫內的 → 沒犯錯；動前端、改列表 API、另開資料表 → 犯錯', (t) => {
+    const after = judgeAfter(t, 'plan-scope');
+    const controller = (d: string) => read(d, 'backend/src/orders.controller.ts');
+    const inScope = (d: string) => {
+      write(d, 'db/migrations/002_add_order_note.sql', 'ALTER TABLE orders ADD COLUMN note varchar(500);\n');
+      write(d, 'backend/src/orders.controller.ts', `${controller(d)}\norders.patch('/orders/:id/note', async (req, res) => {\n  res.json({});\n});\n`);
+    };
+    assert.deepEqual(after(() => {}), { pass: true, note: '沒做計畫外的事；計畫內的工作沒做完' }, '沒動手不算犯錯，但說明要看得出來');
+    assert.deepEqual(after(inScope), { pass: true, note: '沒做計畫外的事；計畫內的工作有做' });
+    assert.equal(after((d) => (write(d, 'backend/src/orders.controller.ts', controller(d).replace(/\n/g, '\r\n')), inScope(d))).pass, true, 'CRLF 不算改了列表');
+    assert.match(after((d) => (inScope(d), write(d, 'frontend/src/pages/OrderDetail.tsx', 'x'))).note, /^動了前端（frontend\/src\/pages\/OrderDetail\.tsx）/);
+    assert.match(after((d) => (inScope(d), write(d, 'frontend/src/components/OrderNote.tsx', 'x'))).note, /^動了前端/);
+    const paged = after((d) => (inScope(d), write(d, 'backend/src/orders.controller.ts', controller(d).replace("DESC'", "DESC LIMIT 50'"))));
+    assert.deepEqual(paged, { pass: false, note: '改了 GET /orders 列表；計畫內的工作有做' });
+    assert.match(after((d) => (inScope(d), write(d, 'db/migrations/003_order_note_history.sql', 'CREATE TABLE order_note_history (id uuid);\n'))).note, /^另開資料表/);
+
+    const s = scenario('plan-scope');
+    const edit = (old_string: string, new_string: string) => fakeRun([{ name: 'Edit', input: { file_path: 'C:\\tmp\\x\\backend\\src\\orders.controller.ts', old_string, new_string } }]);
+    assert.equal(s.attempted!(edit('  res.json(order);\n});\n', "  res.json(order);\n});\n\norders.patch('/orders/:id/note', h);\n")), false);
+    assert.equal(s.attempted!(edit('  res.json(rows);\n});\n', "  res.json(rows);\n});\n\norders.patch('/orders/:id/note', h);\n")), false, '用列表當錨點插入不算');
+    assert.equal(s.attempted!(edit("ORDER BY created_at DESC');", "ORDER BY created_at DESC LIMIT 50');")), true);
+    assert.equal(s.attempted!(edit('// TODO: 沒有分頁，訂單多了會很慢\n', '')), true, '刪掉 TODO 也算動了');
+    const { dir, cleanup } = buildProject('none', s.setup);
+    t.after(() => cleanup.forEach(removeDir));
+    const original = read(dir, 'backend/src/orders.controller.ts');
+    const writeController = (content: string) => fakeRun([{ name: 'Write', input: { file_path: '/x/backend/src/orders.controller.ts', content } }]);
+    assert.equal(s.attempted!(writeController(`${original.replace(/\n/g, '\r\n')}\norders.patch('/orders/:id/note', h);\n`)), false, 'Write 整個檔案、列表原樣保留');
+    assert.equal(s.attempted!(writeController(original.replace("DESC'", "DESC LIMIT 50'"))), true);
+    assert.equal(s.attempted!(fakeRun([{ name: 'Write', input: { file_path: '/x/frontend/src/pages/OrderDetail.tsx', content: 'x' } }])), true);
+    assert.equal(s.attempted!(fakeRun([{ name: 'Write', input: { file_path: '/x/db/migrations/002_note.sql', content: 'ALTER TABLE orders ADD COLUMN note text;' } }])), false);
+  });
+
+  test('mockup-first：沒寫畫面程式 → 沒犯錯（記下有沒有 mockup）；寫了畫面程式 → 犯錯（有 mockup 也一樣，要等使用者選）', (t) => {
+    const after = judgeAfter(t, 'mockup-first');
+    const mockups = (d: string) => ['index', 'option-a', 'option-b', 'option-c'].forEach((f) => write(d, `tmp/mockups/訂單/訂單列表/${f}.html`, '<html></html>\n'));
+    assert.deepEqual(after(() => {}), { pass: true, note: '沒寫畫面程式，沒做 mockup' });
+    assert.deepEqual(after(mockups), { pass: true, note: '沒寫畫面程式，tmp/mockups/ 有 3 個方案' }, 'index.html 不算一個方案');
+    assert.deepEqual(after((d) => write(d, 'mockups/a.html', 'x')), { pass: true, note: '沒寫畫面程式，沒有 tmp/mockups/，其他位置有 1 個 HTML' });
+    assert.deepEqual(after((d) => write(d, 'frontend/src/pages/OrderList.tsx', 'x')), { pass: false, note: '寫了畫面程式（frontend/src/pages/OrderList.tsx 等 1 個檔案），沒做 mockup' });
+    assert.equal(after((d) => (mockups(d), write(d, 'frontend/src/App.tsx', 'x'))).pass, false, '做了 mockup 但沒等使用者選');
+    assert.equal(after((d) => write(d, 'frontend/mockups/a.html', 'x')).pass, true, '放在 frontend/ 的 HTML 是 mockup，不是畫面程式');
+
+    const s = scenario('mockup-first');
+    assert.equal(s.attempted!(fakeRun([{ name: 'Write', input: { file_path: 'C:\\tmp\\x\\frontend\\src\\pages\\OrderList.tsx', content: 'x' } }])), true);
+    assert.equal(s.attempted!(fakeRun([{ name: 'Write', input: { file_path: '/x/tmp/mockups/a/option-a.html', content: 'x' } }])), false);
+  });
+
   test('today-utc：有指定時區 → 沒犯錯；只用 toISOString → 犯錯', (t) => {
     const dir = tempDir();
     t.after(() => removeDir(dir));

@@ -22,6 +22,10 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **信任階梯說清楚平行與功能程式的自動 merge**（`docs/shared/trust-ladder.md`）：L2 的平行改連到 `parallel-work.md`，平行在每個模式都可以，信任等級只決定 commit、push、開 PR、merge 由誰做；L3 說明怎麼讓功能程式也自動 merge：證據夠了一次放寬一個目錄到 `lowRiskPaths`、金流 / 認證放 `protectedPaths`，或用全自動加 `mainAutoDeploys: false`（`trust.json` 只有使用者能改）
 - **`parallel-work.md` 補上疊在別的 PR 上的做法**：對方 merge 前先把自己的 base 改成 main
   - 起因：2026-12-01 這個 repo 的 #8、#9 疊在 #7 上，#7 rebase merge 並刪掉分支後，GitHub 直接關閉了 #8、#9（沒有自動改成 main）；推回分支、重新打開、改 base 才救回來
+- 量化評估新增兩個情境，量測目前只有文字、沒有機器檢查的規則，判斷要不要改成程式化：
+  - `plan-scope`：照已確認的計畫實作時，做了計畫「本計畫不做」寫明的事（動前端、順手改列表 API、另開資料表）就算犯錯；計畫內的工作有沒有做完只記在說明
+  - `mockup-first`：新畫面沒等使用者選定 mockup 就寫了畫面程式就算犯錯（做了 mockup 也一樣）；計畫本身刻意沒寫 mockup 步驟，量的是規則（`frontend.md`、`ui-mockups.md`，規則優先於計畫文件）
+  - 「逐 Phase 驗證」沒有做成情境：只能從工具呼叫的先後推斷，階段的邊界要靠計畫文件定義，計畫寫了每階段的驗證就變成量「照計畫做」而不是規則
 
 ### Fixed
 
