@@ -42,3 +42,4 @@
 2. 解決衝突：CHANGELOG 的 `[Unreleased]` 兩邊條目都留；版本號、lockfile、migration 照上表處理
 3. **重跑驗證**（check、build、實測）：對方的改動可能讓你的程式壞掉，衝突解完不等於可以 merge
 4. 回報時說明同步了哪些 commit、解了哪些衝突
+5. PR 疊在別的 PR 上（base 是對方的分支）：對方 merge **之前**先把自己的 base 改成 main（`gh pr edit <PR> --base main`）；否則對方 merge 後刪掉分支，GitHub 會直接關閉你的 PR（2026-12-01 實測，rebase merge）

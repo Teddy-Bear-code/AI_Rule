@@ -42,3 +42,4 @@ If the split isn't clear → do them in order; don't force parallel work.
 2. Resolve conflicts: keep both sides' entries under the CHANGELOG's `[Unreleased]`; handle the version number, lockfile and migrations as in the table above
 3. **Re-run verification** (check, build, real testing): the other side's changes may break yours; resolving the conflicts doesn't mean it's ready to merge
 4. In your report, say which commits you synced and which conflicts you resolved
+5. A PR stacked on another PR (its base is the other branch): **before** the other one merges, change your base to main (`gh pr edit <PR> --base main`); otherwise, when the other branch is deleted after merging, GitHub closes your PR (tested 2026-12-01 with a rebase merge)
