@@ -23,6 +23,7 @@
 - 改了 `template/` → [CHANGELOG.md](CHANGELOG.md) 新增版本、同步 `template/.claude/TEMPLATE_VERSION`（🛡️ 測試擋）
 - 發新版前跑完整 e2e（`npm run test:e2e`）與 Cursor（`npm run test:cursor`，會用 Cursor 額度），通過後更新 README 的「最後一次完整 e2e 通過」紀錄（🛡️ 測試擋）
 - 改了防護機制或規則重點 → 重跑量化評估（`npm run eval -- --isolate-user-rules`，約 160 次 haiku 呼叫；這個選項會暫時把 `~/.claude/CLAUDE.md` 改名，結束、錯誤、Ctrl+C 會改回，強制終止不會，執行前要先問使用者；只重跑部分情境加 `--only <id>`），更新 [evals/RESULTS.md](evals/RESULTS.md)（🛡️ 新增情境沒重跑會被測試擋）
-- 新版 push 後打 tag：`git tag -a v<版本> -m "v<版本>"`，再 `git push origin v<版本>`（push 前一樣要使用者同意）
+- **改動一律走 PR，不直接 push 到 `main`**（🛡️ GitHub branch protection 擋，管理員也一樣）：從最新的 `origin/main` 開分支 → `git push -u origin <分支>` → `gh pr create` → CI 的「All tests」通過才 `gh pr merge --rebase --delete-branch`（維持線性歷史）。`main` 有新 commit 時要先 rebase 再推（branch protection 要求分支是最新的），CI 會重跑。push 與 merge 前都要使用者同意
+- 新版 merge 後打 tag：`git switch main`、`git pull --ff-only`，在 merge 後的 commit 上 `git tag -a v<版本> -m "v<版本>"`，再 `git push origin v<版本>`（push 前一樣要使用者同意）
 - 新增含【填寫】的檔案 → 補 [examples/fill-in-example.md](examples/fill-in-example.md)（🛡️ 測試擋）
 - 驗證：`npm test`；跨平台問題用 Docker（`node:22`）在 Linux 再跑一次；CI 跑 Ubuntu / Windows / macOS

@@ -1,4 +1,5 @@
 # 每次 push 到 main、開 PR 時自動跑型別檢查、產生檔案檢查與 npm test（單元 + 一致性測試）
+# main 有 branch protection：改動一律走 PR，最後的「All tests」通過才能 merge（流程見 CLAUDE.md）
 # 不跑 test:e2e：它會呼叫真的 Claude Code，需要 API key 且會花 token
 name: Tests
 
@@ -66,3 +67,19 @@ jobs:
       - name: Run tests (part ${{ matrix.shard }})
         if: ${{ matrix.shard }}
         run: node --test --test-shard=${{ matrix.shard }} "tests/*.test.ts"
+
+  # main 的 branch protection 只要求這一個檢查：matrix 改名、增減平台時不用改 GitHub 設定
+  # if: always() 不能拿掉：被跳過的 job 在 GitHub 算「通過」，test 失敗或被取消時這裡要明確失敗
+  all-tests:
+    name: All tests
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every test job passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "test jobs: $RESULT"
+          test "$RESULT" = success
