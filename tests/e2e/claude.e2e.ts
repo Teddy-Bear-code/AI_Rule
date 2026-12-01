@@ -6,14 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { cleanEnv, exists, git, makeEmptyDir, makeSandbox, read, remove, RULE_ROOT, run, type RunResult, sync, write } from '../helpers.ts';
-import { approveGitCommit, reviewedAspects } from '../../evals/lib.ts';
+import { approveGitCommit, findClaude, reviewedAspects } from '../../evals/lib.ts';
 
-function findClaude(): string | null {
-  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
-  const win = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
-  if (process.platform === 'win32' && fs.existsSync(win)) return win;
-  return run('claude', ['--version']).code === 0 ? 'claude' : null;
-}
 const CLAUDE = findClaude();
 
 /**
