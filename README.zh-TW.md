@@ -177,6 +177,10 @@ flowchart LR
 **需求：** 範本本身需要 Node.js ≥ 18 與 Git（腳本和 hook 只用 Node 內建模組；CI 驗證 Node 18、20、22、24。Node 18 已停止維護，建議 20 以上）。使用範本不需要 `npm install`。開發這個 repo 需要 Node ≥ 22.18（直接執行 `.ts` 測試）與 `npm ci`（型別檢查用的 TypeScript）。
 
 ```bash
+# 0. 切到最新的版本 tag：main 可能有還沒發版的修改（CHANGELOG 的 [Unreleased]），直接裝會標成舊版號
+git -C <本 repo 路徑> fetch --tags
+git -C <本 repo 路徑> switch --detach v<最新版本>   # 版本號見 CHANGELOG.md 第一個版本
+
 # 1. 先看會複製哪些檔案（不寫檔）
 node <本 repo 路徑>/install.mjs <新專案路徑> --dry-run
 
@@ -407,7 +411,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - 專案專屬的規則留在專案裡，不要放進範本
 - 改完範本後在 `template/` 內跑一次 `node scripts/sync-cursor-rules.mjs`，讓 `.cursor/` 保持最新
 - 腳本和 hook 用 TypeScript 寫：改 `src/**/*.mts`，跑 `npm run build`，把重新產生的 `.mjs` 一起 commit。專案拿到的是 `.mjs`，所以仍然只需要 Node 18、不用安裝任何東西；`.mjs` 和原始碼不一致時，pre-commit 與 CI 會擋下
-- 每次改範本都要在 [CHANGELOG.md](CHANGELOG.md) 新增一版，並同步更新 `template/.claude/TEMPLATE_VERSION`（測試會擋）
+- 改範本的 feature 分支只在 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]` 加條目、不升版；發版另開 release PR，把 `[Unreleased]` 改成版本號並同步 `template/.claude/TEMPLATE_VERSION`（測試會擋）
 
 ### 自己用自己的規則（Dogfooding）
 

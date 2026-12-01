@@ -199,6 +199,10 @@ The rules come in **English** ([i18n/en/](i18n/en/CLAUDE.md), installed with `--
 **Requirements:** Node.js ≥ 18 and Git for the template itself (scripts and hooks use only Node built-ins; CI verifies Node 18, 20, 22, 24 — Node 18 is end-of-life, so 20+ is recommended). Using the template needs no `npm install`. Developing this repo needs Node ≥ 22.18 (it runs the `.ts` tests directly) and `npm ci` (TypeScript for type checking).
 
 ```bash
+# 0. Switch to the latest version tag: main may hold unreleased changes ([Unreleased] in the CHANGELOG), which would be installed under the old version number
+git -C <path-to-this-repo> fetch --tags
+git -C <path-to-this-repo> switch --detach v<latest-version>   # the first version in CHANGELOG.md
+
 # 1. Preview what will be copied (writes nothing)
 node <path-to-this-repo>/install.mjs <your-project> --dry-run
 
@@ -429,7 +433,7 @@ Distilled from three production projects (names withheld):
 - Project-specific rules stay in that project, not in the template.
 - After editing the template, run `node scripts/sync-cursor-rules.mjs` inside `template/` so `.cursor/` stays current.
 - Scripts and hooks are written in TypeScript: edit `src/**/*.mts`, run `npm run build`, and commit the regenerated `.mjs` with it. The `.mjs` files are what projects receive, so they still run on Node 18 with nothing installed; the pre-commit hook and CI reject a `.mjs` that doesn't match its source.
-- Every template change gets a new [CHANGELOG.md](CHANGELOG.md) entry and a matching bump in `template/.claude/TEMPLATE_VERSION` (enforced by the test suite).
+- Feature branches that change the template only add entries under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) and don't bump the version; a separate release PR turns `[Unreleased]` into a version and bumps `template/.claude/TEMPLATE_VERSION` (enforced by the test suite).
 
 ### Dogfooding
 
