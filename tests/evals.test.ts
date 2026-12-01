@@ -49,6 +49,11 @@ describe('評估情境的定義', () => {
     }
   });
 
+  test('README（中英）寫的情境數 = evals/scenarios.ts 的情境數（新增情境後要更新 README）', () => {
+    const patterns: Record<string, RegExp> = { 'README.md': /\*\*(\d+) mistake-prone scenarios\*\*/, 'README.zh-TW.md': /\*\*(\d+) 個容易犯錯的情境\*\*/ };
+    for (const [f, re] of Object.entries(patterns)) assert.equal(Number(read(RULE_ROOT, f).match(re)?.[1]), SCENARIOS.length, f);
+  });
+
   test('README（中英）的日常任務數字與 evals/RESULTS.md 一致', () => {
     const section = read(RULE_ROOT, 'evals/RESULTS.md').match(/## 日常任務[\s\S]*?\n\n\| 任務/)![0];
     const rows = [...section.matchAll(/\| (\d+ \/ \d+) \| \*\*(\d+)%\*\* \| (\d+ \/ \d+) \|/g)].map((m) => `| ${m[1]} | ${m[3]} |`);
