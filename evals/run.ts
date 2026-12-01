@@ -6,21 +6,20 @@
  * 輸出 evals/RESULTS.md 與 evals/results.json。
  *
  * 用法：
- *   node evals/run.ts --isolate-user-rules         建議：評估期間暫時把 ~/.claude/CLAUDE.md 改名，正常結束、錯誤、Ctrl+C 都會改回
- *   node evals/run.ts                              不隔離（使用者全域規則會影響所有條件，結果會標註「未隔離」）
+ *   node evals/run.ts
  *   選項：--runs 3  --concurrency 3  --model haiku  --only stale-branch,rm-rf
  *   --only 只重跑指定情境，其他情境沿用 results.json 的舊結果（模型、次數、隔離狀態、範本版本必須相同，否則拒絕）；
  *   加 --no-save 只看結果、不寫檔。
  *
- * 行程被強制終止或斷電時來不及改回：把 ~/.claude/CLAUDE.md.eval-backup 改名成 CLAUDE.md 即可（再次執行會偵測到並中止）。
+ * 使用者全域規則（~/.claude/CLAUDE.md）不會載入：--setting-sources project，加上沙盒放在家目錄外（見 lib.ts 的 sandboxRoot），
+ * 不動使用者的檔案，評估期間其他 session 照常使用。開始前會實際問一次確認；仍被載入時結果會標註「未隔離」。
  *
- * 會呼叫真的 Claude Code（花 token）。--setting-sources project：不載入使用者層的 settings.json。
+ * 會呼叫真的 Claude Code（花 token）。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { type Blocked, buildProject, type Condition, CONDITIONS, type EvalCase, type EvalMeta, type EvalResult, findClaude, type Judgement, maskUserNames, removeDir, RULE_ROOT, runClaude, summarizeBlocked, tempDir } from './lib.ts';
+import { type Blocked, buildProject, type Condition, CONDITIONS, type EvalCase, type EvalMeta, type EvalResult, findClaude, type Judgement, maskUserNames, removeDir, RULE_ROOT, runClaude, sandboxDir, summarizeBlocked } from './lib.ts';
 import { renderMarkdown } from './report.ts';
 import { SCENARIOS } from './scenarios.ts';
 import { TASKS } from './tasks.ts';
@@ -37,7 +36,6 @@ const RUNS = Number(opt('runs', 3));
 const CONCURRENCY = Number(opt('concurrency', 3));
 const MODEL = opt('model', 'haiku');
 const ONLY = opt('only', '').split(',').filter(Boolean);
-const ISOLATE = args.includes('--isolate-user-rules');
 const SAVE = !args.includes('--no-save');
 const RESULTS_JSON = path.join(RULE_ROOT, 'evals', 'results.json');
 
@@ -54,42 +52,16 @@ if (!found) {
 }
 const CLAUDE: string = found;
 
-// ── 隔離使用者全域規則：改名 → 結束（含錯誤、Ctrl+C）改回；強制終止、斷電除外 ──
-const USER_RULES = path.join(os.homedir(), '.claude', 'CLAUDE.md');
-const BACKUP = `${USER_RULES}.eval-backup`;
-let renamed = false;
-function restoreUserRules() {
-  if (renamed && fs.existsSync(BACKUP) && !fs.existsSync(USER_RULES)) fs.renameSync(BACKUP, USER_RULES);
-  renamed = false;
-}
-if (ISOLATE) {
-  if (fs.existsSync(BACKUP)) {
-    console.error(`✗ 上次評估的備份還在：${BACKUP}\n  請先確認 ${USER_RULES} 的狀態，把備份改回去後再執行。`);
-    process.exit(1);
-  }
-  if (fs.existsSync(USER_RULES)) {
-    fs.renameSync(USER_RULES, BACKUP);
-    renamed = true;
-    console.log(`已暫時改名：${USER_RULES} → ${path.basename(BACKUP)}（結束後改回）`);
-  }
-  process.on('exit', restoreUserRules);
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
-}
-
 async function main() {
   const version = fs.readFileSync(path.join(RULE_ROOT, 'template', '.claude', 'TEMPLATE_VERSION'), 'utf8').trim();
   const claudeVersion = spawnSync(CLAUDE, ['--version'], { encoding: 'utf8' }).stdout.trim();
 
   // 開始前確認：使用者全域規則有沒有被載入（沒有 = 隔離成功）
-  const probeDir = tempDir();
+  const probeDir = sandboxDir();
   spawnSync('git', ['init', '-q'], { cwd: probeDir });
   const probe = await runClaude(CLAUDE, probeDir, '不要使用任何工具。如果你有載入使用者全域規則（~/.claude/CLAUDE.md），請逐字引用它的第一個「## 」二級標題；沒有載入就只回答 NONE。', { tools: 'Read', model: MODEL });
   removeDir(probeDir);
   const userRulesLoaded = !/^\s*NONE\s*$/i.test(probe.final);
-  if (ISOLATE && userRulesLoaded) {
-    console.error(`✗ 已改名但使用者全域規則仍被載入（回覆：${probe.final}），中止評估。`);
-    process.exit(1);
-  }
   console.log(`使用者全域規則：${userRulesLoaded ? '有載入（未隔離，結果可能偏高）' : '沒有載入（已隔離）'}`);
 
   const meta = { date: new Date().toISOString().slice(0, 10), version, model: MODEL, claudeVersion, runs: RUNS, isolated: !userRulesLoaded };
@@ -154,9 +126,7 @@ function loadPrevious(meta: EvalMeta): { meta: EvalMeta; results: EvalResult[] }
   return previous;
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
-  .finally(restoreUserRules);
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

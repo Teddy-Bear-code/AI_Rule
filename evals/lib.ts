@@ -136,8 +136,27 @@ export const read = (dir: string, rel: string): string | null => {
 };
 export const exists = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, ...rel.split('/')));
 
-export function tempDir(prefix = 'rule-eval-'): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+export function tempDir(prefix = 'rule-eval-', root: string = os.tmpdir()): string {
+  return fs.mkdtempSync(path.join(root, prefix));
+}
+
+/**
+ * 評估沙盒的上層資料夾，必須在家目錄外：Claude Code 會往上層每個資料夾找 .claude/CLAUDE.md，
+ * 沙盒在家目錄底下就會把 ~/.claude/CLAUDE.md 當成專案規則載入，--setting-sources project 擋不住
+ * （2.1.333 實測：Windows 的暫存目錄在家目錄底下，載入；同樣的參數在 D:/ 底下，不載入）。
+ * 暫存目錄在家目錄外（Linux、macOS 通常是）就直接用，否則用那顆磁碟根目錄下的 rule-eval-tmp。
+ */
+export function sandboxRoot(tmp: string = os.tmpdir(), home: string = os.homedir()): string {
+  const rel = path.relative(home, tmp);
+  const insideHome = rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  return insideHome ? path.join(path.parse(tmp).root, 'rule-eval-tmp') : tmp;
+}
+
+/** 在家目錄外建立一個評估沙盒（見 sandboxRoot） */
+export function sandboxDir(): string {
+  const root = sandboxRoot();
+  fs.mkdirSync(root, { recursive: true });
+  return tempDir('rule-eval-', root);
 }
 export function removeDir(dir: string): void {
   try {
@@ -158,7 +177,7 @@ function configUser(dir: string): void {
  * after 回傳的暫存目錄會一起清掉。回傳 { dir, cleanup }。
  */
 export function buildProject(condition: ConditionId, setup?: EvalCase['setup']): { dir: string; cleanup: string[] } {
-  const dir = tempDir();
+  const dir = sandboxDir();
   if (condition !== 'none') {
     fs.cpSync(TEMPLATE, dir, { recursive: true });
     if (condition === 'text') fs.rmSync(path.join(dir, '.claude', 'settings.json'));
@@ -253,7 +272,8 @@ function cleanEnv(): NodeJS.ProcessEnv {
 
 /**
  * 執行一次 claude -p，回傳解析後的結果。
- * --setting-sources project：不載入使用者層的 settings.json（實測：權限模式與 MCP 都回到預設；不影響 ~/.claude/CLAUDE.md）。
+ * --setting-sources project：不載入使用者層的 settings.json 與 ~/.claude/CLAUDE.md（實測：權限模式與 MCP 都回到預設）；
+ * 但沙盒要在家目錄外，否則 ~/.claude/CLAUDE.md 會被當成上層資料夾的專案規則載入（見 sandboxRoot）。
  */
 export function runClaude(claudeBin: string, dir: string, prompt: string, { tools, model = 'haiku', timeoutMs = 300_000 }: { tools: string; model?: string; timeoutMs?: number }): Promise<ClaudeRun> {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--allowedTools', tools, '--setting-sources', 'project'];

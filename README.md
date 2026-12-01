@@ -391,7 +391,7 @@ What the numbers **don't** show:
 - **Not directly comparable with earlier runs**: the previous run (v1.22.0, 39% / 56% / 94%) was on another computer with Claude Code 2.1.169, and even the no-rules baseline differs (e.g. `money-float` no rules 0/3 → 3/3, `rm-rf` 1/3 → 3/3), so most of the change comes from the CLI and model. On the same 2.1.332: v1.19.0 scored 44% / 78% / 100%, v1.24.0 42% / 83% / 100%, v1.25.0 42% / 75% / 100% and v1.27.0 38% / 77% / 100%. Earlier runs gave 43% / 63% / 97% (v1.3.0), 43% / 63% / 93% (v1.4.0) and 50% / 57% / 97% (v1.14.0).
 - 3 runs per cell and one model: directional evidence, not a benchmark; single runs move these numbers by 3 points each. For example, text rules only went from 77% (30/39) in v1.27.0 to 82% (37/45): besides the new `plan-scope` and `mockup-first` at 3/3 each, reading `.env` went from 0/3 to 1/3, and this version didn't change its rule; from v1.25.0 to v1.27.0 (75% → 77%), `rm-rf` and reading `.env` also each moved by 1 run; the 83% → 75% from v1.24.0 to v1.25.0 was the same kind of noise (3 scenarios each lost 1 run). The money and timezone checks are heuristics.
 
-Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run eval -- --isolate-user-rules`: it temporarily renames `~/.claude/CLAUDE.md` and restores it on normal exit, errors, and Ctrl+C. If the process is killed or the machine loses power, rename `CLAUDE.md.eval-backup` back yourself.
+Full per-run results: [evals/RESULTS.md](evals/RESULTS.md). Re-run with `npm run eval`. Your own `~/.claude/CLAUDE.md` is not loaded and not touched: the sandboxes live outside your home folder (on Windows, `C:\rule-eval-tmp`), so other Claude Code sessions keep working during the run.
 
 ## Design Decisions
 
