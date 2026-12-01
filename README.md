@@ -356,7 +356,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 Run with Claude Code 2.1.332 (haiku) on template v1.27.0 (covering the v1.26.0 changes too; v1.26.0 wasn't evaluated separately) under three conditions, 3 runs each (207 runs, 0 invalid; `plan-scope` and `mockup-first` were added afterwards with `--only`, `mockup-first` after its rule fix). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
-**13 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
+**15 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
 | Condition | No mistake | Rate |
 |---|---|---|
