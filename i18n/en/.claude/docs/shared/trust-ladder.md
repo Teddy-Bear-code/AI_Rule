@@ -93,7 +93,7 @@ Following pstack's ["Earn the trust before the loop"](https://github.com/cursor/
 ## L2: independent review and parallel work
 
 - **reviewer subagent** ([reviewer.md](../../agents/reviewer.md), read-only): the agent that wrote the code reviewing itself doesn't count; ask it to look before committing and before opening a PR
-- **Parallel work uses worktrees**: one worktree and branch per task (Claude Code: `claude --worktree <name>`), cleaned up when done
+- **Parallel work**: one branch and worktree per task, following [parallel-work.md](parallel-work.md); parallel work itself is allowed in every mode (it is just local work on your own branch / worktree), the trust level only decides who commits, pushes, opens PRs and merges
 - The agent commits, pushes to non-main branches and opens PRs itself; pushing to main and merging still need the user
 
 ## L3: sampling
@@ -108,6 +108,10 @@ Merge flow:
    - No files that always need a human review (dependencies, CI, `.claude/`, migrations, `protectedPaths`)
    - There is a reviewer PASS for the **current head**; once the PR gets a new commit, the old PASS no longer counts
 - Green CI is not a verdict: it never drove the change the way a user would
+
+Letting feature code merge automatically too (only the user edits `trust.json`; an AI edit is asked first or blocked):
+- Once the agent's changes in a directory have sampled OK and none were reverted, widen `lowRiskPaths` one directory at a time (e.g. `"src/features/report/**"`); put money, authentication, authorization and the like in `protectedPaths`, which takes precedence over `lowRiskPaths`
+- Or switch to full auto (`auto`) and set `mainAutoDeploys` to `false`: PRs with ordinary code can merge too (see "Full auto" below)
 
 GitHub settings (the gate that actually holds; set by the user, or by the AI with `gh` after the user agrees):
 - Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick the CI job), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default); `trust.mjs` checks each one and lists what is missing (with Rulesets it can't see who may bypass, so confirm that yourself)

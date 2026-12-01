@@ -33,6 +33,7 @@ Following the standard structure in [.claude/rules/plan-docs.md](../../rules/pla
 - "In scope / Out of scope"
 - Decision log table (agreed items say "agreed + date + scope")
 - Feature point list F1..Fn, test cases T1..Tn, acceptance criteria (DoD)
+- Every implementation step says "can run in parallel" or "depends on <step>"; fill in missing ones using "What can run in parallel" in [parallel-work.md](../../docs/shared/parallel-work.md), and when it can't be split cleanly, write the dependency
 - Leftover "confirm during implementation" or "depending on the situation" in the plan → list as pending confirmation and ask the user to decide now
 
 ## Phase 2: Tables and SQL (backend)

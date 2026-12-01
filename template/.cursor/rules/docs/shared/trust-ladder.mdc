@@ -3,7 +3,7 @@ description: "詳細指南：信任階梯（Trust Ladder）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/trust-ladder.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:460355a23941 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/trust-ladder.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b3be3c1b97fa -->
 
 # 信任階梯（Trust Ladder）
 
@@ -100,7 +100,7 @@ node scripts/trust.mjs strict          # 回到嚴謹模式
 ## L2：獨立審查與平行
 
 - **reviewer subagent**（[reviewer.md](../../../../.claude/agents/reviewer.md)，唯讀）：寫程式的 agent 自己審查不算數；commit、開 PR 前請它看一次
-- **平行用 worktree**：每個任務一個 worktree 與分支（Claude Code：`claude --worktree <名稱>`），做完清掉
+- **平行**：照 [parallel-work.md](parallel-work.mdc) 每個任務一個分支與 worktree；平行本身在每個模式都可以（只是在自己的分支 / worktree 做本機工作），信任等級只決定 commit、push、開 PR、merge 由誰做
 - commit、push 到非 main 分支、開 PR 由 agent 自己做；push 到 main、merge 仍要使用者
 
 ## L3：抽樣制
@@ -115,6 +115,10 @@ merge 流程：
    - 沒有改到一律要人審的檔案（相依套件、CI、`.claude/`、migration、`protectedPaths`）
    - 有 reviewer 對**目前 head** 的 PASS；PR 有新的 commit，舊的 PASS 就不算
 - CI 綠燈不算驗證結果：它沒有像使用者一樣操作過
+
+讓功能程式也能自動 merge（`trust.json` 只有使用者能改，AI 改會先詢問或被擋下）：
+- 某個目錄的 agent 改動抽樣都 OK、沒被 revert 後，一次放寬一個目錄到 `lowRiskPaths`（例 `"src/features/report/**"`）；金流、認證、權限這類放進 `protectedPaths`，它比 `lowRiskPaths` 優先
+- 或改用全自動（`auto`）並把 `mainAutoDeploys` 設成 `false`：一般程式的 PR 也能 merge（見下方「全自動」）
 
 GitHub 設定（真正擋得住的關卡，由使用者自己設定，或同意後再請 AI 用 `gh` 設定）：
 - Settings → Branches（或 Rules → Rulesets）保護 main：Require status checks（選 CI 的 job）、Require review from Code Owners、Do not allow bypassing the above settings（admin 預設可以繞過）；`trust.mjs` 會逐項檢查，缺哪一項就列出來（用 Rulesets 時查不到誰能繞過，要自己確認）

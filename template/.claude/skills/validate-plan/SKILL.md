@@ -33,6 +33,7 @@ argument-hint: "<plan-file-path>"
 - 「本計畫做 / 不做」
 - 決策紀錄表（已同意的寫「已同意＋日期＋範圍」）
 - 功能點清單 F1..Fn、驗證案例 T1..Tn、驗收條件（DoD）
+- 實作步驟每一步都註明「可平行」或「依賴 <步驟>」；缺的照 [parallel-work.md](../../docs/shared/parallel-work.md)「哪些工作適合平行」補上，拆不清楚就寫依賴
 - 計畫中殘留「實作時再確認」「視情況」→ 列為待確認，請使用者現在決定
 
 ## Phase 2：資料表與 SQL（backend）

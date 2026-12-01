@@ -17,7 +17,8 @@ paths:
 1. Run `ls docs/plan/` first; if there is a folder for the same topic, put the file there
 2. If not → put it directly at `docs/plan/<name>.md` (single file); **do not create a new folder for a single plan**
 3. Create a folder only when several plans on the same topic pile up (name it after the module / topic, not after a single plan)
-4. When a plan is done, move it to `docs/implementation/completed-plans/`; to judge whether a plan is still live, check the actual code and git log, not just the status field
+4. Keep the status in step with the implementation; the agent doing the implementation updates it in the same change (commit / PR): implementation starts → "In progress"; every DoD item checked → "Done", and move the file to `docs/implementation/completed-plans/`
+5. To judge whether a plan is still live, check the actual code and git log, not just the status field
 
 ## Standard structure
 
@@ -52,6 +53,7 @@ paths:
 F1 … Fn (each endpoint and each screen action counts as one feature point)
 
 ## Implementation steps
+Each step says "can run in parallel" or "depends on <step>"
 ### Phase 1: Backend
 ### Phase 2: Frontend
 ### Phase 3: Verification
@@ -71,6 +73,7 @@ T1 … Tn (each F maps to at least one T)
 ## Writing requirements
 
 - **Granularity**: each step is small enough to "finish and verify within half a day"
+- **Each step says whether it can run in parallel**: write "can run in parallel" or "depends on <step>"; decide using "What can run in parallel" in [parallel-work.md](../docs/shared/parallel-work.md), and when it can't be split cleanly, write the dependency
 - **Every step has a way to verify it**: endpoints get a curl example + expected response + logs to check + SQL to confirm the result; screens get steps + expected result
 - ❌ The verification section only says "start the dev server and verify" or "test it" — it must list each case T1..Tn
 - **Research and lock in every decision during planning**; ❌ do not leave "confirm during implementation" or "pick A or B depending on the situation"
