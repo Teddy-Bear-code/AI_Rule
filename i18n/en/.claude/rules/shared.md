@@ -43,6 +43,7 @@ description: Rules shared across all platforms (verification, Git, type sync, se
 
 1. **Before starting any work that changes files**: `git fetch` → `git status -sb`. If it shows `behind N` → **stop and report to the user first** (list `git log HEAD..origin/<branch>`). Don't start work on the old base (🛡️ at session start, [check-remote-on-start.mjs](../hooks/check-remote-on-start.mjs) fetches automatically and warns if you're behind)
 2. **Before pushing**: run `git fetch` again. If `behind N` → merge first, resolve conflicts, re-run verification, then push. ❌ Never force push
+3. **Several agents / sessions at once**: start without waiting; only merges queue up. Version number, CHANGELOG version, lockfile and migrations are settled at merge / release time. If you need the other side, tell them directly (report to the user if you can't message each other); every wait has a time limit. ❌ Both sides waiting for each other ([parallel-work.md](../docs/shared/parallel-work.md))
 
 ### Pre-commit Preparation and Code Review (MANDATORY)
 

@@ -117,6 +117,7 @@
 | 上線、背景工作、備份 | [observability.md](.claude/docs/shared/observability.md) | 出事沒人知道、排程跑兩次、備份還原不了 |
 | 拆 commit | [commit-split.md](.claude/docs/shared/commit-split.md) | 出事時無法單獨回退 |
 | 信任模式（自己 commit、開 PR、merge） | [trust-ladder.md](.claude/docs/shared/trust-ladder.md) | one-way door 被當成可以自己做、沒有獨立驗證就 merge |
+| 平行開發（多個 agent / session、worktree） | [parallel-work.md](.claude/docs/shared/parallel-work.md) | 兩邊互等對方 merge、版本號與 migration 衝突 |
 | 整夜執行（todos.md、`overnight.mjs`） | [overnight.md](.claude/docs/shared/overnight.md) | 早上看不到該決定的事、改到使用者的工作目錄 |
 | 奇怪的建置 / 執行問題 | [gotchas/README.md](.claude/docs/gotchas/README.md)（先看索引，只讀相關主題） | 重踩已知的坑 |
 

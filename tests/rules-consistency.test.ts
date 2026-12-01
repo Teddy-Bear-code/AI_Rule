@@ -364,7 +364,14 @@ describe('範本版本與範例', () => {
     const version = read(T, '.claude/TEMPLATE_VERSION').trim();
     assert.match(version, /^\d+\.\d+\.\d+$/);
     const latest = read(RULE_ROOT, 'CHANGELOG.md').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1];
-    assert.equal(version, latest, '改了範本要在 CHANGELOG.md 新增一版，並同步 TEMPLATE_VERSION');
+    assert.equal(version, latest, '發版的 release PR 要把 [Unreleased] 改成新版本，並同步 TEMPLATE_VERSION');
+  });
+
+  test('CHANGELOG.md 的 [Unreleased] 最多一個，而且在所有版本之前（feature 分支只在這裡加條目）', () => {
+    const headings = read(RULE_ROOT, 'CHANGELOG.md').match(/^## \[[^\]]+\]/gm) ?? [];
+    const unreleased = headings.filter((h) => h === '## [Unreleased]').length;
+    assert.ok(unreleased <= 1, '[Unreleased] 只能有一個：兩個分支各自加的要合併成同一段');
+    if (unreleased) assert.equal(headings[0], '## [Unreleased]', '[Unreleased] 要在最上面，版本號在它下面');
   });
 
   test('README（中英）的「最後一次完整 e2e 通過」= TEMPLATE_VERSION（發新版前要跑完整 e2e）', () => {
