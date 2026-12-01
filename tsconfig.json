@@ -1,0 +1,12 @@
+{
+  // 型別檢查（npm run typecheck）。不產生檔案：
+  // - src/**/*.mts → node tools/build.ts 擦掉型別產生 .mjs（保留排版），範本使用者仍只需要 Node 18、不用 npm install
+  // - tests/、evals/、tools/ 的 .ts 由 Node 22.18+ 直接執行
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  // ** 不會進入 . 開頭的資料夾，hooks 在 src/template/.claude/ 底下，要另外列
+  "include": ["src/**/*.mts", "src/**/.claude/**/*.mts", "tools/**/*.ts", "tests/**/*.ts", "evals/**/*.ts"]
+}

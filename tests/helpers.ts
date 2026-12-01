@@ -1,0 +1,128 @@
+// 測試共用工具：建立沙盒（複製 template 到暫存資料夾）、執行腳本 / hook、讀寫檔案、檢查連結
+import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { findRuleRoot } from '../evals/lib.ts';
+
+export const RULE_ROOT = findRuleRoot(import.meta.url);
+export const TEMPLATE = path.join(RULE_ROOT, 'template');
+
+const toPosix = (p: string): string => p.split(path.sep).join('/');
+
+/** 複製 template 到暫存資料夾，測試結束自動刪除 */
+export function makeSandbox(t: TestContext, { from = TEMPLATE }: { from?: string } = {}): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-test-'));
+  fs.cpSync(from, dir, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+export function makeEmptyDir(t: TestContext): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** 子行程環境：移除這個 Claude session 帶進來的變數，避免影響被測的 hook */
+export function cleanEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('CLAUDE') || k === 'CLAUDECODE') delete env[k];
+  return { ...env, ...extra };
+}
+
+/** 執行結果：code 是結束碼（被訊號終止或無法執行時為 null），out = stdout + stderr */
+export interface RunResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  out: string;
+}
+
+export type RunOptions = Omit<SpawnSyncOptions, 'encoding'>;
+
+export function run(cmd: string, args: readonly string[] = [], opts: RunOptions = {}): RunResult {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', env: cleanEnv(), ...opts });
+  return { code: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+export const runNode = (script: string, args: readonly string[] = [], opts: RunOptions = {}): RunResult => run(process.execPath, [script, ...args], opts);
+export const sync = (dir: string, ...args: string[]): RunResult => runNode(path.join(dir, 'scripts', 'sync-cursor-rules.mjs'), args, { cwd: dir });
+
+/** 執行 hook：把 input 以 JSON 從 stdin 傳入，回傳解析後的輸出 */
+/** hook 的 JSON 輸出（只列出測試會看的欄位） */
+export interface HookOutput {
+  decision?: string;
+  reason?: string;
+  hookSpecificOutput?: {
+    hookEventName?: string;
+    permissionDecision?: string;
+    permissionDecisionReason?: string;
+    additionalContext?: string;
+  };
+}
+
+export function runHook(hookPath: string, input: unknown, { env = {}, cwd }: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): RunResult & { json: HookOutput | null } {
+  const stdin = typeof input === 'string' ? input : JSON.stringify(input);
+  const r = run(process.execPath, [hookPath], { input: stdin, env: cleanEnv(env), cwd });
+  let json: HookOutput | null = null;
+  try {
+    json = r.stdout.trim() ? JSON.parse(r.stdout) : null;
+  } catch {
+    // 輸出不是 JSON：留一個字串標記（讀不到任何欄位），assert 失敗時看得出原因
+    json = 'INVALID_JSON' as unknown as HookOutput;
+  }
+  return { ...r, json };
+}
+
+export const abs = (dir: string, rel: string): string => path.join(dir, ...rel.split('/'));
+export const exists = (dir: string, rel: string): boolean => fs.existsSync(abs(dir, rel));
+export const read = (dir: string, rel: string): string => fs.readFileSync(abs(dir, rel), 'utf8');
+export function write(dir: string, rel: string, content: string | NodeJS.ArrayBufferView): void {
+  fs.mkdirSync(path.dirname(abs(dir, rel)), { recursive: true });
+  fs.writeFileSync(abs(dir, rel), content);
+}
+export const append = (dir: string, rel: string, text: string): void => fs.appendFileSync(abs(dir, rel), text);
+export const remove = (dir: string, rel: string): void => fs.rmSync(abs(dir, rel), { recursive: true, force: true });
+
+/** 列出 root/sub 底下符合 filter 的檔案（posix 相對路徑，相對於 root） */
+export function listFiles(root: string, sub = '', filter: (rel: string) => boolean = () => true): string[] {
+  const start = abs(root, sub || '.');
+  if (!fs.existsSync(start)) return [];
+  const walk = (d: string): string[] =>
+    fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+      if (e.name === '.git' || e.name === 'node_modules') return [];
+      const full = path.join(d, e.name);
+      return e.isDirectory() ? walk(full) : [full];
+    });
+  return walk(start)
+    .map((f) => toPosix(path.relative(root, f)))
+    .filter(filter);
+}
+
+/** 產生 n 行內容（每行結尾換行） */
+export const lines = (n: number, prefix = 'line'): string => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join('\n') + '\n';
+
+/** 取出 frontmatter 區塊文字 */
+export const frontmatterOf = (text: string): string | null => text.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/)?.[1] ?? null;
+
+/** 找出 markdown 檔案中指向不存在檔案的相對連結（略過 code block、網址、錨點） */
+export function brokenLinks(root: string, relFiles: string[]): string[] {
+  const broken: string[] = [];
+  for (const rel of relFiles) {
+    const text = read(root, rel).replace(/```[\s\S]*?```/g, '');
+    for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const target = m[1].split('#')[0];
+      if (!target || /^(https?:|mailto:)/.test(target)) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(abs(root, rel)), target))) broken.push(`${rel} → ${m[1]}`);
+    }
+  }
+  return broken;
+}
+
+export function gitAvailable(): boolean {
+  return run('git', ['--version']).code === 0;
+}
+
+export const git = (dir: string, ...args: string[]): RunResult => run('git', args, { cwd: dir });

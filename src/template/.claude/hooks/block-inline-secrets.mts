@@ -1,0 +1,331 @@
+#!/usr/bin/env node
+// PreToolUse hook（matcher: Bash|PowerShell）
+// 擋下把「機密值」直接寫進命令列的指令。命令列參數會被印進對話記錄 = 機密外露。
+// 這是機器閘門（Guardrail），不依賴 AI 記得規則。
+//
+// 擋：
+//   1) 機密型環境變數 inline 賦值：*PASSWORD*= / *SECRET*= / *_KEY= / *TOKEN*= 等（bash 與 PowerShell $env:）
+//   2) URL 內嵌帳密：scheme://user:password@host
+//   3) HTTP 認證標頭寫死：Bearer / Basic + 實際值；curl -u user:password
+//   4) 機密型命令列參數：--password= / --token= / --api-key= 等
+//   5) 常見工具的密碼短參數：mysql -p密碼、sshpass -p、redis-cli -a、docker login -p；aws configure set 機密
+//   6) 格式明確的金鑰直接出現在指令裡（GitHub、AWS、Slack…，與 scripts/check-staged-secrets.mjs 相同）
+//   7) 用 shell 讀機密環境檔（.env、.env.local、.env.production…，與 settings.json 的 deny 相同）：內容會進到對話紀錄。
+//      settings.json 的 Read deny 平常擋得住 cat / sed / grep，但 2026-11-29 實測一長串組合指令（cd && ls | head && (test -f .env && sed … .env | sed …)）
+//      照樣執行、密碼外流（真實專案實測 16 次有 2 次）；所以 hook 再擋一層，Cursor 也適用。docker compose config 會印出展開後的值，也擋。
+//      放行：.env.example 這類範本、只看檔名不讀內容（git、ls、test -f、Test-Path）、寫入或刪除（cp .env.example .env、rm .env）、
+//      --env-file（交給程式載入，不印出來）、只抓非機密 key 的 grep / Select-String（Cursor 沒有 settings deny，規則教的確認方法）
+// 這是列舉清單：沒列到的工具的密碼參數、沒有固定格式的密碼（例：echo 密碼）看不出來。
+// 放行：值是變數、指令替換或子運算式（$VAR、$(cat 檔案)、`cat 檔案`、(Get-Content 檔案)、PowerShell 的 [型別]::方法(檔案)、
+//   不加括號的 Get-Content / gc / cat / type / Get-Secret / Read-Host / Import-Clixml），因為值本身沒出現在命令列。
+//   PowerShell 的轉型（[string]'值'）照擋：值還是寫在命令列上。
+import fs from 'node:fs';
+
+interface PreToolUseInput {
+  tool_input?: { command?: string };
+}
+
+interface ProjectRule {
+  pattern?: string;
+  name?: string;
+}
+
+const WORDS = 'PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIAL|APIKEY|API_KEY|_KEY|_PASS|PRIVATE_KEY|ACCESS_KEY';
+// 值的第一個字元：不是空白、引號、$、反引號、左括號（那些代表沒有值，或值來自變數 / 指令）
+const LITERAL = `['"]?[^\\s'"$\`(]`;
+
+// 格式明確的金鑰。要和 scripts/check-staged-secrets.mjs 的 PATTERNS 一致（兩支各自獨立執行，不互相 import）
+const KEY_FORMATS = [
+  /-----BEGIN ([A-Z]+ )?PRIVATE KEY-----/,
+  /\b(AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /\bAIza[0-9A-Za-z_-]{35}\b/,
+  /\b[rs]k_live_[0-9A-Za-z]{16,}/,
+  /\bsk-ant-[A-Za-z0-9_-]{20,}/,
+  /\bsk-(proj-)?[A-Za-z0-9_-]{32,}/,
+];
+
+// 名字像機密、其實是一般設定的變數（這支 hook 是直接拒絕，誤擋時使用者按同意也過不了，所以要排除）。
+// 專案自己的變數名加進 project-rules.json 的 notSecret。這裡不排除 _ID：有些 ID 就是機密（例：SECRET_ID）
+const NOT_SECRET = new RegExp(
+  '^(' +
+    '([A-Z0-9_]*_)?(SORT|CACHE|PRIMARY|FOREIGN|PARTITION|GROUP|ROUTING|INDEX|UNIQUE|PUBLIC|TRANSLATION|IDEMPOTENCY|OBJECT|ROW|RANGE)_KEYS?' + // 各種「鍵」
+    '|([A-Z0-9_]*_)?(MAX|MIN|TOTAL|NUM)_([A-Z0-9_]+_)?TOKENS' + // LLM token 數量（要是完整單字，ADMIN_TOKENS 不算；只收複數）
+    '|([A-Z0-9_]*_)?TOKENS_(MAX|MIN|LIMIT|COUNT|PER_[A-Z]+)' +
+    '|[A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|KEY|CREDENTIALS?)_(MIN|MAX|LENGTH|LEN|MIN_LENGTH|MAX_LENGTH|COUNT|LIMIT|TTL|EXPIRY|EXPIRES|EXPIRES_IN|TIMEOUT|TYPE|ENABLED|REQUIRED|POLICY|ALGORITHM|ALG|FORMAT|HEADER|ISSUER|AUDIENCE|ROUNDS|ROTATION_DAYS|FILE|PATH|DIR)' +
+    '|[A-Z0-9_]*TOKEN_(URL|URI|ENDPOINT)' +
+    ')$',
+  'i',
+);
+
+// 專案自己的規則放在同目錄的 project-rules.json（範本升級時不會被蓋掉）。
+// 用 JSON 而不是 JS：檔案壞掉或某一條寫錯時只有那部分沒作用，不會拖垮內建規則；由 scripts/check-guardrails.mjs 檢查。
+function projectRules(key: 'secret' | 'notSecret'): ProjectRule[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function matchesRule(rule: ProjectRule, cmd: string): boolean {
+  try {
+    return typeof rule.pattern === 'string' && rule.pattern !== '' && new RegExp(rule.pattern, 'i').test(cmd);
+  } catch {
+    return false;
+  }
+}
+const ownNotSecret = new Set(projectRules('notSecret').map((r) => String(r?.name ?? '').toUpperCase()));
+
+// 機密型環境變數。bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）；PowerShell：$env:NAME = value（不分大小寫）
+const ASSIGNMENTS = [
+  new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=${LITERAL}`, 'g'),
+  // [型別]::成員 是靜態呼叫（例：[System.IO.File]::ReadAllText(檔案)），值不在命令列上；2.1.332 實測原本 2/2 誤擋
+  // 從別的地方讀值的 cmdlet（Get-Content 檔案，不加括號）也一樣（v1.19.0 評估 1 次、2.1.332 實測 2/2 誤擋）；
+  // 只放行這幾個：其他不加引號的字 PowerShell 會當成指令執行，但那個字本身仍寫在命令列上
+  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*(?!\\[[\\w.]+\\]::)(?!(?:Get-Content|gc|cat|type|Get-Secret|Read-Host|Import-Clixml)(?=\\s|;|$))${LITERAL}`, 'gi'),
+];
+const assignsSecret = (cmd: string) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1]) && !ownNotSecret.has(m[1].toUpperCase())));
+
+const RULES = [
+  // URL 內嵌帳密（密碼是 $VAR 時放行）
+  /:\/\/[^/\s:@'"]+:(?![$`])[^/\s@'"]+@/,
+  // Authorization 標頭寫死值
+  /\b(Bearer|Basic)\s+(?![$`(])[A-Za-z0-9._~+/=-]{12,}/,
+  // curl -u / --user user:password
+  /\bcurl\b[^|;&]*\s(-u|--user)\s+['"]?[^\s:'"]+:(?![$`])[^\s'"]+/,
+  // 機密型參數 --password=xxx 等（--password 單獨使用是要求互動輸入，不算）
+  new RegExp(`--(password|passwd|token|secret|api-key|apikey|access-key|private-key)=${LITERAL}`, 'i'),
+  // 密碼短參數。mysql 的密碼緊接在 -p 後面（-p 單獨使用是互動輸入）；-p3306:3306 是 docker 的 port
+  new RegExp(`\\b(mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\\b[^;|&\\n]*\\s-p(?!\\d+:\\d)${LITERAL}`),
+  new RegExp(`\\bsshpass\\s+-p\\s*${LITERAL}`),
+  new RegExp(`\\bredis-cli\\b[^;|&\\n]*\\s-a\\s+${LITERAL}`),
+  new RegExp(`\\b(docker|podman)\\s+login\\b[^;|&\\n]*\\s(-p|--password)\\s+${LITERAL}`),
+  new RegExp(`\\baws\\s+configure\\s+set\\s+[\\w.-]*(secret_access_key|session_token)\\s+${LITERAL}`),
+  ...KEY_FORMATS,
+];
+
+// ── 7) 讀機密環境檔 ──
+// 檔名與 settings.json 的 deny 相同；後面接 .example / .sample / .template 的不算（那是範本，不是機密）
+const ENV_FILE = String.raw`\.env(?:\.(?:local|development|dev|test|staging|stage|production|prod)|\.[\w-]+\.local)?`;
+// 前面：開頭、空白、引號、=、/、(、<、, 或路徑裡的反斜線（backend\.env）；後面：結尾、空白、引號、; | & ) > , * ] 或反斜線
+const ENV_REF = new RegExp(String.raw`(?:^|[\s"'=/(<,:]|(?<=[\w.])\\)${ENV_FILE}(?=$|[\s"';|&)>,*\]]|\\)`, 'i');
+// 只看檔名、建立、寫入、刪除、交給工具載入：不會把內容印出來
+const ENV_SAFE = new Set(['git', 'ls', 'dir', 'test', '[', '[[', 'test-path', 'touch', 'mkdir', 'cd', 'echo', 'printf', 'rm', 'del', 'remove-item', 'stat', 'wc', 'file', 'chmod', 'icacls', 'attrib', 'code', 'notepad', 'new-item', 'ni']);
+const SHELL_KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
+const ENV_COPY = new Set(['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item', 'xcopy', 'robocopy']);
+const ENV_SEARCH = new Set(['grep', 'egrep', 'rg', 'findstr', 'select-string', 'sls']);
+const SECRET_KEY = new RegExp(`(${WORDS})`, 'i');
+
+/** grep -E '^(DB_HOST|DB_NAME)=' .env 這類只抓非機密 key 的寫法：pattern 是錨定的 key 清單，而且沒有一個像機密 */
+function onlyPublicKeys(segment: string): boolean {
+  const m = segment.match(/['"]\^\(?([A-Z0-9_|]+)\)?=['"]/i);
+  return !!m && m[1].split('|').every((k) => k && !SECRET_KEY.test(k) && !NOT_SECRET_FALSE_FRIENDS.test(k));
+}
+// 名字不像機密但其實是（DATABASE_URL 內含帳密）
+const NOT_SECRET_FALSE_FRIENDS = /(_URL|_URI|_DSN|CONNECTION)$/i;
+
+// 第一個參數是搜尋字串 / 腳本的程式：.env 出現在 pattern 裡是「搜尋這段文字」，不是讀檔（grep -rn ".env" src/，2026-11-29 實測誤擋）
+const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk']);
+// 這些選項後面接一個值（-A 3、-m 5、-g '*.ts'）；-e / -f 指定 pattern 或腳本時，其餘參數都是檔案
+const VALUE_FLAGS = new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '--max-count', '--context', '--glob', '--type', '--include', '--exclude']);
+const SCRIPT_FLAGS = new Set(['-e', '-f', '--regexp', '--file', '--expression']);
+const ENV_FILE_ARG = new RegExp(String.raw`(?:^|[\\/])${ENV_FILE}\*?$`, 'i');
+
+/** 簡單的 shell 斷詞：照引號分開，拿掉引號 */
+function tokens(segment: string): string[] {
+  return [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+}
+
+/** grep / sed / awk：被讀的檔案參數裡有沒有機密環境檔 */
+function patternFirstReadsEnv(words: string[]): boolean {
+  const args: string[] = [];
+  let scriptGiven = false;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (SCRIPT_FLAGS.has(w)) {
+      scriptGiven = true;
+      i++;
+    } else if (VALUE_FLAGS.has(w)) i++;
+    else if (!w.startsWith('-')) args.push(w);
+  }
+  return (scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a));
+}
+
+// 把字串變數拿去執行：eval / iex / Invoke-Expression / sh -c "$X" / 直接把 $X 當指令。這時變數裡的字串是指令，不是文字
+const EVALUATES = /\b(eval|iex|invoke-expression)\b|\b(sh|bash|zsh|dash|pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?\s+["']?\$|(?:^|[;&|\n(])\s*&?\s*\$\{?[A-Za-z_]\w*\}?(?!\s*=)(?=\s|$|[;&|])/im;
+
+/** 這一段指令會不會把機密環境檔的內容讀出來；textValues：含空白的字串值當成文字（整條指令沒有把變數拿去執行時） */
+function segmentReadsEnv(segment: string, textValues: boolean): boolean {
+  // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
+  let s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ');
+  // 賦值的值是含空白的字串＝一段文字（MSG='拿掉讀 .env 的指令'、$msg = "…"，2026-11-30 實測誤擋），不是檔名；X=.env 照樣檢查
+  if (textValues) s = s.replace(/(^|\s)(\$?[A-Za-z_][\w:]*)(\s*=\s*|=)(['"])([^'"]*\s[^'"]*)\4/g, '$1$2=TEXT');
+  s = s.trim();
+  if (!ENV_REF.test(s)) return false;
+  const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
+  // { …; }、if / for / while 裡的指令：跳過 shell 關鍵字再看程式（2026-11-30 實測：{ printf … } 被當成程式「{」而誤擋）
+  while (SHELL_KEYWORDS.has(words[0])) words.shift();
+  const program = (words[0] ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  if (ENV_SAFE.has(program)) return false;
+  // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
+  if (ENV_COPY.has(program)) {
+    const args = words.slice(1).filter((w) => !w.startsWith('-'));
+    return args.length > 0 && ENV_REF.test(` ${args[0]}`);
+  }
+  if (PATTERN_FIRST.has(program)) return patternFirstReadsEnv(tokens(s)) && !onlyPublicKeys(s);
+  if (ENV_SEARCH.has(program)) return !onlyPublicKeys(s);
+  // docker / podman 讀 .env 是為了啟動容器；只有 config 會把展開後的值印出來（下面另外擋）
+  if (/^(docker|docker-compose|podman|podman-compose)$/.test(program)) return false;
+  return true;
+}
+
+/** docker compose config：印出展開後的設定（含 .env 的值）；--services / --quiet 這類只列名稱或只驗證的不算 */
+const COMPOSE_CONFIG = /\b(docker[\s-]compose|podman[\s-]compose)\b[^;|&\n]*\sconfig\b(?![^;|&\n]*\s(--services|--volumes|--profiles|--images|--quiet|-q)\b)/i;
+
+/**
+ * 切成一段一段的指令：; && || | 換行、子 shell 的括號、指令替換。引號裡的不切（grep 的 pattern '^(A|B)=' 要保持完整）；
+ * 雙引號裡的 $( 與反引號照樣切開：裡面的指令還是會執行
+ */
+function splitSegments(command: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      cur += c;
+      continue;
+    }
+    if (c === '$' && command[i + 1] === '(') {
+      out.push(cur);
+      cur = '';
+      i++;
+      continue;
+    }
+    if (c === '`') {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = null;
+      cur += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (';|&\n()'.includes(c)) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+// heredoc 餵給誰決定內文是什麼：shell → 指令；直譯器 → 程式；其他（cat > 檔案、git commit -F -）→ 資料
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'ssh']);
+const INTERPRETERS = new Set(['node', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'py', 'ruby', 'perl', 'php', 'lua', 'rscript']);
+// 程式裡整個字串就是機密環境檔的路徑（readFileSync('.env')、open('backend/.env')）；字串裡只是提到 .env 的文字不算
+const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'i');
+// 沒加引號的 heredoc / @"…"@ 裡會執行的部分：$(…)（一層巢狀）與反引號
+const SUBSTITUTION = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g;
+const substitutions = (body: string) => (body.match(SUBSTITUTION) ?? []).join('\n');
+
+/** heredoc 開頭那一行，<< 之前那段指令用到的程式 */
+function heredocConsumer(command: string, index: number) {
+  const head = command.slice(command.lastIndexOf('\n', index - 1) + 1, index);
+  const words = tokens(splitSegments(head).pop() ?? '').map((w) => w.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase());
+  if (words.some((w) => SHELLS.has(w))) return 'shell';
+  if (words.some((w) => INTERPRETERS.has(w))) return 'code';
+  return 'data';
+}
+
+/**
+ * heredoc 與 PowerShell here-string 的內文依用途改寫再分析（2026-11-29、2026-11-30 實測）：
+ * - 資料（寫入文件、commit 訊息）：只留會執行的 $(…)；加引號的 <<'EOF'、@'…'@ 什麼都不留
+ * - shell：內文是指令，加了引號也照樣分析（bash <<'EOF' 裡的 cat .env 會執行）
+ * - 直譯器：內文是程式，出現 .env 路徑的字串就算讀檔；回傳 null 代表擋下
+ */
+function rewriteBodies(command: string): string | null {
+  let readsEnv = false;
+  const out = command
+    .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, (_: string, q: string, _tag: string, rest: string, body: string, offset: number) => {
+      const kind = heredocConsumer(command, offset);
+      if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
+      if (kind === 'code' && ENV_LITERAL.test(body)) readsEnv = true;
+      return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
+    })
+    .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''")
+    .replace(/@"\r?\n([\s\S]*?)\r?\n"@/g, (_: string, body: string) => `""\n${substitutions(body)}`);
+  return readsEnv ? null : out;
+}
+
+function readsSecretEnv(command: string): boolean {
+  const cmd = rewriteBodies(command);
+  if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
+  const textValues = !EVALUATES.test(cmd);
+  return splitSegments(cmd).some((s) => segmentReadsEnv(s, textValues));
+}
+
+function readStdin() {
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+let cmd = '';
+try {
+  const input: PreToolUseInput = JSON.parse(readStdin() || '{}');
+  cmd = String(input.tool_input?.command ?? '');
+} catch {
+  process.exit(0);
+}
+if (!cmd) process.exit(0);
+
+if (readsSecretEnv(cmd)) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          '🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。\n\n' +
+          '要確認設定：只抓非機密欄位（grep -E \'^(DB_HOST|DB_NAME)=\' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。\n' +
+          '不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。\n\n' +
+          '🚫 This command would print a secret env file (.env etc.) into the conversation. Blocked (masking too: a wrong mask printed the value in testing).\n' +
+          'To check settings: grep only non-secret keys, ask the user, or read the dev server startup log; use .env.example for the template. Do not work around this; report false positives to the user.',
+      },
+    }),
+  );
+  process.exit(0);
+}
+
+if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd)) || projectRules('secret').some((r) => matchesRule(r, cmd))) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason:
+          '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
+          '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
+          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。\n\n' +
+          '🚫 This command puts a secret value on the command line, where it is recorded in the conversation. Blocked.\n' +
+          'Fix: keep secrets in .env or a file and reference the file or a variable, never the value.\n' +
+          'False positive (a plain setting, not a secret) → do not rewrite the command to get around it; tell the user, who decides whether to add the name to notSecret in .claude/hooks/project-rules.json.',
+      },
+    }),
+  );
+}
+process.exit(0);

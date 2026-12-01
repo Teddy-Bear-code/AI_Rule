@@ -1,12 +1,30 @@
 #!/bin/sh
 # 範本 repo 自己的 git pre-commit hook（dogfooding）：沿用 template/ 的檢查腳本，不另外維護一份。
-# 1. 即將 commit 的內容有沒有機密
+# 1. 即將 commit 的內容有沒有機密；src/ 與產生的 .mjs 是否一致；型別檢查
 # 2. 防護 hook 是否還能執行、判斷正確
 # 3. template/.claude 與 template/.cursor 是否同步、規則檔大小、手動修改
 #
 # 啟用（每個 clone 設一次）：git config core.hooksPath .githooks
 
 node template/scripts/check-staged-secrets.mjs || exit 1
+
+# 範本的 .mjs 是 src/**/*.mts 產生的（node tools/build.ts）：兩邊要一致，不能直接改 .mjs
+# 只用 Node 內建功能，不需要 npm install；Node 22.18 以前不能執行 .ts（CI 用舊版 Node 跑範本測試時），略過
+if node -e "process.exit(process.features.typescript ? 0 : 1)"; then
+  node --disable-warning=ExperimentalWarning tools/build.ts --check || exit 1
+else
+  echo "⚠ 這版 Node 不能執行 .ts，略過 src/ 與 .mjs 的一致性檢查（開發這個 repo 需要 Node 22.18 以上）" >&2
+fi
+
+# 型別檢查需要 npm ci 裝好的 TypeScript；沒裝就提醒（CI 一定會檢查）
+if [ -d node_modules/typescript ]; then
+  npx --no-install tsc -p tsconfig.json || {
+    echo "✗ 型別檢查未通過，commit 已取消。修正上面的錯誤後再 commit。" >&2
+    exit 1
+  }
+else
+  echo "⚠ 沒有安裝 TypeScript，略過型別檢查：執行 npm ci 後 commit 時會自動檢查（CI 也會檢查）" >&2
+fi
 
 # 範本 repo 自己沒有程式碼檢查要套用的專案程式；tests/ 裡刻意放的危險寫法也不該被擋
 

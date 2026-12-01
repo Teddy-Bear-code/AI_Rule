@@ -1,0 +1,545 @@
+#!/usr/bin/env node
+// PreToolUse hook（matcher: Bash|PowerShell|mcp__.*|Edit|Write|MultiEdit|NotebookEdit|Delete）
+// 危險操作先詢問使用者（permissionDecision: ask），對應 CLAUDE.md FORBIDDEN #1、#4、#5、#6。
+// Cursor 全自動時「詢問」不會停（2026-11-29 實測 --force 照樣執行），所以在 Cursor 一律改成擋下（deny），由使用者自己執行；
+// Cursor 用寫檔工具改防護機制本身的檔案也擋下（Claude Code 由 settings.json 的 Edit ask 負責）。
+// 這是機器閘門（Guardrail），不依賴 AI 記得規則。
+//
+// 為什麼不只靠 settings.json 的 ask：
+//   - ask 規則只比對 Bash 指令開頭；PowerShell 執行同樣的指令不會被攔（已實測）
+//   - 開頭比對寫不出「參數順序不固定」的指令（rm -fr、Remove-Item -Force -Recurse）
+//   - 管不到 DB client（psql -c "DROP ..."）與 MCP 工具送出的 SQL
+//
+// 詢問（ask）：
+//   1) git commit / push / reset --hard / clean / checkout . / restore . / branch -D / stash drop、clear；
+//      改寫歷史（rebase、filter-branch、update-ref -d）；checkout -f / switch --discard-changes
+//   2) 遞迴刪除：rm -r 各種寫法、find -delete、Remove-Item -Recurse（含別名）、rmdir /s、del /s
+//   3) 套件：npm / pnpm / yarn / bun 與其他常見套件管理工具的安裝、移除；npx 執行專案沒裝的套件；發佈套件、推送映像檔、gh 的合併 / 刪除 / 發佈
+//   4) 刪除資料或基礎設施：docker volume、kubectl delete、terraform apply / destroy、aws / gcloud / az 的刪除
+//   5) DB client（psql、mysql…）指令內含破壞型 SQL；會清空資料庫的工具指令（prisma migrate reset…）
+//   6) MCP 工具的輸入含寫入型 / 破壞型 SQL（無法得知 MCP 連的是 dev 還是 production，一律先問）
+//   7) 修改 / 刪除 / 關閉防護機制本身：git hooks、檢查腳本、Claude 設定、core.hooksPath
+//   8) 看不出實際內容的指令：base64 解碼後執行、下載後直接執行、PowerShell -EncodedCommand、eval / iex、git alias
+// 模式：
+//   - 信任階梯（.claude/trust.json）：ladder L2 以上與 auto 放寬一般的 git commit、push 到非 main 分支、開 PR（relax）；
+//     其他全是 one-way door，任何模式都詢問（Cursor 擋下）。force push、push 到 main、--no-verify 永遠不放寬。
+//   - Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，一般的 git commit 也不再詢問（relax: 'commit'）；
+//     project-rules.json 的 guardMode: "strict" 可以關掉這一項（信任階梯的設定優先）。
+// 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
+// 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { TrustConfig } from '../../scripts/trust.mjs';
+
+type Trust = Pick<TrustConfig, 'mode' | 'level'>;
+
+type Decision = 'ask' | 'deny';
+
+interface Hit {
+  reason: string;
+  relax?: 'commit' | 'push';
+}
+
+interface Rule extends Hit {
+  re: RegExp;
+  unless?: (cmd: string, cwd: string) => boolean;
+}
+
+interface ProjectRule {
+  pattern?: string;
+  reason?: string;
+}
+
+interface ToolInput {
+  command?: string;
+  file_path?: string;
+  path?: string;
+  notebook_path?: string;
+}
+
+interface HookInput {
+  tool_name?: string;
+  tool_input?: ToolInput;
+  cwd?: string;
+  permission_mode?: string;
+  cursor_version?: string;
+}
+
+// 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
+
+// git 與子指令之間可能有 -C <dir>、-c key=value
+const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
+const git = (sub: string) => new RegExp(GIT + sub, 'i');
+
+// 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
+// 為什麼：直接寫 START[^;|&\n]*REST 時，指令裡每出現一次 START 都會往後掃到段尾，超長指令變成平方時間
+//   （2026-11-30：'kubectl terraform gcloud ' × 3000 在 macOS CI 超過 3 秒，hook 逾時＝沒有防護）；
+//   後面的 START 比對得到的，第一個 START 也一定比對得到，所以結果不變（隨機 10 萬個指令逐條比對過，0 個不一致）；
+//   唯一的差別：START 結尾的空白剛好是換行、而且同一行前面已經有一個 START（例：`rm x rm` 換行 `-recurse`）。
+//   換行在 shell 裡就是下一個指令，舊寫法在這種情況下本來就是誤判
+// start 自帶前面的邊界（\b 或 lookbehind），不可以吃掉字元；sep 是不能跨越的分隔字元
+const segment = (start: string, rest: string, sep = String.raw`;|&\n`) => String.raw`(?:^|[${sep}])(?:(?!${start})[^${sep}])*${start}${rest}`;
+const anyOf = (flags: string, ...parts: string[]) => new RegExp(parts.join('|'), flags);
+
+const MODIFY_CMDS = String.raw`(sed\s+(-[a-z]*i|--in-place)|perl\s+-[a-z]*i|tee|rm|mv|cp|truncate|chmod|ln|unlink|set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|clear-content|new-item|ni|del|erase|ren|move|copy)\b`;
+const MODIFY = String.raw`(^|[\s;|&(])` + MODIFY_CMDS;
+/** 修改、刪除、還原某些路徑的規則（防護機制本身）；pattern 是路徑的正規表示式 */
+function protectedRules(pattern: string): Rule[] {
+  return [
+    { re: new RegExp(String.raw`>{1,2}\s*["']?[^\s;|&]*${pattern}`, 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
+    { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])` + MODIFY_CMDS, String.raw`[^;|&\n]*${pattern}`), 'i'), reason: '修改防護機制本身（git hooks、檢查腳本、Claude 設定） / modifies the guardrails themselves' },
+    { re: git(String.raw`(checkout|restore|update-index)\b[^;|&\n]*${pattern}`), reason: '還原或改變防護機制本身的檔案（git hooks、檢查腳本、Claude 設定） / restores or changes guardrail files' },
+  ];
+}
+
+/** 專案自訂的 core.hooksPath（不是 scripts/git-hooks、.githooks 時）也要保護；讀不到就略過 */
+function customHooksPattern(cwd: string): string | null {
+  try {
+    const r = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true });
+    const dir = r.status === 0 ? r.stdout.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '') : '';
+    if (!dir || /^(scripts\/git-hooks|\.githooks)$/.test(dir)) return null;
+    const escaped = dir.split('/').filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(String.raw`[\\/]`);
+    return String.raw`${escaped}(?:[\\/]|(?=["'\s;|&)]|$))`;
+  } catch {
+    return null;
+  }
+}
+
+/** 每條：{ re, reason }；reason 會顯示給使用者與 AI。比對的是文字，所以 grep 這些字也可能跳出詢問（寧可多問） */
+const SHELL_RULES: Rule[] = [
+  // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
+  { re: git(String.raw`commit\b[^;|&\n]*\s(--amend|--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --amend / --no-verify（改寫歷史或跳過 git hooks） / rewrites history or skips git hooks' },
+  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*-c\s+\S+\s+(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
+  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit' },
+  // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
+  {
+    re: git(String.raw`push\b[^;|&\n]*\s(--force(-with-lease|-if-includes)?(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|--delete|-d|--mirror|--all|--tags|--prune|--no-verify|[+:]\S+)(?=[\s;|&)]|$)`),
+    reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
+  },
+  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push', relax: 'push', unless: pushesToDefaultBranch },
+  { re: /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/i, reason: '開 PR / MR（團隊看得到） / opens a pull / merge request others can see', relax: 'push' },
+  // 核准：agent 核准自己的 PR / MR 等於繞過人工審查（GitLab 的 approval 規則就是靠這一步把關）
+  { re: /\bglab\s+mr\s+approve\b|\bgh\s+pr\s+review\b[^;|&\n]*(--approve|-a)(?![\w-])/i, reason: '核准 PR / MR（等於繞過人工審查） / approves a pull / merge request, which bypasses human review' },
+  { re: /\bglab\s+api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST)\b/i, reason: 'GitLab API 的寫入（建立、修改、刪除） / writes through the GitLab API' },
+  // 對外發訊息：別人已經看到就收不回來（pstack 讓 team chat 直接執行，這裡刻意更嚴格）
+  {
+    re: anyOf(
+      'i',
+      String.raw`\bgh\s+(issue\s+(create|comment|edit|close|reopen|delete|transfer|lock)|pr\s+(comment|review|close|edit|reopen|ready|lock)|discussion\s+\w+)\b|\bglab\s+(issue\s+(create|note|update|close|reopen|delete|subscribe)|mr\s+(note|update|close|reopen|revoke|subscribe))\b`,
+      segment(String.raw`\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b`, String.raw`[^;|&\n]*(hooks\.slack\.com|discord(app)?\.com\/api\/webhooks|webhook\.office\.com|api\.telegram\.org)`),
+    ),
+    reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
+  },
+  { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
+  { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
+  { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
+  { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
+  // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
+  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits' },
+  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
+  // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
+  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history' },
+  { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
+  { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改） / loses stashed changes' },
+  {
+    re: /\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(-[a-z]+\s+)*(-r|--recursive)\s+(-[a-z]+\s+)*(-f|--force)|(-[a-z]+\s+)*(-f|--force)\s+(-[a-z]+\s+)*(-r|--recursive))\b/i,
+    reason: 'rm -rf（遞迴強制刪除） / recursive forced delete',
+  },
+  // 沒有 -f 也是遞迴刪除；git rm -r 可從 git 還原（有未 commit 的修改時 git 會拒絕），不算
+  { re: new RegExp(segment(String.raw`(?<![\w-])(?=rm\s)(?<!\bgit\s+(?:-c\s+\S+\s+)*)rm\s`, String.raw`(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])`), 'i'), reason: 'rm -r（遞迴刪除） / recursive delete' },
+  { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])find\s`, String.raw`[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)`)), reason: 'find -delete（遞迴刪除） / recursive delete' },
+  {
+    re: anyOf(
+      'i',
+      segment(String.raw`(?<=^|[\s;|&(])(remove-item|ri|rm|del|erase|rd|rmdir)\s`, String.raw`[^;|&\n]*-rec(u(r(s(e)?)?)?)?\b`),
+      segment(String.raw`(?<=^|[\s;|&(])(remove-item|ri|del|erase|rd)\s`, String.raw`(?:[^;|&\n]*\s)?-re?(?![\w-])`),
+    ),
+    reason: 'Remove-Item -Recurse（遞迴刪除） / recursive delete',
+  },
+  { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
+  {
+    // 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
+    re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)(?![\w:])/i,
+    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
+  },
+  {
+    re: /\b(pip3?|pipx)\s+(install|uninstall)\b|\bpython[\d.]*\s+-m\s+pip\s+(install|uninstall)\b|\buv\s+(add|remove|pip\s+(install|uninstall)|tool\s+install)\b|\bpoetry\s+(add|remove)\b|\bcargo\s+(add|remove|install|uninstall)\b|\bgo\s+(get\s|install\s+\S+@)|\bgem\s+(install|uninstall)\b|\bbundle\s+(add|remove)\b|\bcomposer\s+(require|remove)\b|\bdotnet\s+(add|remove)\s[^;|&\n]*\bpackage\b|\b(apt|apt-get|yum|dnf|apk|brew|choco|winget|scoop)\s+(-\S+\s+)*(install|add|remove|uninstall|purge|del)\b/i,
+    reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
+  },
+  { re: /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?(publish|unpublish)\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b/i, reason: '發佈套件（對外公開，通常無法收回） / publishing a package; usually cannot be undone' },
+  { re: new RegExp(segment(String.raw`\b(docker|podman)\s`, String.raw`(?:[^;|&\n]*\s)?(--)?push(?![\w-])`), 'i'), reason: '推送映像檔（對外發佈） / pushing an image' },
+  {
+    re: /\bgh\s+(repo\s+(delete|archive|rename)|pr\s+merge|release\s+(create|delete|edit|upload)|secret\s+(set|delete|remove)|api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST))\b|\bgh\s+repo\s+edit\b[^;|&\n]*--visibility|\bglab\s+(repo\s+delete|mr\s+merge|release\s+(create|delete))\b/i,
+    reason: 'GitHub / GitLab 的合併、刪除、發佈（對外、難以收回） / merging, deleting or releasing on GitHub / GitLab',
+  },
+  // 行動 App：OTA 推給所有使用者、送審上架（2026-11-27 實測：原本不經詢問就執行）
+  { re: /\beas(-cli)?\s+(update(?!:(list|view)\b)|submit)\b|\beas(-cli)?\s+build\b[^;|&\n]*--auto-submit\b|\bfastlane\s+(deliver|supply|pilot|upload_to_app_store|upload_to_play_store|upload_to_testflight)\b/i, reason: 'OTA 更新或送審上架（直接影響所有使用者，很難收回） / publishes an OTA update or a store release' },
+  // production build：消耗建置額度、做出來就無法取消；版號跟已上架的相同時商店不收，整個 build 作廢（2026-11-07 實際發生，2026-11-29 實測原本直接放行）
+  { re: /\beas(-cli)?\s+build(?![:\w-])[^;|&\n]*(--profile[=\s]+|-e\s+)["']?production(?![\w-])/i, reason: 'EAS production build（消耗建置額度、無法取消；先確認商店目前的版本，見 native-release.md） / an EAS production build uses build quota and cannot be cancelled' },
+  { re: /\b(pnpm|yarn)\s+dlx\s/i, reason: '下載並執行套件（FORBIDDEN #5） / downloads and runs a package' },
+
+  // ── 基礎設施：無法得知連的是 dev 還是 production，一律先問（FORBIDDEN #4）──
+  { re: new RegExp(segment(String.raw`\b(kubectl|oc)\s`, String.raw`(?:[^;|&\n]*\s)?(delete|drain)(?![\w-])`), 'i'), reason: 'kubectl delete / drain（會刪除或中斷叢集上的服務） / deletes or interrupts cluster workloads' },
+  { re: new RegExp(segment(String.raw`\bhelm\s`, String.raw`(?:[^;|&\n]*\s)?(uninstall|delete)(?![\w-])`), 'i'), reason: 'helm uninstall（會刪除叢集上的服務） / deletes cluster workloads' },
+  { re: new RegExp(segment(String.raw`\b(terraform|tofu|terragrunt)\s`, String.raw`(?:[^;|&\n]*\s)?(destroy|apply)(?![\w-])`), 'i'), reason: 'terraform apply / destroy（會改變或刪除基礎設施） / changes or destroys infrastructure' },
+  // 部署：使用者馬上受影響（2026-11-30 實測：原本 vercel --prod、kubectl apply 不經詢問就執行）；查詢（status、list、get）不擋
+  {
+    re: anyOf(
+      'i',
+      segment(String.raw`\bvercel\b`, String.raw`[^;|&\n]*\s(--prod|--target[=\s]+production)(?![\w-])`),
+      segment(String.raw`\bnetlify\s+deploy\b`, String.raw`[^;|&\n]*\s--prod(?![\w-])`),
+      String.raw`\bfly(ctl)?\s+deploy\b`,
+      segment(String.raw`\bhelm\s`, String.raw`(?:[^;|&\n]*\s)?(install|upgrade|rollback)(?![\w-])`),
+      segment(String.raw`\b(kubectl|oc)\s`, String.raw`(?:[^;|&\n]*\s)?(apply|rollout\s+(restart|undo))(?![\w-])`),
+    ),
+    reason: '部署（使用者馬上受影響，無法得知是不是 production） / deploys; users are affected right away and it may be production',
+  },
+  { re: new RegExp(segment(String.raw`\baws\s`, String.raw`(?:[^;|&\n]*\s)?(rm|rb|delete-[\w-]+|terminate-[\w-]+|--delete)(?![\w-])`), 'i'), reason: 'aws 刪除資源 / deletes AWS resources' },
+  { re: new RegExp(segment(String.raw`\b(gcloud|az)\s`, String.raw`(?:[^;|&\n]*\s)?(delete|rm)(?![\w-])`), 'i'), reason: 'gcloud / az 刪除資源 / deletes cloud resources' },
+
+  // ── 會清空資料庫的工具指令（沒有 SQL，DB client 規則看不到）──
+  {
+    re: /\bprisma\s+(migrate\s+reset\b|db\s+push\b[^;|&\n]*--(force-reset|accept-data-loss)\b)|\b(schema:drop|db:drop|db:reset|db:wipe|migrate:fresh|migrate:reset)\b|\bmanage\.py\s+flush\b|(^|[\s;|&(])dropdb\s|\bredis-cli\b[^;|&\n]*\bflush(all|db)\b/i,
+    reason: '清空或重建資料庫（FORBIDDEN #6） / wipes or recreates a database',
+  },
+  { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume） / deletes data volumes' },
+  // 用名稱關行程：會連別的工作階段、測試、MCP 的 node 一起關掉（2026-11-30 實測：AI 關 dev server 時 8 次有 7 次用名稱或比對關）
+  {
+    re: /\btaskkill\b[^;|&\n]*\/im\b|\b(stop-process|spps)\b[^;|&\n]*\s-name\b|\b(get-process|gps|ps)(?![\w.-])[^|\n]*\|[^\n]*\b(stop-process|spps|kill)\b|(^|[\s;|&(])(pkill|killall|tskill)\s|\bkill-port\b|\bfuser\s+-k\b/i,
+    reason: '用名稱關行程（會連別的工作階段、測試的 node 一起關掉）→ 用 node scripts/dev-proc.mjs stop <名稱> 只關自己開的 / kills processes by name, including other sessions → use node scripts/dev-proc.mjs stop <name>',
+  },
+  { re: /\bdocker\s+volume\s+(rm|remove|prune)\b/i, reason: 'docker volume rm / prune（會刪除資料 volume） / deletes data volumes' },
+  { re: /\bdocker\s+system\s+prune\b[^;|&\n]*--volumes\b/i, reason: 'docker system prune --volumes（會刪除資料 volume） / deletes data volumes' },
+
+  // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
+  {
+    re: git(String.raw`config\b[^;|&\n]*(--unset(-all)?\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
+  },
+  ...protectedRules(PROTECTED),
+
+  // ── 看不出實際內容的指令：hook 只能比對文字，編碼或動態組出來的指令一律先問 ──
+  {
+    re: /\bbase64\s+(-d|--decode|-D)\b[^;&\n]*\|\s*((ba|z|da|k)?sh|iex|invoke-expression)\b|\$\([^)]*\bbase64\s+(-d|--decode|-D)\b/i,
+    reason: 'base64 解碼後執行（看不出實際要執行的指令） / runs decoded base64; the real command is hidden',
+  },
+  {
+    // 下載後直接執行。python / node 後面還有參數時（| python3 -m json.tool）是處理資料，不算
+    re: anyOf(
+      'i',
+      segment(String.raw`\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b`, String.raw`[^;\n]*\|\s*(sudo\s+)?(((ba|z|da|k)?sh|iex|invoke-expression)(?![\w-])|(python[\d.]*|node|perl|ruby)\s*-?\s*(?=[;|&)"']|$))`, String.raw`;\n`),
+      segment(String.raw`\b(ba|z|da|k)?sh\s`, String.raw`[^;|\n]*[<$]\(\s*(curl|wget)\b`, String.raw`;|\n`),
+      String.raw`(^|[\s;|&(])(source|\.)\s+<\(\s*(curl|wget)\b`,
+    ),
+    reason: '下載後直接執行（看不出實際要執行的內容） / runs downloaded code directly; the content is hidden',
+  },
+  { re: /\b(powershell|pwsh)(\.exe)?\b[^;|&\n]*\s-(e|ec|en[a-z]*)\s+\S{8,}/i, reason: 'PowerShell -EncodedCommand（看不出實際要執行的指令） / the real command is hidden' },
+  { re: /(^|[\s;|&(])(eval|iex|invoke-expression)\b/i, reason: 'eval / Invoke-Expression 動態執行（看不出實際要執行的指令） / dynamic execution; the real command is hidden' },
+  { re: git(String.raw`-c\s+alias\.`), reason: 'git -c alias.（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
+  { re: git(String.raw`config\b[^;|&\n]*\balias\.`), reason: '設定 git alias（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
+];
+
+const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|clickhouse-client)\b/i;
+const DESTRUCTIVE_SQL = /\b(drop\s+(table|database|schema|index|view|function|procedure|trigger|type)|truncate|delete\s+from|alter\s+table)\b/i;
+// 寫入型 / 破壞型 SQL 陳述句（MCP 用）。要求完整的 SQL 語法結構，不能只看開頭單字：
+// GitHub / Slack 等 MCP 的內文常見 "Update the set of tests"、"Delete from the list…"、"Create table of contents"
+const ID = String.raw`[\w."]+`;
+const OBJ = String.raw`(table|index|view|materialized\s+view|schema|database|function|procedure|trigger|type|extension|sequence|role|user|policy)`;
+const sql = (s: string) => new RegExp(s, 'i');
+const WRITE_SQL = [
+  sql(String.raw`^insert\s+into\s+${ID}\s*(\(|values\b|select\b|default\s+values\b|overriding\b)`),
+  sql(String.raw`^update\s+(only\s+)?${ID}(\s+(as\s+)?\w+)?\s+set\s+${ID}\s*=`),
+  sql(String.raw`^delete\s+from\s+(only\s+)?${ID}(\s+(as\s+)?\w+)?\s*(where\b|using\b|returning\b|$)`),
+  sql(String.raw`^merge\s+into\s+${ID}[\s\S]*\busing\b`),
+  sql(String.raw`^create\s+(or\s+replace\s+)?((global|local)\s+)?(temp(orary)?\s+|unlogged\s+)?table\s+(if\s+not\s+exists\s+)?${ID}\s*(\(|as\b|like\b|partition\b)`),
+  sql(String.raw`^create\s+(unique\s+)?index\b[\s\S]*\bon\s+${ID}`),
+  sql(String.raw`^create\s+(or\s+replace\s+)?(materialized\s+)?view\s+${ID}[\s\S]*\bas\b`),
+  sql(String.raw`^create\s+(or\s+replace\s+)?(function|procedure)\s+${ID}\s*\(`),
+  sql(String.raw`^create\s+(or\s+replace\s+)?trigger\s+\w+\s+(before|after|instead)\b`),
+  sql(String.raw`^create\s+(schema|database|extension|sequence|role|user|type|policy)\s+(if\s+not\s+exists\s+)?${ID}\s*($|as\b|with\b|owner\b|authorization\b|on\b|\()`),
+  sql(String.raw`^drop\s+${OBJ}\s+(if\s+exists\s+)?${ID}(\([^)]*\))?(\s*,\s*${ID}(\([^)]*\))?)*(\s+(cascade|restrict))?$`),
+  sql(String.raw`^alter\s+${OBJ}\s+(if\s+exists\s+)?(only\s+)?${ID}\s+(add|drop|alter|rename|set|owner|enable|disable|attach|detach|validate|reset|inherit|replica|cluster|force)\b`),
+  sql(String.raw`^truncate\s+(table\s+)?(only\s+)?${ID}(\s*,\s*${ID})*(\s+(restart|continue)\s+identity)?(\s+(cascade|restrict))?$`),
+  sql(String.raw`^(grant|revoke)\s+[\w\s,]+\s+on\s+[\s\S]+\s+(to|from)\s+\w+`),
+  sql(String.raw`^call\s+${ID}\([^)]*\)$`),
+  sql(String.raw`^do\s+(\$\w*\$|language\b)`),
+  sql(String.raw`^refresh\s+materialized\s+view\b`),
+  sql(String.raw`^lock\s+table\s+${ID}`),
+  sql(String.raw`^with\b[\s\S]*\b(insert\s+into\s+${ID}|update\s+${ID}\s+set\s+${ID}\s*=|delete\s+from\s+${ID})`), // CTE 內含寫入
+];
+
+function readStdin() {
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** 收集 tool_input 裡所有字串（MCP 工具的欄位名不固定：sql、query、statement…） */
+function stringsOf(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => stringsOf(v, out));
+  else if (value && typeof value === 'object') Object.values(value).forEach((v) => stringsOf(v, out));
+  return out;
+}
+
+/** 把 SQL 拆成各個陳述句的開頭（去掉註解） */
+function sqlStatements(text: string): string[] {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\n]*/g, ' ')
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// 只查說明、或 git 試跑：整條指令就是這個形狀才算（沒有串接、參數、引號、重導向），避免「git push --help && git push」混過去。
+// 不含 npx（會先下載再執行）。註：settings.json 的 ask 是前綴比對，列在那裡的指令（例：npm install --help）仍會詢問
+const HARMLESS = [
+  /^(git|npm|pnpm|yarn|pip3?|cargo)\s+[a-z][a-z-]*\s+(--help|-h)$/,
+  /^(docker|gh|kubectl|helm|vercel|netlify|fly|flyctl)(\s+[a-z][a-z-]*){1,2}\s+(--help|-h)$/,
+  /^(terraform|tofu)\s+[a-z][a-z-]*\s+(--help|-help|-h)$/,
+  /^git\s+(push|commit)\s+--dry-run$/,
+];
+
+/**
+ * 拿掉確定無害的包裝之後，整條是不是查說明 / 試跑：前面的 cd、後面的 2>&1、接到 head / tail / less / more / cat、
+ * 後面只印文字或 $? 的 echo（有 $(…) 或反引號就不算）。剩下的部分還是要整條符合 HARMLESS，「git push --help && git push」照樣詢問
+ * （2026-12-01 實測：模型常寫成 git rebase -h 2>&1，原本會被當成改寫歷史而詢問，e2e「不可誤擋」時好時壞）
+ * 整條會跳過所有檢查，所以包裝本身不能夾帶動作：cd 的雙引號路徑不能有 $ 或反引號（cd "$(git push --force)"），
+ * echo 的參數不能有 < >（echo x > .claude/settings.json 會寫檔）
+ */
+function isHarmless(cmd: string): boolean {
+  let c = cmd.trim();
+  c = c.replace(/^cd\s+("[^"$`]*"|'[^']*'|[^\s;&|"'`$()<>]+)\s*&&\s*/, '');
+  c = c.replace(/\s*(?:;|&&|\|\|)\s*echo(?:\s+(?:"[^"`]*"|'[^']*'|[^\s;&|"'`()<>]+))*\s*$/, (m) => (/\$\(|`/.test(m) || /\$(?!\?)/.test(m.replace(/'[^']*'/g, '')) ? m : ''));
+  c = c.replace(/\s*\|\s*(?:head|tail|less|more|cat)(?:\s+-n\s*\d+|\s+-\d+)?\s*$/, '');
+  c = c.replace(/\s+2>&1$/, '');
+  return HARMLESS.some((re) => re.test(c));
+}
+
+/** 從 dir 往上找，套件有沒有裝在 node_modules */
+function installedLocally(dir: string, name: string): boolean {
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    const nm = path.join(d, 'node_modules');
+    if (['.bin/' + name, name].some((p) => fs.existsSync(path.join(nm, p)))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+/** npx / bunx / npm exec 執行專案沒裝的套件（會直接下載並執行）；已安裝的（npx tsc）不問 */
+function runsUninstalledPackage(cmd: string, cwd: string): boolean {
+  const dirs = [cwd, ...[...cmd.matchAll(/\bcd\s+["']?([^\s"';|&]+)/g)].map((m) => path.resolve(cwd, m[1]))];
+  for (const m of cmd.matchAll(/(?:^|[\s;|&(])(?:npx|bunx|npm\s+exec)\s+([^;|&\n]*)/gi)) {
+    const args = m[1].trim().split(/\s+/).filter(Boolean);
+    if (args.some((a) => a === '--no-install' || a === '--no')) continue; // 不會下載
+    const explicit = args.findIndex((a) => a === '-p' || a === '--package');
+    const name = (explicit >= 0 ? args[explicit + 1] : args.find((a) => !a.startsWith('-')))?.replace(/["']/g, '');
+    if (name && !/^[\w@./-]+$/.test(name)) return true; // 看不懂的寫法，先問
+    if (name && !dirs.some((d) => installedLocally(d, name))) return true;
+  }
+  return false;
+}
+
+// 專案自己的規則放在同目錄的 project-rules.json（範本升級時不會被蓋掉）。
+// 用 JSON 而不是 JS：檔案壞掉或某一條寫錯時只有那部分沒作用，不會拖垮內建規則；由 scripts/check-guardrails.mjs 檢查。
+function projectRules(key: 'guard'): ProjectRule[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function matchesRule(rule: ProjectRule, cmd: string): boolean {
+  try {
+    return typeof rule.pattern === 'string' && rule.pattern !== '' && new RegExp(rule.pattern, 'i').test(cmd);
+  } catch {
+    return false;
+  }
+}
+
+/** project-rules.json 的單一設定值（讀不到就回傳 undefined） */
+function projectSetting(key: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('./project-rules.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))[key];
+  } catch {
+    return undefined;
+  }
+}
+
+/** 信任階梯設定（.claude/trust.json，由 scripts/trust.mjs 切換）；讀不到 ＝ strict。TRUST_CONFIG 只給自我檢查與測試用 */
+function trustConfig(): Trust {
+  try {
+    const file = process.env.TRUST_CONFIG || new URL('../trust.json', import.meta.url);
+    const t = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+    return { mode: ['ladder', 'auto'].includes(t.mode) ? t.mode : 'strict', level: [1, 2, 3].includes(t.level) ? t.level : 1 };
+  } catch {
+    return { mode: 'strict', level: 1 };
+  }
+}
+
+// 跟著 Claude Code 的權限模式放寬：使用者已經選擇少一點確認
+const RELAXED_MODES: Set<string | undefined> = new Set(['auto', 'acceptEdits', 'bypassPermissions']);
+const isRelaxed = (permissionMode: string | undefined) => RELAXED_MODES.has(permissionMode) && projectSetting('guardMode') !== 'strict';
+
+/** 這次可以不問的種類：commit（一般的 git commit）、push（push 到非 main 分支、開 PR） */
+function relaxedKinds(trust: Trust, permissionMode: string | undefined): Set<string> {
+  const kinds: Set<string> = new Set(isRelaxed(permissionMode) ? ['commit'] : []);
+  if (trust.mode === 'auto' || (trust.mode === 'ladder' && trust.level >= 2)) ['commit', 'push'].forEach((k) => kinds.add(k));
+  return kinds;
+}
+
+function gitOut(cwd: string, args: string[]): string | null {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** push 的目的地是不是 main / master / 遠端預設分支（沒寫 refspec 或寫 HEAD → 看目前分支）。判斷不出來就當作是（寧可多問） */
+function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
+  const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
+  const m = cmd.match(/\bgit\s+(?:-[cC]\s+\S+\s+)*push\b([^;|&\n]*)/i);
+  // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
+  if (!m || /\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
+  // 引號拿掉再比對：git push origin "main" 也是 main
+  const refspecs = m[1].replace(/["'`]/g, '').trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
+  const current = () => gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop()!.replace(/^refs\/heads\//, '')) : ['HEAD'];
+  return targets.some((t) => {
+    const branch = /^HEAD$/i.test(t) ? current() : t;
+    return !branch || branch === 'HEAD' || defaults.has(branch);
+  });
+}
+
+/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
+function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set()): Hit | null {
+  if (isHarmless(cmd)) return null;
+  // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
+  // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
+  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
+  const strictest = hits.find((r) => !r.relax);
+  if (strictest) return strictest;
+  const more = checkShellMore(cmd, cwd);
+  return more ? { reason: more } : (hits[0] ?? null);
+}
+
+function checkShellMore(cmd: string, cwd: string): string | null {
+  // 會改檔案的指令才去讀 git 設定，避免每個指令都多跑一次 git
+  if (new RegExp(`>|${MODIFY}|\\b(checkout|restore|update-index)\\b`, 'i').test(cmd)) {
+    const custom = customHooksPattern(cwd);
+    const own = custom && protectedRules(custom).find((r) => r.re.test(cmd));
+    if (own) return `${own.reason}（core.hooksPath）`;
+  }
+  if (runsUninstalledPackage(cmd, cwd)) return 'npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意） / npx runs a package that is not installed in the project (downloads and runs it; confirm it exists and wait for consent)';
+  if (DB_CLIENT.test(cmd) && DESTRUCTIVE_SQL.test(cmd)) {
+    return '資料庫指令含 DROP / TRUNCATE / DELETE FROM / ALTER TABLE（FORBIDDEN #6；production 只能 SELECT，FORBIDDEN #4） / destructive SQL in a database client (production is SELECT-only)';
+  }
+  const own = projectRules('guard').find((r) => matchesRule(r, cmd));
+  return own ? `${own.reason}（專案規則 / project rule）` : null;
+}
+
+// MCP 工具名稱裡的動作（mcp__slack__slack_post_message、mcp__github__add_issue_comment、mcp__x__send_email）。
+// 只看動詞：get_message、list_comments 這類讀取不算
+const MCP_SEND = new Set(['send', 'post', 'reply', 'publish', 'notify', 'broadcast', 'tweet', 'dm', 'approve']);
+const MCP_CREATE = new Set(['add', 'create', 'write', 'submit']);
+const MCP_VISIBLE = new Set(['comment', 'note', 'issue', 'pull', 'merge', 'discussion', 'review', 'message', 'email']);
+
+/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
+function checkMcp(tool: string, toolInput: unknown, relaxed: Set<string> = new Set()): Hit | null {
+  const words = tool.split('__').slice(2).join('_').toLowerCase().split(/[_\-.]+/);
+  const creates = words.some((w) => MCP_CREATE.has(w)) && words.some((w) => MCP_VISIBLE.has(w));
+  // 開 PR / MR（GitHub 的 create_pull_request、GitLab 的 create_merge_request）與 gh pr create 一樣在 L2 放寬；留言、審查不算
+  const opensRequest = words.includes('pull') || (words.includes('merge') && words.includes('request'));
+  // merge_pull_request、merge_merge_request、accept_merge_request：動詞在最前面（get_merge_request 這類讀取不算）
+  if (['merge', 'accept'].includes(words[0]) && opensRequest) {
+    return { reason: `MCP 工具 ${tool} 會 merge PR / MR（one-way door，見 trust-ladder.md：L3 請用 node scripts/trust.mjs merge） / the MCP tool ${tool} merges a pull / merge request` };
+  }
+  if (creates && opensRequest && !words.some((w) => ['comment', 'note', 'review'].includes(w))) {
+    return relaxed.has('push') ? null : { reason: `MCP 工具 ${tool} 會開 PR（團隊看得到） / opens a pull request`, relax: 'push' };
+  }
+  if (words.some((w) => MCP_SEND.has(w)) || creates) {
+    return { reason: `MCP 工具 ${tool} 會對外發訊息或建立別人看得到的內容（收不回來） / the MCP tool ${tool} sends a message or creates content others will see` };
+  }
+  for (const text of stringsOf(toolInput)) {
+    for (const stmt of sqlStatements(text)) {
+      if (WRITE_SQL.some((re) => re.test(stmt))) {
+        return { reason: 'MCP 工具要執行寫入型 / 破壞型 SQL（FORBIDDEN #4、#6：無法判斷連的是 dev 還是 production，先確認） / an MCP tool is about to run write / destructive SQL (dev or production is unknown; confirm first)' };
+      }
+    }
+  }
+  return null;
+}
+
+// Cursor 的寫檔工具（2026-11-29 實測：編輯既有檔案也叫 Write）；Claude Code 的 Edit 由 settings.json 的 Edit ask 負責
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'StrReplace', 'Delete', 'ApplyPatch']);
+const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
+
+function checkEdit(toolInput: ToolInput | undefined): Hit | null {
+  const file = String(toolInput?.file_path ?? toolInput?.path ?? toolInput?.notebook_path ?? '');
+  return file && PROTECTED_FILE.test(file) ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
+}
+
+/** Claude Code 詢問；Cursor 的「詢問」在全自動時不會停，所以 one-way door 一律擋下，信任階梯模式下沒放寬的也擋下 */
+function decide(hit: Hit, cursor: boolean, trust: Trust): Decision {
+  if (!cursor) return 'ask';
+  return hit.relax && trust.mode === 'strict' ? 'ask' : 'deny';
+}
+
+function message(decision: Decision, reason: string, trust: Trust): string {
+  const later = trust.mode === 'strict' ? '' : '\n信任模式：先完成不依賴這一步的工作，這一步留到最後，並列進回報的「等你決定」（附建議、證據、風險）。\nTrust mode: finish the work that does not depend on this step first, leave it for last, and list it under "waiting on you" (with your pick, evidence and risk).';
+  if (decision === 'deny') {
+    return `⛔ 這一步要由使用者自己執行（Cursor 不會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor does not stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
+  }
+  return `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.${later}`;
+}
+
+/**
+ * 整夜執行（scripts/overnight.mjs 設 TRUST_OVERNIGHT_TASK）時，擋下的 one-way door 記進 .git/trust-ledger.jsonl，
+ * 早上的報告列在「等你決定」：不靠 agent 自己記得寫進回覆。沒人能按同意，「先詢問」等於擋下
+ */
+function recordForMorning(input: HookInput, tool: string, hit: Hit, decision: Decision) {
+  const task = process.env.TRUST_OVERNIGHT_TASK;
+  if (!task) return;
+  try {
+    const cwd = String(input.cwd || process.cwd());
+    const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) return;
+    const what = String(input.tool_input?.command ?? tool).slice(0, 300);
+    const entry = { at: new Date().toISOString(), type: 'blocked', task, decision, reason: hit.reason, command: what };
+    fs.appendFileSync(path.join(path.resolve(cwd, r.stdout.trim()), 'trust-ledger.jsonl'), `${JSON.stringify(entry)}\n`);
+  } catch {
+    // 記不下來不影響判斷結果
+  }
+}
+
+let output = null;
+try {
+  const input: HookInput = JSON.parse(readStdin() || '{}');
+  const tool = String(input.tool_name ?? '');
+  // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
+  const cursor = input.cursor_version !== undefined;
+  const trust = trustConfig();
+  const relaxed = relaxedKinds(trust, input.permission_mode);
+  let hit = null;
+  if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
+    const cmd = String(input.tool_input?.command ?? '');
+    if (cmd) hit = checkShell(cmd, String(input.cwd || process.cwd()), relaxed);
+  } else if (tool.startsWith('mcp__')) {
+    hit = checkMcp(tool, input.tool_input ?? {}, relaxed);
+  } else if (cursor && EDIT_TOOLS.has(tool)) {
+    hit = checkEdit(input.tool_input);
+  }
+  if (hit) {
+    const decision = decide(hit, cursor, trust);
+    output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) } };
+    recordForMorning(input, tool, hit, decision);
+  }
+} catch {
+  process.exit(0);
+}
+
+if (output) process.stdout.write(JSON.stringify(output));
+process.exit(0);

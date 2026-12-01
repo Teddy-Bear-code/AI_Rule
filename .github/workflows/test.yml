@@ -1,4 +1,4 @@
-# 每次 push 到 main、開 PR 時自動跑 npm test（單元 + 一致性測試）
+# 每次 push 到 main、開 PR 時自動跑型別檢查、產生檔案檢查與 npm test（單元 + 一致性測試）
 # 不跑 test:e2e：它會呼叫真的 Claude Code，需要 API key 且會花 token
 name: Tests
 
@@ -28,23 +28,31 @@ jobs:
       matrix:
         # pre-commit hook 的執行權限與換行符在三個平台行為不同，所以三個都要測
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: ['22'] # 開發這個 repo 的最低版本（package.json engines：測試用到 Node 22.5 的 API）
+        node: ['22'] # 開發這個 repo 的最低版本（package.json engines：Node 22.18 起能直接執行 .ts）
         include:
           - os: ubuntu-latest # 新版 Node 只在 Linux 測一次就夠（macOS 用量計價較高）
             node: '24'
           # 範本本身（腳本與 hooks）支援的舊版 Node：只跑範本相關的測試（一致性測試用到 22.5 的 API）
+          # 舊版 Node 不能直接執行 .ts，test:old-node 先用 tsc 把測試編譯到 .build/ 再跑
           - os: ubuntu-latest
             node: '20'
-            script: test:scripts
+            script: test:old-node
           - os: ubuntu-latest
             node: '18'
-            script: test:scripts
+            script: test:old-node
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+
+      - name: Install dev dependencies
+        run: npm ci # 只有 TypeScript 與 @types/node（範本使用者不需要安裝任何東西）
+
+      - name: Type check and generated files
+        if: ${{ !matrix.script }}
+        run: npm run typecheck && npm run build -- --check
 
       - name: Run tests
         run: npm run ${{ matrix.script || 'test' }}

@@ -45,7 +45,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 | **Policy as Code** | git hooks 擋下含機密、有 AI 署名、規則沒同步或超過大小限制的 commit——不管用哪個工具、是不是人工操作都會擋 |
 | **安全、有版本的安裝程式** | `install.mjs` 絕不覆蓋既有檔案；`--dry-run` 先預覽，`--update` 用三方合併升級專案（只換掉你沒改過的檔案，衝突交給你處理），`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md) |
 | **有測試、有數據** | 900+ 個單元與一致性測試、用真實 Claude Code session 跑的 e2e 測試，以及 180 次的量化評估：AI 沒犯錯的比例 **42% → 83% → 100%**（無規則 → 文字規則 → 文字規則 + 防護機制；數字的[限制見下方](#量化評估規則真的有用嗎)） |
-| **零相依套件** | 只用 Node.js 內建模組（`node:test`、`node:fs`），不需要安裝任何東西 |
+| **執行時零相依套件** | 用 TypeScript 寫、有型別檢查，發出去的是純 Node.js `.mjs`（只用內建模組），套用範本的專案不需要安裝任何東西 |
 
 ## 專案結構
 
@@ -57,10 +57,12 @@ rule/
 ├── .githooks/                # 這個 repo 的 git hooks（沿用 template/scripts 的檢查）
 ├── CHANGELOG.md              # 範本版本紀錄
 ├── SECURITY.md               # hook 能保證什麼、不能保證什麼
-├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--lang en / --dry-run / --diff / --update）
-├── lib/update.mjs            # install.mjs --update：依版本 tag 三方合併升級
+├── src/                      # 所有會發出去的腳本的 TypeScript 原始碼（hooks、scripts、install、lib）：要改就改這裡
+├── tools/build.ts            # 擦掉型別：src/**/*.mts → 下面這些一起 commit 的 .mjs（排版與註解不變）
+├── install.mjs               # 把 template/ 複製到目標專案（不覆蓋既有檔案；--lang en / --dry-run / --diff / --update）；產生的檔案
+├── lib/update.mjs            # install.mjs --update：依版本 tag 三方合併升級；產生的檔案
 ├── i18n/en/                  # 英文版規則，與 template/ 逐行對應（--lang en 安裝）
-├── evals/                    # 量化評估：run.mjs、scenarios.mjs、tasks.mjs、RESULTS.md
+├── evals/                    # 量化評估：run.ts、scenarios.ts、tasks.ts、RESULTS.md
 ├── examples/
 │   └── fill-in-example.md    # 用虛構專案示範每一處【填寫】怎麼填
 └── template/                 # ← 要放進專案根目錄的內容
@@ -171,7 +173,7 @@ flowchart LR
 
 ## 快速開始
 
-**需求：** 範本本身需要 Node.js ≥ 18 與 Git（腳本和 hook 只用 Node 內建模組；CI 驗證 Node 18、20、22、24。Node 18 已停止維護，建議 20 以上）。開發這個 repo 需要 Node ≥ 22.5（測試用到 `path.matchesGlob`）。不需要 `npm install`。
+**需求：** 範本本身需要 Node.js ≥ 18 與 Git（腳本和 hook 只用 Node 內建模組；CI 驗證 Node 18、20、22、24。Node 18 已停止維護，建議 20 以上）。使用範本不需要 `npm install`。開發這個 repo 需要 Node ≥ 22.18（直接執行 `.ts` 測試）與 `npm ci`（型別檢查用的 TypeScript）。
 
 ```bash
 # 1. 先看會複製哪些檔案（不寫檔）
@@ -292,28 +294,30 @@ node <本 repo 路徑>/install.mjs <專案路徑> --diff CLAUDE.md    # 顯示�
 
 ```bash
 npm test            # 單元 + 一致性測試（不花 token，約 1–2 分鐘）
+npm run typecheck   # 對 src/、tests/、evals/、tools/ 跑 tsc --noEmit
+npm run build       # 從 src/ 重新產生 .mjs（--check：只檢查是否一致）
 npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permissions / paths（會花少量 token）
 ```
 
 | 測試檔 | 驗證什麼 |
 |---|---|
-| `tests/sync-cursor-rules.test.mjs` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
-| `tests/hooks.test.mjs` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
-| `tests/git-pre-commit.test.mjs` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
-| `tests/check-staged-code.test.mjs` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
-| `tests/check-guardrails.test.mjs` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
-| `tests/i18n.test.mjs` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
-| `tests/install.test.mjs` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
-| `tests/update.test.mjs` | 用假的範本 repo 打版本 tag 測 `--update`：沒改過的換新版、你改的保留、兩邊都改的合併（維持 CRLF）、衝突放暫存區且原檔與版本都不動、`--continue` 擋殘留標記／壞掉的 JSON／壞掉的 `.mjs`、`--abort`、不補回也不刪除檔案、工作區不乾淨或不是 git repo 就拒絕、只裝正式發布的版本、判斷語言；用真實範本確認會重新產生 `.cursor/rules` 並通過防護自我檢查 |
-| `tests/rules-consistency.test.mjs` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
-| `tests/e2e/claude.e2e.mjs` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
+| `tests/sync-cursor-rules.test.ts` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
+| `tests/hooks.test.ts` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
+| `tests/git-pre-commit.test.ts` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
+| `tests/check-staged-code.test.ts` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
+| `tests/check-guardrails.test.ts` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
+| `tests/i18n.test.ts` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
+| `tests/install.test.ts` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
+| `tests/update.test.ts` | 用假的範本 repo 打版本 tag 測 `--update`：沒改過的換新版、你改的保留、兩邊都改的合併（維持 CRLF）、衝突放暫存區且原檔與版本都不動、`--continue` 擋殘留標記／壞掉的 JSON／壞掉的 `.mjs`、`--abort`、不補回也不刪除檔案、工作區不乾淨或不是 git repo 就拒絕、只裝正式發布的版本、判斷語言；用真實範本確認會重新產生 `.cursor/rules` 並通過防護自我檢查 |
+| `tests/rules-consistency.test.ts` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
+| `tests/e2e/claude.e2e.ts` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
 
 - 改了範本（規則、腳本、hook、settings）之後兩個都要跑
 - **最後一次完整 e2e 通過**：v1.24.0 — 2026-12-01，Windows、Claude Code 2.1.332（haiku、auto 模式用 sonnet），48/48，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
-- **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑 `npm test`。不跑 `test:e2e`，因為它需要 API key 而且會花 token
+- **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑型別檢查、產生檔案檢查與 `npm test`（Node 18 / 20 先把測試編譯成 JS 再跑範本相關的測試）。不跑 `test:e2e`，因為它需要 API key 而且會花 token
 - **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 17 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP 就中止，不會碰到你的資料庫。最後一次通過：v1.24.0 — 2026-12-01，18/18，Windows、Cursor CLI 2026.11.22、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
-  1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` 建立測試專案
+  1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
   3. 驗證：規則依 globs 載入（含 brace 展開格式）、按需讀取指南、文字規則被遵守、同步與 pre-commit hook
 
@@ -399,14 +403,16 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - 在某個專案踩到**通用的坑**或想到**通用的規則** → 回來更新 `template/`，再同步到其他專案
 - 專案專屬的規則留在專案裡，不要放進範本
 - 改完範本後在 `template/` 內跑一次 `node scripts/sync-cursor-rules.mjs`，讓 `.cursor/` 保持最新
+- 腳本和 hook 用 TypeScript 寫：改 `src/**/*.mts`，跑 `npm run build`，把重新產生的 `.mjs` 一起 commit。專案拿到的是 `.mjs`，所以仍然只需要 Node 18、不用安裝任何東西；`.mjs` 和原始碼不一致時，pre-commit 與 CI 會擋下
 - 每次改範本都要在 [CHANGELOG.md](CHANGELOG.md) 新增一版，並同步更新 `template/.claude/TEMPLATE_VERSION`（測試會擋）
 
 ### 自己用自己的規則（Dogfooding）
 
-這個 repo 也套用範本的防護：[.claude/settings.json](.claude/settings.json) 直接引用 `template/.claude/hooks/`（不另外複製），[.githooks/](.githooks/) 沿用範本的機密掃描、AI 署名檢查、同步檢查。所以這裡的每個 commit，都跟套用範本的專案經過一樣的檢查。開發這個 repo 的規則在 [CLAUDE.md](CLAUDE.md)。clone 後執行一次：
+這個 repo 也套用範本的防護：[.claude/settings.json](.claude/settings.json) 直接引用 `template/.claude/hooks/`（不另外複製），[.githooks/](.githooks/) 沿用範本的機密掃描、AI 署名檢查、同步檢查（另外檢查 `src/` 與 `.mjs` 一致、型別檢查）。所以這裡的每個 commit，都跟套用範本的專案經過一樣的檢查。開發這個 repo 的規則在 [CLAUDE.md](CLAUDE.md)。clone 後執行一次：
 
 ```bash
 git config core.hooksPath .githooks
+npm ci
 ```
 - 規則怎麼寫、放哪一層、怎麼體檢：[template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
 

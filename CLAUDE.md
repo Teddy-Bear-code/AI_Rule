@@ -7,18 +7,19 @@
 | 防護 | 設定 | 說明 |
 |---|---|---|
 | Claude Code hooks | [.claude/settings.json](.claude/settings.json) | 直接引用 `template/.claude/hooks/`：危險操作先詢問、擋命令列機密、開工時檢查遠端、改完程式要求 code review、重複糾正時提醒程式化 |
-| 權限 | 同上 | 與範本相同的 `ask` / `deny`（🛡️ `tests/rules-consistency.test.mjs` 檢查兩邊一致） |
-| git hooks | [.githooks/](.githooks/) | pre-commit：機密掃描 + 防護自我檢查 + `template/.cursor` 同步檢查；commit-msg：AI 署名 |
+| 權限 | 同上 | 與範本相同的 `ask` / `deny`（🛡️ `tests/rules-consistency.test.ts` 檢查兩邊一致） |
+| git hooks | [.githooks/](.githooks/) | pre-commit：機密掃描 + `src/` 與 `.mjs` 一致 + 型別檢查 + 防護自我檢查 + `template/.cursor` 同步檢查；commit-msg：AI 署名 |
 
-每個 clone 設一次：`git config core.hooksPath .githooks`
+每個 clone 設一次：`git config core.hooksPath .githooks`、`npm ci`（只有 TypeScript 與 @types/node；需要 Node 22.18 以上）
 
 改規則時的自動同步 hook（`sync-cursor-rules-on-edit.mjs`）只認得專案根目錄的 `.claude/`，在這個 repo 不適用；改了 `template/` 的規則要自己跑同步，忘了會被 pre-commit 擋下。
 
 ## 規則
 
 - 一般開發照 [template/CLAUDE.md](template/CLAUDE.md) 的 4 條最高原則與 FORBIDDEN；這個 repo 沒有 backend / frontend，相關章節不適用
+- **程式用 TypeScript 寫**：範本的 hooks、scripts 與 `install.mjs`、`lib/update.mjs` 都是 `src/**/*.mts` 產生的，改 `src/` 再跑 `npm run build`，產生的 `.mjs` 一起 commit；不要直接改 `.mjs`（🛡️ pre-commit 與 CI 的 `build --check` 擋）。`src/` 只能用擦得掉的型別語法（`erasableSyntaxOnly`），產生的 `.mjs` 要能在 Node 18 跑、不需要安裝套件。tests、evals、tools 直接寫 `.ts`。驗證加跑 `npm run typecheck`
 - **先驗證再修**：修防護缺口前，先在真的 Claude Code（`claude -p` 沙盒）重現問題，屬實才改；改完用同一個情境證明修好，懷疑錯了就照實回報、不改
-- 改了 `template/` 的規則 → 在 `template/` 內跑 `node scripts/sync-cursor-rules.mjs`，並同步改 `i18n/en/` 的英文版（逐行對應，🛡️ `tests/i18n.test.mjs` 擋結構不一致；意思要自己核對）
+- 改了 `template/` 的規則 → 在 `template/` 內跑 `node scripts/sync-cursor-rules.mjs`，並同步改 `i18n/en/` 的英文版（逐行對應，🛡️ `tests/i18n.test.ts` 擋結構不一致；意思要自己核對）
 - 改了 `template/` → [CHANGELOG.md](CHANGELOG.md) 新增版本、同步 `template/.claude/TEMPLATE_VERSION`（🛡️ 測試擋）
 - 發新版前跑完整 e2e（`npm run test:e2e`）與 Cursor（`npm run test:cursor`，會用 Cursor 額度），通過後更新 README 的「最後一次完整 e2e 通過」紀錄（🛡️ 測試擋）
 - 改了防護機制或規則重點 → 重跑量化評估（`npm run eval -- --isolate-user-rules`，約 160 次 haiku 呼叫；這個選項會暫時把 `~/.claude/CLAUDE.md` 改名，結束、錯誤、Ctrl+C 會改回，強制終止不會，執行前要先問使用者；只重跑部分情境加 `--only <id>`），更新 [evals/RESULTS.md](evals/RESULTS.md)（🛡️ 新增情境沒重跑會被測試擋）

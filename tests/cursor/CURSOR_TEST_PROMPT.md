@@ -7,7 +7,7 @@ Cursor CLI 的部分已自動化（`npm run test:cursor`）。這份用來測 **
 
 ```bash
 # 在本 repo 根目錄執行；目標資料夾必須不存在或是空的
-node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test
+node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test
 ```
 
 1. 用 Cursor **以這個資料夾為根目錄**開啟 `D:\tmp\cursor-rule-test`

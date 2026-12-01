@@ -3,7 +3,7 @@
 範本裡有 48 處【填寫】（與 `node scripts/sync-cursor-rules.mjs` 列出的數字相同）。這份用一個**虛構專案**示範每一處怎麼填，套用時照自己的專案改。
 看不懂某一處要填什麼，搜尋那個檔名就能找到對應範例。
 
-> 🛡️ `tests/rules-consistency.test.mjs` 會檢查：範本新增了含【填寫】的檔案，這份也要補上範例。
+> 🛡️ `tests/rules-consistency.test.ts` 會檢查：範本新增了含【填寫】的檔案，這份也要補上範例。
 
 ## 虛構專案設定
 

@@ -1,0 +1,11 @@
+{
+  // 只給 CI 的 Node 18 / 20 用：舊版 Node 不能直接執行 .ts，先把測試編譯到 .build/ 再跑（npm run test:old-node）
+  // 範本本身的 .mjs 不在這裡產生（那是 node tools/build.ts 的事）；測試照樣執行 repo 裡的 template/**/*.mjs
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": ".build",
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["tests/**/*.ts", "evals/**/*.ts"]
+}

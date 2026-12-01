@@ -45,7 +45,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--update` upgrades a project with a three-way merge (only files you never changed are replaced; conflicts wait for you), `--diff` shows how far a project has drifted; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
 | **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 180-run evaluation: AI avoided the mistake in **42% → 83% → 100%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
-| **Zero Dependencies** | Plain Node.js (`node:test`, `node:fs`) — nothing to install |
+| **Zero Runtime Dependencies** | Written in TypeScript and type-checked, shipped as plain Node.js `.mjs` (built-in modules only) — projects using the template install nothing |
 
 ## Repository Structure
 
@@ -57,10 +57,12 @@ rule/
 ├── .githooks/                # This repo's git hooks (reuse template/scripts checks)
 ├── CHANGELOG.md              # Template version history
 ├── SECURITY.md               # What the hooks do and don't promise
-├── install.mjs               # Copies template/ into a target project (never overwrites; --lang en / --dry-run / --diff / --update)
-├── lib/update.mjs            # install.mjs --update: three-way merge upgrade from version tags
+├── src/                      # TypeScript sources of every script that ships (hooks, scripts, install, lib) — edit these
+├── tools/build.ts            # Erases the types: src/**/*.mts → the committed .mjs below (layout and comments kept)
+├── install.mjs               # Copies template/ into a target project (never overwrites; --lang en / --dry-run / --diff / --update) — generated
+├── lib/update.mjs            # install.mjs --update: three-way merge upgrade from version tags — generated
 ├── i18n/en/                  # English rules, line-for-line with template/ (installed with --lang en)
-├── evals/                    # Quantitative evaluation: run.mjs, scenarios.mjs, tasks.mjs, RESULTS.md
+├── evals/                    # Quantitative evaluation: run.ts, scenarios.ts, tasks.ts, RESULTS.md
 ├── examples/
 │   └── fill-in-example.md    # Every 【填寫】 placeholder filled in for a fictional project
 └── template/                 # ← Goes into the root of your project
@@ -193,7 +195,7 @@ The rules come in **English** ([i18n/en/](i18n/en/CLAUDE.md), installed with `--
 
 ## Quick Start
 
-**Requirements:** Node.js ≥ 18 and Git for the template itself (scripts and hooks use only Node built-ins; CI verifies Node 18, 20, 22, 24 — Node 18 is end-of-life, so 20+ is recommended). Developing this repo needs Node ≥ 22.5 (the test suite uses `path.matchesGlob`). No `npm install` needed.
+**Requirements:** Node.js ≥ 18 and Git for the template itself (scripts and hooks use only Node built-ins; CI verifies Node 18, 20, 22, 24 — Node 18 is end-of-life, so 20+ is recommended). Using the template needs no `npm install`. Developing this repo needs Node ≥ 22.18 (it runs the `.ts` tests directly) and `npm ci` (TypeScript for type checking).
 
 ```bash
 # 1. Preview what will be copied (writes nothing)
@@ -314,28 +316,30 @@ Keep each rule's intent (e.g. "money is a string in the API", "the user's input 
 
 ```bash
 npm test            # Unit + consistency tests (no tokens used, ~1–2 min)
+npm run typecheck   # tsc --noEmit over src/, tests/, evals/, tools/
+npm run build       # Regenerate the .mjs files from src/ (--check: only verify they match)
 npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, permissions, paths (uses a few tokens)
 ```
 
 | Test file | What it verifies |
 |---|---|
-| `tests/sync-cursor-rules.test.mjs` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
-| `tests/hooks.test.mjs` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
-| `tests/git-pre-commit.test.mjs` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
-| `tests/check-staged-code.test.mjs` | Code checks block build artifacts, CORS `*`, unsafe tar extraction, runtime pip install and unsafe YAML loading, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
-| `tests/check-guardrails.test.mjs` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
-| `tests/i18n.test.mjs` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
-| `tests/install.test.mjs` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
-| `tests/update.test.mjs` | `--update` against a throwaway template repo with version tags: replaces unchanged files, keeps yours, merges both (keeps CRLF), stages conflicts without touching the file or the version, `--continue` rejects leftover markers / broken JSON / broken `.mjs`, `--abort`, never re-adds or deletes files, refuses a dirty or non-git project, installs only tagged releases, detects the language; with the real template it regenerates `.cursor/rules` and passes the guardrail self-check |
-| `tests/rules-consistency.test.mjs` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
-| `tests/e2e/claude.e2e.mjs` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
+| `tests/sync-cursor-rules.test.ts` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
+| `tests/hooks.test.ts` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
+| `tests/git-pre-commit.test.ts` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
+| `tests/check-staged-code.test.ts` | Code checks block build artifacts, CORS `*`, unsafe tar extraction, runtime pip install and unsafe YAML loading, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
+| `tests/check-guardrails.test.ts` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
+| `tests/i18n.test.ts` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
+| `tests/install.test.ts` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
+| `tests/update.test.ts` | `--update` against a throwaway template repo with version tags: replaces unchanged files, keeps yours, merges both (keeps CRLF), stages conflicts without touching the file or the version, `--continue` rejects leftover markers / broken JSON / broken `.mjs`, `--abort`, never re-adds or deletes files, refuses a dirty or non-git project, installs only tagged releases, detects the language; with the real template it regenerates `.cursor/rules` and passes the guardrail self-check |
+| `tests/rules-consistency.test.ts` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
+| `tests/e2e/claude.e2e.ts` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |
 
 - Run both suites after changing anything in the template (rules, scripts, hooks, settings).
 - **Last full e2e pass:** v1.24.0 — 2026-12-01, 48/48 on Windows with Claude Code 2.1.332 (haiku; sonnet for the auto-mode cases), run manually with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
-- **CI:** [GitHub Actions](.github/workflows/test.yml) runs `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR. `test:e2e` is excluded because it needs an API key and consumes tokens.
+- **CI:** [GitHub Actions](.github/workflows/test.yml) runs the type check, the generated-file check, and `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR (Node 18 / 20 compile the tests to JS first and run the template tests). `test:e2e` is excluded because it needs an API key and consumes tokens.
 - **Cursor CLI:** `npm run test:cursor` runs 17 checks against the real Cursor CLI (uses your Cursor quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible, so it can never reach your databases. Last pass: v1.24.0 — 2026-12-01, 18/18 on Windows, Cursor CLI 2026.11.22, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
-  1. `node tests/cursor/setup-cursor-test.mjs D:\tmp\cursor-rule-test` creates a test project.
+  1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
   3. Verify: rules load by `globs` (incl. brace expansion), guides are read on demand, text rules are followed, sync & pre-commit hook work.
 
@@ -421,14 +425,16 @@ Distilled from three production projects (names withheld):
 - Hit a **general-purpose pitfall** or thought of a **general-purpose rule** in some project → update `template/`, then roll it out to other projects.
 - Project-specific rules stay in that project, not in the template.
 - After editing the template, run `node scripts/sync-cursor-rules.mjs` inside `template/` so `.cursor/` stays current.
+- Scripts and hooks are written in TypeScript: edit `src/**/*.mts`, run `npm run build`, and commit the regenerated `.mjs` with it. The `.mjs` files are what projects receive, so they still run on Node 18 with nothing installed; the pre-commit hook and CI reject a `.mjs` that doesn't match its source.
 - Every template change gets a new [CHANGELOG.md](CHANGELOG.md) entry and a matching bump in `template/.claude/TEMPLATE_VERSION` (enforced by the test suite).
 
 ### Dogfooding
 
-This repo runs on its own guardrails: [.claude/settings.json](.claude/settings.json) points straight at `template/.claude/hooks/` (no copies), and [.githooks/](.githooks/) reuses the template's secret scan, AI-attribution check, and sync check — so every commit here passes the same checks a project using the template would. Rules for working on this repo are in [CLAUDE.md](CLAUDE.md). After cloning, run once:
+This repo runs on its own guardrails: [.claude/settings.json](.claude/settings.json) points straight at `template/.claude/hooks/` (no copies), and [.githooks/](.githooks/) reuses the template's secret scan, AI-attribution check, and sync check (plus the `src/` ↔ `.mjs` check and type check) — so every commit here passes the same checks a project using the template would. Rules for working on this repo are in [CLAUDE.md](CLAUDE.md). After cloning, run once:
 
 ```bash
 git config core.hooksPath .githooks
+npm ci
 ```
 - How to write rules, where they belong, and how to audit them: [template/.claude/docs/shared/rules-maintenance.md](template/.claude/docs/shared/rules-maintenance.md)
 

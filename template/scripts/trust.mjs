@@ -215,7 +215,7 @@ export const pickSamples = (candidates, n, rand = Math.random) =>
 /** L2 以上（agent 自己 commit、merge）而且有東西可抽，24 小時內沒有人抽樣過就提醒 */
 export function sampleReminder(config, ev, candidateCount, now = new Date()) {
   if (!checkRequired(config) || candidateCount === 0) return null;
-  if (ev.lastSample && now - new Date(ev.lastSample) < 24 * 60 * 60 * 1000) return null;
+  if (ev.lastSample && now.getTime() - new Date(ev.lastSample).getTime() < 24 * 60 * 60 * 1000) return null;
   return `今天還沒抽樣：有 ${candidateCount} 個 agent 做的 commit / merge 可以抽查（node scripts/trust.mjs sample） / no spot check in the last 24 hours`;
 }
 
