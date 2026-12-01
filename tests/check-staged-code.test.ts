@@ -46,6 +46,44 @@ describe('內建規則（判斷）', () => {
     assert.equal(lineHits('yaml-unsafe-load', 'docs/a.md', 'yaml.unsafe_load(x)'), 0, '文件範例不檢查');
   });
 
+  test('hooks-deps-disabled：擋關掉 hooks / query 依賴檢查，不擋其他規則的 eslint-disable 與整檔停用', () => {
+    // 前 4 個是實際專案（React 前端）git 歷史裡的寫法
+    for (const l of [
+      '    // eslint-disable-next-line react-hooks/exhaustive-deps',
+      '  }, [vesselId, vessels]); // eslint-disable-line react-hooks/exhaustive-deps',
+      '  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on mount',
+      '    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL defaults once',
+      '/* eslint-disable react-hooks/exhaustive-deps */',
+      '  // eslint-disable-next-line no-console, react-hooks/rules-of-hooks',
+      '  // eslint-disable-next-line @tanstack/query/exhaustive-deps',
+      "      'react-hooks/exhaustive-deps': 'off',",
+      '    "react-hooks/rules-of-hooks": 0,',
+      "      '@tanstack/query/exhaustive-deps': ['off'],",
+      '  // eslint-disable-next-line',
+      '  }, [a]); // eslint-disable-line',
+      '  // eslint-disable-next-line -- 先這樣',
+      '        {/* eslint-disable-next-line */}',
+    ]) assert.equal(lineHits('hooks-deps-disabled', 'frontend/src/pages/OrderPage.tsx', l), 1, l);
+    for (const l of [
+      '  // eslint-disable-next-line no-console',
+      '/* eslint-disable */',
+      "      'react-hooks/exhaustive-deps': 'error',",
+      "      'react-hooks/exhaustive-deps': 'warn',",
+      "      'react-hooks/exhaustive-deps': ['error', { additionalHooks: 'useMyEffect' }],",
+      '  useEffect(() => { load(id) }, [id, load]);',
+      '  // 不要用 eslint-disable-next-line 關掉 react-hooks 的檢查，要修好依賴',
+    ]) assert.equal(lineHits('hooks-deps-disabled', 'frontend/src/pages/OrderPage.tsx', l), 0, l);
+    assert.equal(lineHits('hooks-deps-disabled', 'frontend/.eslintrc.json', '    "react-hooks/exhaustive-deps": "off",'), 1, 'JSON 設定也擋');
+    assert.equal(lineHits('hooks-deps-disabled', 'frontend/.eslintrc', '    "react-hooks/exhaustive-deps": "off",'), 1, '.eslintrc 也擋');
+    assert.equal(lineHits('hooks-deps-disabled', 'frontend/package.json', '      "react-hooks/exhaustive-deps": "off"'), 1, 'package.json 的 eslintConfig 也擋');
+    // 實際專案 commit 過的 lint 報告：整行 JSON 列出 eslint-disable 註解與規則名，不是程式碼
+    const report = '[{"filePath":"src/a.tsx","suppressedMessages":[{"ruleId":"react-hooks/exhaustive-deps","suppressions":[{"kind":"directive","justification":""}]}],"source":"// eslint-disable-next-line react-hooks/exhaustive-deps"}]';
+    assert.equal(lineHits('hooks-deps-disabled', 'frontend/lint-output.json', report), 0, 'lint 報告不擋');
+    assert.equal(lineHits('hooks-deps-disabled', 'docs/frontend.md', '// eslint-disable-next-line react-hooks/exhaustive-deps'), 0, '文件範例不檢查');
+    assert.equal(lineHits('hooks-deps-disabled', 'app/main.py', '# eslint-disable-next-line react-hooks/exhaustive-deps'), 0, '只看 JS / TS / JSON');
+    assert.equal(lineHits('hooks-deps-disabled', 'frontend/src/a.tsx', '}, []); // eslint-disable-line react-hooks/exhaustive-deps -- code-check:allow 使用者同意：只在掛載時讀 URL'), 0, 'code-check:allow 放行');
+  });
+
   test('check-guardrails 認得的內建規則 id = 實際的內建規則', () => {
     const src = fs.readFileSync(path.join(TEMPLATE, 'scripts', 'check-guardrails.mjs'), 'utf8');
     const listed = JSON.parse(src.match(/const builtin = (\[[^\]]*\])/)![1].replace(/'/g, '"'));

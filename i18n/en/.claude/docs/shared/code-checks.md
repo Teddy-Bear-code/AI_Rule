@@ -11,6 +11,7 @@
 | `tar-extractall` | In Python files that use `tarfile`, `extractall()` without `filter` | A `../` path inside the archive writes anywhere (see [file-handling.md](../backend/file-handling.md)) |
 | `yaml-unsafe-load` | Python `yaml.unsafe_load`, `Loader=yaml.Loader` / `UnsafeLoader` (`yaml.safe_load` is not blocked) | A malicious YAML file runs the code inside it (see [python.md](../../rules/python.md)) |
 | `runtime-pip-install` | Python code that calls `pip install` (build scripts such as `scripts/`, `tools/`, `ci/`, `build*.py`, `setup.py` are not checked) | You can't control what version ends up on the user's computer, and a packaged exe can't install anything (see [python.md](../../rules/python.md)) |
+| `hooks-deps-disabled` | `eslint-disable` that turns off `react-hooks/exhaustive-deps`, `rules-of-hooks`, `@tanstack/query/exhaustive-deps`; ESLint config that sets them to `off`; `eslint-disable-line` / `-next-line` without a rule name (a whole-file `/* eslint-disable */` is not blocked) | A value missing from a dependency array makes the screen act on stale data (see "Lifecycle" in [frontend.md](../../rules/frontend.md)) |
 
 - Only patterns that **almost never misfire** are included: checked against the full git history of real projects with no false positives; examples inside Markdown and other docs are not checked
 - Things that need context (does subprocess have a timeout, is the file name sanitized, is claiming a reward atomic) are not here; they rely on the AI following the rules, code review, and tests
