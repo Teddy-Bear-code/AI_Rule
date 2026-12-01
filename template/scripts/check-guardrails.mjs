@@ -188,7 +188,7 @@ function checkPatternRules(list, key, hook, expected) {
 
 /** project-rules.json 的 code（commit 時的程式碼檢查）與 codeDisable */
 function checkCodeRules(rules) {
-  const builtin = ['build-artifacts', 'cors-wildcard', 'tar-extractall', 'runtime-pip-install', 'yaml-unsafe-load', 'weakened-checks'];
+  const builtin = ['build-artifacts', 'cors-wildcard', 'tar-extractall', 'runtime-pip-install', 'yaml-unsafe-load', 'hooks-deps-disabled', 'weakened-checks'];
   for (const id of rules.codeDisable ?? []) if (!builtin.includes(id)) problems.push(`project-rules.json 的 codeDisable 有不存在的規則 id：${id}（可用：${builtin.join('、')}）`);
   if (rules.code !== undefined && !Array.isArray(rules.code)) return problems.push('project-rules.json 的 code 必須是陣列');
   (rules.code ?? []).forEach((rule, i) => {

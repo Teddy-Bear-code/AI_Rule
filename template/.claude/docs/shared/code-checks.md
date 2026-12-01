@@ -11,6 +11,7 @@
 | `tar-extractall` | 用了 `tarfile` 的 Python 檔案裡，`extractall()` 沒有 `filter` | 壓縮檔內的 `../` 路徑會寫到任意位置（見 [file-handling.md](../backend/file-handling.md)） |
 | `yaml-unsafe-load` | Python 的 `yaml.unsafe_load`、`Loader=yaml.Loader` / `UnsafeLoader`（`yaml.safe_load` 不擋） | 讀到惡意的 YAML 檔會執行裡面的程式碼（見 [python.md](../../rules/python.md)） |
 | `runtime-pip-install` | Python 程式裡呼叫 `pip install`（`scripts/`、`tools/`、`ci/`、`build*.py`、`setup.py` 等建置腳本不檢查） | 使用者電腦上裝到的版本無法控制，打包後的 exe 也裝不了（見 [python.md](../../rules/python.md)） |
+| `hooks-deps-disabled` | `eslint-disable` 關掉 `react-hooks/exhaustive-deps`、`rules-of-hooks`、`@tanstack/query/exhaustive-deps`；ESLint 設定把它們設成 `off`；不寫規則名的 `eslint-disable-line` / `-next-line`（整檔的 `/* eslint-disable */` 不擋） | 依賴陣列漏掉值，畫面會拿舊資料做事（見 [frontend.md](../../rules/frontend.md)「生命週期」） |
 
 - 只收**幾乎不會誤判**的寫法：用實際專案的完整 git 歷史驗證過，沒有誤判；Markdown 等文件裡的範例不檢查
 - 要看前後文才能判斷的（subprocess 有沒有 timeout、檔名有沒有清理、領獎勵是不是原子操作）不在這裡，靠 AI 照規則做、code review 與測試

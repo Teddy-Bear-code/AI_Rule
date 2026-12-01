@@ -102,7 +102,7 @@ rule/
     │   ├── trust.mjs                   # 信任模式：狀態、切換、證據、L3 的 merge 判斷
     │   ├── overnight.mjs               # 整夜執行：照 todos.md 一個一個做，早上看「等你決定」
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
-    │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法（pre-commit 呼叫）
+    │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法、關掉 React hooks 依賴檢查（pre-commit 呼叫）
     │   ├── check-review.mjs            # AI agent commit 程式碼前要有這次內容的 Code Review 紀錄（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── dev-proc.mjs                # 啟動 / 關閉測試用 dev server，只關自己開的（不用名稱關）
@@ -305,7 +305,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/sync-cursor-rules.test.ts` | 同步腳本：產生內容、`--check`、過期檔、手動修改保護、CRLF / BOM / 編碼、大小與控制字元、frontmatter（含 brace glob） |
 | `tests/hooks.test.ts` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.ts` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
-| `tests/check-staged-code.test.ts` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
+| `tests/check-staged-code.test.ts` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法、關掉 React hooks 依賴檢查，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
 | `tests/check-review.test.ts` | AI agent（Claude Code、Cursor）commit 程式碼前要有對應這次 staged 內容的 6 面向審查紀錄，人 commit 與只改文件不擋，內容改了要重審，worktree 也適用，檢查本身受防護 |
 | `tests/check-guardrails.test.ts` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/i18n.test.ts` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |

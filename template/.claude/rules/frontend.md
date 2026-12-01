@@ -65,6 +65,19 @@ paths:
 - 全域 query 預設值只在一處設定，個別 query 不覆寫
 - ❌ Zustand store 內呼叫 API、導頁、操作 DOM；❌ 把 server 資料複製進 Zustand / useState
 
+## 生命週期（CRITICAL）
+
+> 依賴陣列漏掉值，畫面會拿舊資料做事（例：切換客戶後，送出的還是上一個客戶的 ID）
+
+- 讀 server 資料用 TanStack Query；❌ 在 `useEffect` 裡 fetch 再 `setState`（沒處理競態，晚到的舊回應會蓋掉新資料）
+- 從 props / state 算得出來的值，render 時直接算（太耗時才用 `useMemo`）；❌ 用 `useEffect` + `setState` 同步
+- 使用者操作引起的事（送出、導頁、toast）寫在事件處理裡，不寫在 `useEffect`
+- 依賴陣列列出 effect 用到的所有值；不想每次重跑 → 把函式移進 effect、用 `useCallback` / `useMemo` 穩定參考，或改用上面的做法
+- ❌ 用 `eslint-disable` 關掉依賴檢查（🛡️ commit 時擋下，見 [code-checks.md](../docs/shared/code-checks.md)）
+- 表單初始化：資料載入完成後 `reset(data)` 一次（見 [forms-and-input.md](../docs/frontend/forms-and-input.md)）
+- `useEffect` 裡開的 timer、訂閱、事件監聽，在 cleanup 移除；請求用 `AbortController` 或 queryFn 的 `signal` 取消
+- ESLint 用現成規則：`react-hooks/rules-of-hooks`、`react-hooks/exhaustive-deps` 設成 `error`；用 TanStack Query 時加 `@tanstack/eslint-plugin-query` 的 recommended（含 `@tanstack/query/exhaustive-deps`）。還沒裝 → 照 FORBIDDEN 先問使用者
+
 ## 表單送出
 
 - 送出按鈕：`disabled={form.formState.isSubmitting || mutation.isPending}`

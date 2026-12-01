@@ -65,6 +65,19 @@ paths:
 - Set global query defaults in one place only; individual queries do not override them
 - ❌ Call APIs, navigate, or touch the DOM inside a Zustand store; ❌ copy server data into Zustand / useState
 
+## Lifecycle (CRITICAL)
+
+> A value missing from a dependency array makes the screen act on stale data (e.g. after switching customers, the submit still sends the previous customer's ID)
+
+- Read server data with TanStack Query; ❌ fetch in `useEffect` and then `setState` (no race handling, so a late old response overwrites new data)
+- Values you can compute from props / state are computed during render (use `useMemo` only when it is expensive); ❌ sync them with `useEffect` + `setState`
+- Things caused by a user action (submit, navigate, toast) go in the event handler, not in `useEffect`
+- The dependency array lists every value the effect uses; to avoid re-running every time → move the function into the effect, stabilize references with `useCallback` / `useMemo`, or use the approaches above
+- ❌ Turn off the dependency check with `eslint-disable` (🛡️ blocked at commit time, see [code-checks.md](../docs/shared/code-checks.md))
+- Form initialization: `reset(data)` once after the data has loaded (see [forms-and-input.md](../docs/frontend/forms-and-input.md))
+- Timers, subscriptions, and event listeners opened in `useEffect` are removed in the cleanup; cancel requests with `AbortController` or the queryFn `signal`
+- Use existing ESLint rules: set `react-hooks/rules-of-hooks` and `react-hooks/exhaustive-deps` to `error`; with TanStack Query, add the recommended config of `@tanstack/eslint-plugin-query` (includes `@tanstack/query/exhaustive-deps`). Not installed yet → ask the user first, per FORBIDDEN
+
 ## Form submit
 
 - Submit button: `disabled={form.formState.isSubmitting || mutation.isPending}`

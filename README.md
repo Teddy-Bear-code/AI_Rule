@@ -103,7 +103,7 @@ rule/
     │   ├── trust.mjs                   # Trust mode: status, switching, evidence, L3 merge decisions
     │   ├── overnight.mjs               # Overnight runs: works through todos.md, "waiting on you" in the morning
     │   ├── check-guardrails.mjs        # Self-check: feeds test commands to the hooks (called by pre-commit)
-    │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction, runtime pip install, unsafe YAML loading (called by pre-commit)
+    │   ├── check-staged-code.mjs       # Code checks: build artifacts, CORS *, unsafe tar extraction, runtime pip install, unsafe YAML loading, disabled React hooks dependency checks (called by pre-commit)
     │   ├── check-review.mjs            # An AI agent needs a Code Review record for the staged content before committing code (called by pre-commit)
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor (--check, --force, drift & size checks)
     │   ├── dev-proc.mjs                # Start / stop test dev servers; stops only the one it started (never by name)
@@ -327,7 +327,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/sync-cursor-rules.test.ts` | Generated output, `--check`, stale files, hand-edit protection, CRLF / BOM / encoding, size & control chars, frontmatter (incl. brace globs) |
 | `tests/hooks.test.ts` | Secret blocking and dangerous-operation guard (ask / allow matrices for Bash, PowerShell, MCP — including English prose that must **not** be mistaken for SQL), remote check at session start (behind / up to date / ahead / diverged / no remote / fetch failure, using local bare repos), auto-sync after rule edits |
 | `tests/git-pre-commit.test.ts` | Blocks commits that are out of sync, have unstaged `.cursor`, hand edits, oversize files, staged secrets or `.env` files (without printing the secret), or AI attribution; CRLF hook variant |
-| `tests/check-staged-code.test.ts` | Code checks block build artifacts, CORS `*`, unsafe tar extraction, runtime pip install and unsafe YAML loading, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
+| `tests/check-staged-code.test.ts` | Code checks block build artifacts, CORS `*`, unsafe tar extraction, runtime pip install, unsafe YAML loading and disabled React hooks dependency checks, skip examples in docs, honor `code-check:allow` and `codeDisable`, run project rules; the self-check rejects project rules whose examples don't match |
 | `tests/check-review.test.ts` | An AI agent (Claude Code, Cursor) needs a 6-aspect review record matching the staged content before committing code; human and docs-only commits pass, changed content needs a new review, works in worktrees, and the check itself is protected |
 | `tests/check-guardrails.test.ts` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
 | `tests/i18n.test.ts` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |

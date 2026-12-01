@@ -10,6 +10,7 @@
  *   tar-extractall   Python tarfile 的 extractall 沒有 filter（路徑穿越）
  *   runtime-pip-install  Python 程式執行時自己呼叫 pip install
  *   yaml-unsafe-load YAML 用會執行程式碼的讀法（unsafe_load、Loader=yaml.Loader）
+ *   hooks-deps-disabled  關掉 React hooks / TanStack Query 的依賴檢查（eslint-disable 註解、設定設成 off、不寫規則名的 eslint-disable-line）
  *   weakened-checks  只在信任模式（.claude/trust.json 的 mode 是 ladder / auto）：為了通過而跳過測試或關掉 lint、型別檢查
  *                    （.only / .skip、eslint-disable、@ts-ignore…）。agent 自己 commit 時，這是「不可放寬關卡」的機器檢查；
  *                    code-check:allow 對這條無效（agent 自己就能加），不適用時由使用者在 codeDisable 關掉
@@ -61,6 +62,15 @@ export const BUILTIN = [
     reason: 'YAML 用了會執行程式碼的讀法（unsafe_load、Loader=yaml.Loader）→ 改用 yaml.safe_load / an unsafe YAML loader runs code from the file → use yaml.safe_load',
     files: /\.py$/,
     line: /\byaml\.unsafe_load(_all)?\(|\bLoader\s*=\s*(yaml\.)?C?(Unsafe)?Loader\b|\byaml\.load(_all)?\([^)]*,\s*(yaml\.)?C?(Unsafe)?Loader\b(?!\s*=)/,
+  },
+  {
+    id: 'hooks-deps-disabled',
+    reason: '關掉了 React hooks / TanStack Query 的依賴檢查（或不寫規則名、整行關掉所有 lint）→ 把 effect 用到的值補進依賴陣列；不想每次重跑就把函式移進 effect、用 useCallback / useMemo 穩定參考、改在事件處理裡做，或讀資料改用 TanStack Query（見 rules/frontend.md「生命週期」） / a React hooks or TanStack Query dependency check was turned off (or every lint rule on the line) → add the values the effect uses to the dependency array; to avoid re-running, move the function into the effect, stabilize it with useCallback / useMemo, do it in an event handler, or read data with TanStack Query (see "Lifecycle" in rules/frontend.md)',
+    // JSON 只看 ESLint 設定檔：lint 報告（例：lint-output.json）會整行列出被關掉的規則，不是程式碼
+    files: /\.(jsx?|tsx?|mjs|cjs|mts|cts)$|(^|\/)(\.eslintrc(\.json)?|package\.json)$/,
+    // 1. 註解關掉依賴檢查　2. ESLint 設定把它設成 off　3. 不寫規則名的 eslint-disable-line / -next-line（會關掉全部規則，可拿來繞過 1）
+    // 整檔的 /* eslint-disable */ 不擋：產生的檔案（API 型別）常用
+    line: /eslint-disable[^\n]*?(react-hooks\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)|["'](react-hooks\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)["']\s*:\s*(\[\s*)?(["']off["']|0)(?![\w.])|eslint-disable-(next-)?line\s*(\*\/\s*\}?|--.*)?\s*$/,
   },
   {
     id: 'weakened-checks',
