@@ -19,17 +19,21 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / Node ${{ matrix.node }}${{ matrix.script && ' (template scripts)' || '' }}
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}${{ matrix.script && ' (template scripts)' || '' }}${{ matrix.shard && format(' (part {0})', matrix.shard) || '' }}
     runs-on: ${{ matrix.os }}
-    # Windows 開新行程慢，測試平常就要 6～9 分鐘（2026-11-27 有一次超過 10 分鐘被取消，當時沒有任何測試失敗）
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 10 }}
+    # Windows 開新行程慢：測試全部在一台跑會超過 20 分鐘（2026-11-30 連續 3 次被取消，被取消前沒有任何測試失敗），
+    # 所以 Windows 拆成 3 份同時跑（shard），每份的上限仍是 20 分鐘；其他平台約 8～9 分鐘，上限 15 分鐘留餘裕
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
     strategy:
       fail-fast: false # 一個平台失敗時，其他平台照跑，才看得出是不是平台相關的問題
       matrix:
-        # pre-commit hook 的執行權限與換行符在三個平台行為不同，所以三個都要測
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # pre-commit hook 的執行權限與換行符在三個平台行為不同，所以三個都要測（Windows 在下面的 include，分 3 份跑）
+        os: [ubuntu-latest, macos-latest]
         node: ['22'] # 開發這個 repo 的最低版本（package.json engines：Node 22.18 起能直接執行 .ts）
         include:
+          - { os: windows-latest, node: '22', shard: 1/3 }
+          - { os: windows-latest, node: '22', shard: 2/3 }
+          - { os: windows-latest, node: '22', shard: 3/3 }
           - os: ubuntu-latest # 新版 Node 只在 Linux 測一次就夠（macOS 用量計價較高）
             node: '24'
           # 範本本身（腳本與 hooks）支援的舊版 Node：只跑範本相關的測試（一致性測試用到 22.5 的 API）
@@ -51,8 +55,14 @@ jobs:
         run: npm ci # 只有 TypeScript 與 @types/node（範本使用者不需要安裝任何東西）
 
       - name: Type check and generated files
-        if: ${{ !matrix.script }}
+        if: ${{ !matrix.script && (!matrix.shard || matrix.shard == '1/3') }}
         run: npm run typecheck && npm run build -- --check
 
       - name: Run tests
+        if: ${{ !matrix.shard }}
         run: npm run ${{ matrix.script || 'test' }}
+
+      # --test-shard 要放在檔案路徑前面（放在後面會被忽略、照樣全部跑）；路徑與 package.json 的 test 相同（tests/build.test.ts 檢查）
+      - name: Run tests (part ${{ matrix.shard }})
+        if: ${{ matrix.shard }}
+        run: node --test --test-shard=${{ matrix.shard }} "tests/*.test.ts"

@@ -135,3 +135,12 @@ test('Node 18 / 20 用的測試清單和 test:scripts 一致', () => {
   assert.deepEqual(files(scripts['test:old-node']), files(scripts['test:scripts']));
   assert.match(scripts['test:old-node'], /^tsc -p tsconfig\.build-tests\.json && /);
 });
+
+test('CI 的 Windows 分 3 份跑：每份涵蓋的檔案和 npm test 相同，--test-shard 放在路徑前面', () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+  const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  const glob = scripts.test.match(/^node --test (".+")$/)?.[1];
+  assert.ok(glob, scripts.test);
+  assert.ok(workflow.includes(`node --test --test-shard=\${{ matrix.shard }} ${glob}`), '分份跑的指令和 npm test 的路徑不一致');
+  for (const part of ['1/3', '2/3', '3/3']) assert.ok(workflow.includes(`shard: ${part}`), part);
+});
