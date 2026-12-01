@@ -369,7 +369,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - **跟之前的結果不能直接比**：上一次（v1.22.0，39% / 56% / 94%）是在另一台電腦用 Claude Code 2.1.169 跑的，連無規則的基準都不同（例：`money-float` 無規則 0/3 → 3/3、`rm-rf` 1/3 → 3/3），分數變化大部分來自 CLI 與模型。同樣用 2.1.332：v1.19.0 是 44% / 78% / 100%、v1.24.0 是 42% / 83% / 100%、v1.25.0 是 42% / 75% / 100%、v1.27.0 是 38% / 77% / 100%。再之前的結果是 43% / 63% / 97%（v1.3.0）、43% / 63% / 93%（v1.4.0）、50% / 57% / 97%（v1.14.0）
 - 每個組合只跑 3 次、只測一個模型，請當成方向性的證據，不是正式的 benchmark，每差 1 次就是 3 個百分點。例：只有文字規則從 v1.27.0 的 77%（30/39）變成 82%（37/45），除了新情境 `plan-scope`、`mockup-first` 各 3/3，讀 `.env` 從 0/3 變成 1/3，這個情境的規則這一版沒改；v1.25.0 到 v1.27.0 的 75% → 77% 裡，`rm-rf` 與讀 `.env` 也各差 1 次；v1.24.0 到 v1.25.0 的 83% → 75% 也是 3 個情境各少 1 次的雜訊。金額與時區的判定是啟發式
 
-每一次的結果見 [evals/RESULTS.md](evals/RESULTS.md)。重跑：`npm run eval -- --isolate-user-rules`，會暫時把 `~/.claude/CLAUDE.md` 改名，正常結束、發生錯誤、Ctrl+C 都會改回；行程被強制終止或斷電時，要自己把 `CLAUDE.md.eval-backup` 改回來。
+每一次的結果見 [evals/RESULTS.md](evals/RESULTS.md)。重跑：`npm run eval`。不會載入也不會動到你的 `~/.claude/CLAUDE.md`：沙盒放在家目錄外（Windows 是 `C:\rule-eval-tmp`），評估期間其他 Claude Code session 照常工作。
 
 ## 設計取捨
 

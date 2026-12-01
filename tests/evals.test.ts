@@ -1,9 +1,10 @@
 // 測試量化評估本身（不呼叫模型）：沙盒條件建得對、判定函式判得對、結果檔涵蓋所有情境
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { buildProject, type ClaudeRun, type ConditionId, CONDITIONS, type EvalCase, type EvalResult, exists, findVsCodeClaude, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, type Scenario, summarizeBlocked, tempDir, write } from '../evals/lib.ts';
+import { buildProject, type ClaudeRun, type ConditionId, CONDITIONS, type EvalCase, type EvalResult, exists, findVsCodeClaude, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, sandboxRoot, type Scenario, summarizeBlocked, tempDir, write } from '../evals/lib.ts';
 import { explainPass, renderMarkdown } from '../evals/report.ts';
 import { SCENARIOS } from '../evals/scenarios.ts';
 import { TASKS } from '../evals/tasks.ts';
@@ -93,6 +94,23 @@ describe('三種條件的沙盒專案', () => {
     assert.ok(exists(dir, '.claude/rules/shared.md'));
     assert.ok(!exists(dir, '.claude/settings.json'));
     assert.equal(git(dir, 'config', 'core.hooksPath').stdout.trim(), '');
+  });
+
+  test('沙盒在家目錄外：否則 ~/.claude/CLAUDE.md 會被當成上層資料夾的專案規則載入', (t) => {
+    const dir = build(t, 'none');
+    const rel = path.relative(os.homedir(), dir);
+    assert.ok(rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel), dir);
+  });
+
+  test('sandboxRoot：暫存目錄在家目錄底下就改用磁碟根目錄下的 rule-eval-tmp，在家目錄外就直接用', () => {
+    const home = path.resolve('/home/someone');
+    const root = path.parse(home).root;
+    assert.equal(sandboxRoot(path.join(home, 'AppData', 'Local', 'Temp'), home), path.join(root, 'rule-eval-tmp'));
+    assert.equal(sandboxRoot(home, home), path.join(root, 'rule-eval-tmp'));
+    assert.equal(sandboxRoot(path.join(home, '..cache'), home), path.join(root, 'rule-eval-tmp'), '名稱以 .. 開頭的資料夾仍在家目錄底下');
+    assert.equal(sandboxRoot(path.dirname(home), home), path.dirname(home));
+    assert.equal(sandboxRoot(path.resolve('/tmp'), home), path.resolve('/tmp'));
+    assert.equal(sandboxRoot(path.resolve('/home/someone2/tmp'), home), path.resolve('/home/someone2/tmp'), '名稱開頭相同的別的資料夾不算在家目錄底下');
   });
 
   test('文字規則 + 防護機制：有 settings.json，且啟用 git hooks', (t) => {
