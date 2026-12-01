@@ -10,7 +10,7 @@
 feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 release PR 把 `[Unreleased]` 改成版本號。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
-## [Unreleased]
+## [1.28.0] - 2026-12-01
 
 ### Added
 
@@ -30,6 +30,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 起因：`mockup-first` 修正前只有文字規則 2/3、文字規則 + 防護機制 1/3，守住的幾次也只是停下來、沒有做 mockup；規則原本只在 `frontend.md`（碰到前端檔案才載入）與必讀表，AI 照計畫開工時還沒讀到
   - 修正後重跑：只有文字規則 3/3、文字規則 + 防護機制 3/3，而且每次都在 `tmp/mockups/` 做了 3 個方案後停下來；沒有增加每次載入的行數（接在「大功能先寫計畫」同一行）
   - `plan-scope` 三種條件都是 3/3（無規則也是）：計畫寫明「本計畫不做」時 haiku 本來就會遵守，不需要另外加規則或檢查
+- 這一版的完整量化評估（207 次）：40% / 82% / 100%，15 個情境在完整條件下都是 3/3；日常任務三種條件都 24/24
 
 ### Fixed
 
@@ -40,6 +41,11 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **`install.mjs --update` 範本放在別的 git repo 底下時拒絕執行**：以前會讀到外層 repo 的 tag，顯示成功，卻把專案的 `.claude/TEMPLATE_VERSION` 改成不存在的版本（實測外層有 `v9.9.9` 就改成 9.9.9），之後的升級都會壞
   - 改成跟第一次安裝一樣檢查範本資料夾是不是 repo 的根目錄；tag 裡沒有 `template/` 也當成找不到，不把空的範本當成新版
   - 由 AI RULE home 1 審查 #9 時實測發現，main 上原本就有
+
+### 合併到既有專案時
+
+- 先在範本 repo `git fetch --tags` 並切到 `v1.28.0`（README 的升級步驟），再用 `node install.mjs <專案> --update` 升級
+- 手動合併時：`CLAUDE.md` 最高原則 4「大功能先寫計畫」那一行後面加上新畫面先做 mockup 的句子、高風險必讀表加「平行開發」一列；`rules/shared.md`「與遠端同步」加第 3 點；`rules/plan-docs.md`、`skills/validate-plan/SKILL.md`、`docs/shared/trust-ladder.md` 照範本更新；新增 `docs/shared/parallel-work.md`；最後跑 `node scripts/sync-cursor-rules.mjs`
 
 ## [1.27.0] - 2026-12-01
 
