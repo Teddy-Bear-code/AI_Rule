@@ -1,4 +1,5 @@
 // 測試共用工具：建立沙盒（複製 template 到暫存資料夾）、執行腳本 / hook、讀寫檔案、檢查連結
+import assert from 'node:assert/strict';
 import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -126,3 +127,33 @@ export function gitAvailable(): boolean {
 }
 
 export const git = (dir: string, ...args: string[]): RunResult => run('git', args, { cwd: dir });
+
+export function initRepo(dir: string): void {
+  for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.name', 't'], ['config', 'user.email', 't@example.invalid'], ['config', 'core.autocrlf', 'false'], ['config', 'commit.gpgsign', 'false']]) {
+    git(dir, ...args);
+  }
+}
+
+/** 改範本（內容 null ＝ 刪掉）、commit、打 v<版本> tag。路徑含 template/ 或 i18n/en/ 前綴 */
+export function release(repo: string, version: string, changes: Record<string, string | null> = {}, { executable = [] }: { executable?: string[] } = {}): void {
+  for (const [rel, content] of Object.entries({ ...changes, 'template/.claude/TEMPLATE_VERSION': `${version}\n` })) {
+    if (content === null) remove(repo, rel);
+    else write(repo, rel, content);
+  }
+  git(repo, 'add', '-A');
+  for (const rel of executable) git(repo, 'update-index', '--chmod=+x', rel);
+  const r = git(repo, 'commit', '-q', '-m', `v${version}`);
+  assert.equal(r.code, 0, r.out);
+  git(repo, 'tag', `v${version}`);
+}
+
+/** 假的範本 repo：放 install.mjs 與 lib/update.mjs，範本內容發布成 v1.0.0 */
+export function makeRuleRepo(t: TestContext, files: Record<string, string | null>): string {
+  const repo = makeEmptyDir(t);
+  fs.copyFileSync(path.join(RULE_ROOT, 'install.mjs'), path.join(repo, 'install.mjs'));
+  fs.mkdirSync(path.join(repo, 'lib'));
+  fs.copyFileSync(path.join(RULE_ROOT, 'lib', 'update.mjs'), path.join(repo, 'lib', 'update.mjs'));
+  initRepo(repo);
+  release(repo, '1.0.0', files);
+  return repo;
+}

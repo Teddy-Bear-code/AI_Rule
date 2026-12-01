@@ -49,12 +49,12 @@ export interface UpdateOptions {
   noGitCheck: boolean;
 }
 
-interface TemplateFile {
+export interface TemplateFile {
   content: Buffer;
   executable: boolean;
 }
 
-interface Snapshot {
+export interface Snapshot {
   template: Map<string, TemplateFile>;
   en: Map<string, TemplateFile>;
 }
@@ -62,7 +62,7 @@ interface Snapshot {
 const toPosix = (p: string) => p.split(path.sep).join('/');
 const abs = (root: string, rel: string) => path.join(root, ...rel.split('/'));
 const hashOf = (buf: Buffer | null) => (buf ? createHash('sha256').update(buf).digest('hex') : null);
-const normalize = (buf: Buffer) => buf.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+export const normalize = (buf: Buffer) => buf.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 const parseVersion = (v: unknown): number[] | null => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? '').trim())?.slice(1).map(Number) ?? null;
 
 function compareVersions(a: string, b: string): number {
@@ -90,14 +90,14 @@ function git(cwd: string, args: string[]): SpawnSyncReturns<string>;
 function git(cwd: string, args: string[], options: { input: Buffer; encoding: 'buffer' }): SpawnSyncReturns<Buffer>;
 function git(cwd: string, args: string[], { input, encoding = 'utf8' }: { input?: Buffer; encoding?: 'utf8' | 'buffer' } = {}): SpawnSyncReturns<string | Buffer> {
   const r = spawnSync('git', ['-C', cwd, ...args], { input, encoding, maxBuffer: MAX_BUFFER });
-  if (r.error) throw new UpdateError(`無法執行 git（--update 需要安裝 git）：${r.error.message}`);
+  if (r.error) throw new UpdateError(`無法執行 git（需要安裝 git）：${r.error.message}`);
   return r;
 }
 
 // ---------- 範本快照：某個版本的 template/ 與 i18n/en/ ----------
 
 /** 從 git tag 取出範本的所有檔案（用一個 git cat-file --batch 讀全部內容，不用每個檔案各開一次 git） */
-function snapshotFromTag(ruleRoot: string, tag: string): Snapshot | null {
+export function snapshotFromTag(ruleRoot: string, tag: string): Snapshot | null {
   const ls = git(ruleRoot, ['ls-tree', '-r', '-z', '--full-tree', tag, '--', 'template', 'i18n/en']);
   if (ls.status !== 0) return null;
   const entries = ls.stdout
@@ -136,7 +136,7 @@ function readBlobs(ruleRoot: string, oids: string[]): Map<string, Buffer> {
 }
 
 /** --from-worktree：直接讀範本 repo 工作區的檔案（開發、測試還沒發布的版本用） */
-function snapshotFromDisk(ruleRoot: string): Snapshot {
+export function snapshotFromDisk(ruleRoot: string): Snapshot {
   const snap: Snapshot = { template: new Map(), en: new Map() };
   for (const [bucket, dir] of [['template', path.join(ruleRoot, 'template')], ['en', path.join(ruleRoot, 'i18n', 'en')]] as const) {
     if (!fs.existsSync(dir)) continue;
@@ -147,22 +147,42 @@ function snapshotFromDisk(ruleRoot: string): Snapshot {
   return snap;
 }
 
-const snapshotVersion = (snap: Snapshot): string | null => (snap.template.has(VERSION_FILE) ? normalize(snap.template.get(VERSION_FILE)!.content).trim() : null);
+export const snapshotVersion = (snap: Snapshot): string | null => (snap.template.has(VERSION_FILE) ? normalize(snap.template.get(VERSION_FILE)!.content).trim() : null);
 
-/** 某個語言實際會裝進專案的檔案（跟 install.mjs 一樣：有翻譯用翻譯，沒有用範本原檔；.cursor/ 是產生的，不列入） */
+/** 範本每個檔案在某個語言的內容：有翻譯用翻譯，沒有（腳本、設定）用範本原檔。只列 template/ 有的檔案 */
+export function sourcesFor(snap: Snapshot, lang: Lang): Map<string, TemplateFile> {
+  return new Map([...snap.template].map(([rel, entry]): [string, TemplateFile] => [rel, lang === 'en' && snap.en.has(rel) ? snap.en.get(rel)! : entry]));
+}
+
+/** --update 要合併的檔案：.cursor/ 是產生的、TEMPLATE_VERSION 由更新程式改，都不列入（第一次安裝兩者都要複製，見 install.mjs） */
 function filesFor(snap: Snapshot, lang: Lang): Map<string, TemplateFile> {
-  const files: Map<string, TemplateFile> = new Map();
-  for (const [rel, entry] of snap.template) {
-    if (rel.startsWith('.cursor/') || rel === VERSION_FILE) continue;
-    files.set(rel, lang === 'en' && snap.en.has(rel) ? snap.en.get(rel)! : entry);
-  }
-  return files;
+  return new Map([...sourcesFor(snap, lang)].filter(([rel]) => !rel.startsWith('.cursor/') && rel !== VERSION_FILE));
 }
 
 function latestVersionTag(ruleRoot: string): string | null {
   const r = git(ruleRoot, ['tag', '--list', 'v*']);
   const tags = r.stdout.split('\n').map((t) => t.trim()).filter((t) => parseVersion(t));
   return tags.sort(compareVersions).at(-1) ?? null;
+}
+
+/**
+ * 第一次安裝（install.mjs 不加 --update）用：本機最新版本 tag 的範本，跟 --update 升級到的版本相同。
+ * 取不到時回傳原因（沒有 git、不是 git clone 下來的範本 repo、沒有版本 tag），由呼叫端改用工作區
+ */
+export function latestRelease(ruleRoot: string): { tag: string; snap: Snapshot } | { reason: string } {
+  try {
+    // 必須是範本 repo 自己的根目錄：zip 解壓縮在別的 git repo 底下時，git 看到的是那個 repo 的 tag
+    const prefix = git(ruleRoot, ['rev-parse', '--show-prefix']);
+    if (prefix.status !== 0 || prefix.stdout.trim() !== '') return { reason: '不是 git clone 下來的範本 repo' };
+    const tag = latestVersionTag(ruleRoot);
+    if (!tag) return { reason: '範本 repo 沒有版本 tag' };
+    const snap = snapshotFromTag(ruleRoot, tag);
+    if (!snap?.template.size) return { reason: `${tag} 裡沒有 template/` };
+    return { tag, snap };
+  } catch (e) {
+    if (e instanceof UpdateError) return { reason: e.message };
+    throw e;
+  }
 }
 
 /** 專案當初裝的是中文還是英文：拿專案的 CLAUDE.md 跟舊版範本的中、英兩版比，相同的行比較多的就是 */
@@ -316,7 +336,7 @@ function printPlan(items: PlanItem[]) {
 
 // ---------- 寫入 ----------
 
-function writeProjectFile(target: string, rel: string, content: string | Buffer, executable = false) {
+export function writeProjectFile(target: string, rel: string, content: string | Buffer, executable = false) {
   const dest = abs(target, rel);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, content);

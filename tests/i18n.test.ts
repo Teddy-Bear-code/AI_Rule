@@ -90,7 +90,7 @@ describe('英文版 i18n/en', () => {
 describe('install.mjs --lang en', () => {
   test('裝出來的是英文版：連結有效、.cursor 已產生並同步、防護自我檢查通過', (t) => {
     const dir = makeEmptyDir(t);
-    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--lang', 'en']);
+    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', dir, '--lang', 'en']);
     assert.equal(r.code, 0, r.out);
     for (const f of enFiles) assert.equal(read(dir, f), read(EN, f), f);
     assert.match(read(dir, 'CLAUDE.md'), /4 Top Principles/);
@@ -107,7 +107,7 @@ describe('install.mjs --lang en', () => {
     const dir = makeEmptyDir(t);
     fs.mkdirSync(path.join(dir, '.cursor', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.cursor', 'rules', 'mine.mdc'), 'mine\n');
-    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--lang', 'en']);
+    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', dir, '--lang', 'en']);
     assert.equal(r.code, 0, r.out);
     assert.equal(read(dir, '.cursor/rules/mine.mdc'), 'mine\n');
     assert.ok(!fs.existsSync(path.join(dir, '.cursor', 'rules', 'shared.mdc')));
@@ -115,12 +115,12 @@ describe('install.mjs --lang en', () => {
   });
 
   test('--lang 只接受 zh-TW 或 en', (t) => {
-    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), [makeEmptyDir(t), '--lang', 'fr']);
+    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', makeEmptyDir(t), '--lang', 'fr']);
     assert.notEqual(r.code, 0);
     // 物件原型上的名稱不是語言（以前用 in 檢查，toString 會被接受）
     for (const lang of ['toString', 'constructor', '__proto__']) {
       const dir = makeEmptyDir(t);
-      const p = runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--lang', lang]);
+      const p = runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', dir, '--lang', lang]);
       assert.notEqual(p.code, 0, lang);
       assert.match(p.stderr, /Unsupported language/, lang);
       assert.deepEqual(fs.readdirSync(dir), [], `${lang}：不應該寫入任何檔案`);
@@ -129,8 +129,8 @@ describe('install.mjs --lang en', () => {
 
   test('--diff --lang en 用英文版比對', (t) => {
     const dir = makeEmptyDir(t);
-    runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--lang', 'en']);
-    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), [dir, '--diff', '--lang', 'en']);
+    runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', dir, '--lang', 'en']);
+    const r = runNode(path.join(RULE_ROOT, 'install.mjs'), ['--from-worktree', dir, '--diff', '--lang', 'en']);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /內容不同（0）/);
   });

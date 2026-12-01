@@ -189,6 +189,8 @@ node <本 repo 路徑>/install.mjs <新專案路徑>             # 繁體中文�
 node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規則
 ```
 
+`install.mjs` 會裝本機最新的版本 tag（跟 `--update` 升級到的版本相同），並印出版本與來源；就算跳過第 0 步，`main` 上還沒發布的修改也不會裝進專案。沒有 git、不是 git clone 下來的、或沒有版本 tag（例如下載 zip）時，改用資料夾目前的檔案並提示。`--from-worktree` 改裝這個 repo 的工作區（開發範本時用）。
+
 複製後在新專案裡：
 
 1. **填寫專案專屬內容**：搜尋 `【填寫`，逐一填完（[填寫範例](examples/fill-in-example.md)，用虛構專案示範）
@@ -264,7 +266,7 @@ node <本 repo 路徑>/install.mjs <專案路徑> --update --continue  # 衝突�
 | 你刪掉的、範本移除的 | 不補回、不刪除，列出來讓你決定 |
 
 - 專案必須是 git repo 而且工作區乾淨，更新結果才能用 `git diff` 檢查、用 git 還原
-- 舊版、新版都從 git tag 取，不讀這個 repo 的工作區，還沒發布的修改不會裝進你的專案（測試未發布版本用 `--from-worktree`）
+- 舊版、新版都從 git tag 取（第一次安裝也是），不讀這個 repo 的工作區，還沒發布的修改不會裝進你的專案（測試未發布版本用 `--from-worktree`）
 - 衝突不會把 `<<<<<<<` 標記寫進原檔：`settings.json` 或 hook 壞掉，防護會在不知不覺中失效。改好 `.template-update/files/` 裡的檔案（想保留專案版本就刪掉那個檔案），`--continue` 會檢查沒有殘留標記、JSON 能解析、`.mjs` 語法正確，才搬回原位。所有衝突都解完才會更新 `.claude/TEMPLATE_VERSION`；`--abort` 放棄
 - 兩邊都改過的 JSON 不會悄悄合併，一律交給你確認合併結果
 - 完成後重新產生 `.cursor/rules`、跑防護自我檢查；語言依專案的 `CLAUDE.md` 自動判斷
@@ -314,7 +316,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/check-review.test.ts` | AI agent（Claude Code、Cursor）commit 程式碼前要有對應這次 staged 內容的 6 面向審查紀錄，人 commit 與只改文件不擋，內容改了要重審，worktree 也適用，檢查本身受防護 |
 | `tests/check-guardrails.test.ts` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/i18n.test.ts` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
-| `tests/install.test.ts` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
+| `tests/install.test.ts` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異）；預設裝最新的版本 tag（不含還沒發布的修改、保留執行權限、英文版不複製產生的 `.cursor/`）、`--from-worktree`、沒有 tag 時改用工作區並提示 |
 | `tests/update.test.ts` | 用假的範本 repo 打版本 tag 測 `--update`：沒改過的換新版、你改的保留、兩邊都改的合併（維持 CRLF）、衝突放暫存區且原檔與版本都不動、`--continue` 擋殘留標記／壞掉的 JSON／壞掉的 `.mjs`、`--abort`、不補回也不刪除檔案、工作區不乾淨或不是 git repo 就拒絕、只裝正式發布的版本、判斷語言；用真實範本確認會重新產生 `.cursor/rules` 並通過防護自我檢查 |
 | `tests/rules-consistency.test.ts` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
 | `tests/e2e/claude.e2e.ts` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |

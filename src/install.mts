@@ -5,6 +5,8 @@
  * 用法：
  *   node install.mjs <目標專案路徑> --dry-run   先看會複製哪些檔案（不寫檔）
  *   node install.mjs <目標專案路徑>             實際複製
+ *     安裝與 --diff 用的範本：本機最新的版本 tag（跟 --update 升級到的版本相同，main 上還沒發布的修改不會裝進去）；
+ *     加 --from-worktree 改用範本 repo 的工作區（開發、測試用）；沒有 git、不是 git clone、沒有版本 tag 時用工作區並提示
  *   node install.mjs <目標專案路徑> --diff      比較專案與範本的差異（不寫檔；範本更新後用來決定要合併什麼）
  *   node install.mjs <目標專案路徑> --diff <檔案...>   顯示這些檔案「範本 → 專案」的內容差異
  *   node install.mjs <目標專案路徑> --update [--dry-run]   升級到範本最新的版本 tag（三方合併，詳見 lib/update.mjs）
@@ -14,21 +16,23 @@
  *
  * 安全性：安裝時目標已存在的檔案一律「不覆蓋」，只列出來讓你手動合併；--update 只換掉專案沒改過的檔案，衝突交給你處理。
  * 版本：範本版本寫在 template/.claude/TEMPLATE_VERSION，安裝時一起複製，之後 --update 用它找出舊版範本。
+ *   安裝的內容與這個版本號一定來自同一個 tag：工作區有還沒發布的修改時，裝進去卻標成舊版號，--update 會把差異誤判成專案自己的修改。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runUpdate } from './lib/update.mjs';
-import type { Lang } from './lib/update.mjs';
+import { latestRelease, normalize, runUpdate, snapshotFromDisk, snapshotVersion, sourcesFor, writeProjectFile } from './lib/update.mjs';
+import type { Lang, Snapshot } from './lib/update.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TEMPLATE = path.join(HERE, 'template');
-const LANGS: Record<Lang, string | null> = { 'zh-TW': null, en: path.join(HERE, 'i18n', 'en') };
+const LANGS: readonly string[] = ['zh-TW', 'en'] satisfies Lang[];
 const VERSION_FILE = '.claude/TEMPLATE_VERSION';
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes('--dry-run');
 const DIFF = args.includes('--diff');
+const FROM_WORKTREE = args.includes('--from-worktree');
 const UPDATE = ['--update', '--continue', '--abort'].some((f) => args.includes(f));
 const langAt = args.indexOf('--lang');
 const baseAt = args.indexOf('--base');
@@ -38,21 +42,18 @@ const positional = args.filter((a, i) => !a.startsWith('--') && !valueAt.has(i))
 const target = positional[0];
 
 if (!target) {
-  console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--dry-run | --diff [檔案...] | --update [--continue | --abort]]');
+  console.error('用法 / Usage：node install.mjs <目標專案路徑 / project path> [--lang zh-TW|en] [--from-worktree] [--dry-run | --diff [檔案...] | --update [--continue | --abort]]');
   process.exit(1);
 }
-// 用 hasOwn 而不是 in：in 會把 toString、constructor 這些物件原型上的名稱也當成支援的語言
-if (!Object.hasOwn(LANGS, LANG)) {
-  console.error(`✗ 不支援的語言 / Unsupported language：${LANG}（可用 / available：${Object.keys(LANGS).join('、')}）`);
+// 用陣列比對而不是 in：in 會把 toString、constructor 這些物件原型上的名稱也當成支援的語言
+if (!LANGS.includes(LANG)) {
+  console.error(`✗ 不支援的語言 / Unsupported language：${LANG}（可用 / available：${LANGS.join('、')}）`);
   process.exit(1);
 }
 if (baseAt >= 0 && (!args[baseAt + 1] || args[baseAt + 1].startsWith('--'))) {
   console.error('✗ --base 後面要接版本號，例：--base 1.18.0');
   process.exit(1);
 }
-const LANG_ROOT = LANGS[LANG as Lang];
-/** 這個檔案在選定語言的來源：有翻譯就用翻譯，沒有（腳本、設定）就用範本原檔 */
-const sourceOf = (rel: string) => (LANG_ROOT && fs.existsSync(path.join(LANG_ROOT, rel)) ? path.join(LANG_ROOT, rel) : path.join(TEMPLATE, rel));
 const TARGET = path.resolve(target);
 if (!fs.existsSync(TARGET) || !fs.statSync(TARGET).isDirectory()) {
   console.error(`✗ 目標資料夾不存在：${TARGET}`);
@@ -68,18 +69,19 @@ if (UPDATE) {
       langExplicit: langAt >= 0,
       dryRun: DRY_RUN,
       action: args.includes('--continue') ? 'continue' : args.includes('--abort') ? 'abort' : 'update',
-      fromWorktree: args.includes('--from-worktree'),
+      fromWorktree: FROM_WORKTREE,
       baseVersion: baseAt >= 0 ? args[baseAt + 1] : null,
       noGitCheck: args.includes('--no-git-check'),
     }),
   );
 }
 
-function walk(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
-    const full = path.join(dir, ent.name);
-    return ent.isDirectory() ? walk(full) : [full];
-  });
+/** 要裝的範本：預設是本機最新的版本 tag，跟 --update 一樣不讀工作區（main 可能有還沒發布的修改，裝進去會標成舊版號） */
+function templateSource(): { snap: Snapshot; label: string; notice: string | null } {
+  if (FROM_WORKTREE) return { snap: snapshotFromDisk(HERE), label: '--from-worktree：範本 repo 的工作區，不是正式發布的版本', notice: null };
+  const release = latestRelease(HERE);
+  if ('tag' in release) return { snap: release.snap, label: `git tag ${release.tag}`, notice: null };
+  return { snap: snapshotFromDisk(HERE), label: '範本 repo 的工作區', notice: `⚠ 不是正式發布的版本（${release.reason}）：改用範本資料夾目前的內容，可能含還沒發布的修改` };
 }
 
 const toPosix = (p: string) => p.split(path.sep).join('/');
@@ -90,11 +92,20 @@ const readVersion = (root: string): string | null => {
     return null;
   }
 };
-const TEMPLATE_VERSION = readVersion(TEMPLATE);
+const SOURCE = templateSource();
+const TEMPLATE_VERSION = snapshotVersion(SOURCE.snap);
+const printSource = (prefix: string) => {
+  console.log(`${prefix}${TEMPLATE_VERSION ?? '未知'}（${SOURCE.label}）`);
+  if (SOURCE.notice) console.log(SOURCE.notice);
+};
+if (LANG === 'en' && !SOURCE.snap.en.size) {
+  console.error(`✗ 範本 ${TEMPLATE_VERSION ?? ''} 沒有英文版（i18n/en/） / This template version has no English rules`);
+  process.exit(1);
+}
+/** 每個範本檔案在選定語言的內容：有翻譯就用翻譯，沒有（腳本、設定）就用範本原檔 */
+const sources = sourcesFor(SOURCE.snap, LANG as Lang);
 // 英文版的 .cursor/ 由同步腳本從英文來源產生，不複製範本裡（中文）的產生檔
-const templateFiles = walk(TEMPLATE)
-  .map((f) => toPosix(path.relative(TEMPLATE, f)))
-  .filter((rel) => !(LANG_ROOT && rel.startsWith('.cursor/')));
+const templateFiles = [...sources.keys()].filter((rel) => !(LANG === 'en' && rel.startsWith('.cursor/')));
 const cursorExisted = fs.existsSync(path.join(TARGET, '.cursor', 'rules'));
 
 if (DIFF) {
@@ -121,16 +132,15 @@ for (const rel of templateFiles) {
     skipped.push(rel);
     continue;
   }
-  if (!DRY_RUN) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(sourceOf(rel), dest);
-  }
+  // 保留執行權限（git hooks）：tag 取的是 git 記錄的權限，工作區取的是檔案權限
+  const { content, executable } = sources.get(rel)!;
+  if (!DRY_RUN) writeProjectFile(TARGET, rel, content, executable);
   copied.push(rel);
 }
 
 const verb = DRY_RUN ? '將複製' : '已複製';
 console.log(`目標：${TARGET}${DRY_RUN ? '（dry-run，沒有寫入任何檔案）' : ''}`);
-console.log(`範本版本：${TEMPLATE_VERSION ?? '未知'}`);
+printSource('範本版本：');
 console.log(`語言 / Language：${LANG}\n`);
 console.log(`✓ ${verb} ${copied.length} 個檔案 / ${DRY_RUN ? 'would copy' : 'copied'} ${copied.length} files`);
 copied.forEach((f) => console.log(`  + ${f}`));
@@ -144,7 +154,7 @@ if (skipped.length) {
   }
 }
 // 英文版：從英文來源產生 .cursor/rules。專案原本就有 .cursor/rules 時不動它，避免覆蓋
-if (LANG_ROOT) {
+if (LANG === 'en') {
   if (cursorExisted) {
     console.log('\n⚠ 專案已有 .cursor/rules，沒有自動產生英文版 / .cursor/rules already exists, not generated：合併後自己執行 / after merging, run node scripts/sync-cursor-rules.mjs');
   } else if (DRY_RUN) {
@@ -175,7 +185,6 @@ if (!DRY_RUN && LANG === 'en') {
 function runDiff() {
   const files = positional.slice(1).map(toPosix);
   if (files.length) return showContentDiff(files);
-  const normalize = (file: string) => fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const missing: string[] = [];
   const changed: string[] = [];
   let same = 0;
@@ -183,13 +192,13 @@ function runDiff() {
   for (const rel of templateFiles.filter((f) => !f.startsWith('.cursor/'))) {
     const dest = path.join(TARGET, rel);
     if (!fs.existsSync(dest)) missing.push(rel);
-    else if (normalize(dest) !== normalize(sourceOf(rel))) changed.push(rel);
+    else if (normalize(fs.readFileSync(dest)) !== normalize(sources.get(rel)!.content)) changed.push(rel);
     else same += 1;
   }
 
   const projectVersion = readVersion(TARGET);
   console.log(`目標：${TARGET}（--diff，沒有寫入任何檔案）`);
-  console.log(`範本版本：${TEMPLATE_VERSION ?? '未知'}`);
+  printSource('範本版本：');
   console.log(`專案版本：${projectVersion ?? '沒有版本標記（在加入版本標記之前安裝，或沒有安裝過）'}`);
   if (projectVersion && projectVersion === TEMPLATE_VERSION) console.log('✓ 版本相同');
   else console.log('→ 依 CHANGELOG.md 查看這段期間範本改了什麼');
@@ -206,24 +215,35 @@ function runDiff() {
 
 /** 顯示指定檔案「範本 → 專案」的內容差異（用 git diff --no-index，不需要安裝套件；忽略 CRLF 差異） */
 function showContentDiff(files: string[]) {
-  console.log(`範本：${TEMPLATE}\n專案：${TARGET}\n（- 是範本的內容，+ 是專案的內容）`);
-  for (const rel of files) {
-    console.log(`\n──── ${rel} ────`);
-    const src = sourceOf(rel);
-    const dest = path.join(TARGET, rel);
-    if (!fs.existsSync(src)) {
-      console.log('範本沒有這個檔案');
-      continue;
+  printSource('範本：');
+  console.log(`專案：${TARGET}\n（- 是範本的內容，+ 是專案的內容）`);
+  // 範本內容可能來自 git tag，先寫到暫存資料夾才能給 git diff 比
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-diff-'));
+  try {
+    for (const rel of files) {
+      console.log(`\n──── ${rel} ────`);
+      const entry = sources.get(rel);
+      const dest = path.join(TARGET, rel);
+      if (!entry) {
+        console.log('範本沒有這個檔案');
+        continue;
+      }
+      if (!fs.existsSync(dest)) {
+        console.log('專案沒有這個檔案（可以直接複製）');
+        continue;
+      }
+      // rel 一定是範本裡的路徑（上面已檢查），不會寫到暫存資料夾外面
+      const src = path.join(tmp, 'template', ...rel.split('/'));
+      fs.mkdirSync(path.dirname(src), { recursive: true });
+      fs.writeFileSync(src, entry.content);
+      const r = spawnSync('git', ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', src, dest], { encoding: 'utf8' });
+      if (r.error) {
+        console.log(`無法執行 git diff（需要安裝 git）：${r.error.message}`);
+        continue;
+      }
+      console.log(r.status === 0 ? '內容相同' : r.stdout.trimEnd());
     }
-    if (!fs.existsSync(dest)) {
-      console.log('專案沒有這個檔案（可以直接複製）');
-      continue;
-    }
-    const r = spawnSync('git', ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', src, dest], { encoding: 'utf8' });
-    if (r.error) {
-      console.log(`無法執行 git diff（需要安裝 git）：${r.error.message}`);
-      continue;
-    }
-    console.log(r.status === 0 ? '內容相同' : r.stdout.trimEnd());
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
