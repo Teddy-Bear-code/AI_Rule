@@ -9,6 +9,25 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.26.0] - 2026-12-01
+
+### Added
+
+- **前端規則「生命週期（CRITICAL）」**（`rules/frontend.md`）：讀資料用 TanStack Query、衍生資料不用 effect 同步、依賴陣列列完整、表單載入後 reset 一次、cleanup；ESLint 把 `react-hooks/rules-of-hooks`、`exhaustive-deps` 設成 `error`，用 TanStack Query 時加 `@tanstack/eslint-plugin-query`
+  - 起因：範本的前端規則沒提到 `useEffect`；一個實際專案的前端有 329 個 `useEffect`，同時有 114 處用 `eslint-disable` 關掉依賴檢查
+  - 另外用 claude -p（haiku）讓 AI 從零寫 9 種常見元件各 3 次（監聽、計時器、依 id 取資料、WebSocket、圖片預覽、搜尋防抖、衍生狀態、手機離開時存檔、打開時記錄一次），27 次的清理與取消都正確：問題不在「新寫的元件漏掉清理」，而在「為了讓 lint 過而關掉依賴檢查」，所以重點放在下面的機器檢查
+- **內建程式碼檢查 `hooks-deps-disabled`**（`check-staged-code.mjs`）：commit 時擋關掉 hooks / TanStack Query 依賴檢查的寫法、設定設成 `off`、不寫規則名的 `eslint-disable-line` / `-next-line`（會關掉全部規則，可拿來繞過）；整檔的 `/* eslint-disable */` 不擋（產生的 API 型別檔常用）
+  - 實測：重播實際專案完整歷史（2,115 個 commit）命中 165 行、14 種寫法，全部是真的關掉依賴檢查；第一次重播的 1 個誤判（commit 進去的 lint 報告 `lint-output.json`）已改成 JSON 只看 ESLint 設定檔，並補回歸測試
+- 限制：修改原本就帶 `eslint-disable-line react-hooks/exhaustive-deps` 的那一行也會被擋（要順便修好）；`.eslintrc.yml` 格式的設定沒有檢查；只用一個專案的歷史驗證過
+- 這一版沒有重跑量化評估：同一天的 v1.27.0 緊接著發佈，評估在 v1.27.0 跑一次、涵蓋兩版的修改（README 的評估數字在那之前仍是 v1.25.0）
+
+### 合併到既有專案時
+
+- 可以用 `node install.mjs <專案> --update` 升級；下面是手動合併時要注意的
+- 覆蓋 `scripts/check-staged-code.mjs`、`scripts/check-guardrails.mjs`（自我檢查的內建規則清單多了 `hooks-deps-disabled`）
+- `.claude/rules/frontend.md` 加上「生命週期」一節、`.claude/docs/shared/code-checks.md` 照範本更新
+- 既有程式已經有很多 `eslint-disable … react-hooks/exhaustive-deps` 的專案：改到那些行時會被擋，可以先在 `project-rules.json` 的 `codeDisable` 加上 `hooks-deps-disabled`，清理完再拿掉
+
 ## [1.25.0] - 2026-12-01
 
 ### Added
