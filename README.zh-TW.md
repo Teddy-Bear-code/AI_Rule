@@ -87,7 +87,7 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # 詳細指南（按需讀）
     │   │   ├── shared/       #   pre-commit-review、commit-split、money-and-time、
-    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability、trust-ladder、overnight
+    │   │   │                 #   idempotency-and-locking、rules-maintenance、ai-agent-security、observability、trust-ladder、overnight、parallel-work
     │   │   ├── gotchas/      #   踩過的坑：README 索引 + 依主題分檔（每份 ≤150 行）
     │   │   ├── backend/      #   api-conventions、migration、audit-log、dev-server-testing、
     │   │   │                 #   file-handling、web-security、points-and-rewards

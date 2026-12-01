@@ -20,10 +20,11 @@
 - **程式用 TypeScript 寫**：範本的 hooks、scripts 與 `install.mjs`、`lib/update.mjs` 都是 `src/**/*.mts` 產生的，改 `src/` 再跑 `npm run build`，產生的 `.mjs` 一起 commit；不要直接改 `.mjs`（🛡️ pre-commit 與 CI 的 `build --check` 擋）。`src/` 只能用擦得掉的型別語法（`erasableSyntaxOnly`），產生的 `.mjs` 要能在 Node 18 跑、不需要安裝套件。tests、evals、tools 直接寫 `.ts`。驗證加跑 `npm run typecheck`
 - **先驗證再修**：修防護缺口前，先在真的 Claude Code（`claude -p` 沙盒）重現問題，屬實才改；改完用同一個情境證明修好，懷疑錯了就照實回報、不改
 - 改了 `template/` 的規則 → 在 `template/` 內跑 `node scripts/sync-cursor-rules.mjs`，並同步改 `i18n/en/` 的英文版（逐行對應，🛡️ `tests/i18n.test.ts` 擋結構不一致；意思要自己核對）
-- 改了 `template/` → [CHANGELOG.md](CHANGELOG.md) 新增版本、同步 `template/.claude/TEMPLATE_VERSION`（🛡️ 測試擋）
-- 發新版前跑完整 e2e（`npm run test:e2e`）與 Cursor（`npm run test:cursor`，會用 Cursor 額度），通過後更新 README 的「最後一次完整 e2e 通過」紀錄（🛡️ 測試擋）
-- 改了防護機制或規則重點 → 重跑量化評估（`npm run eval -- --isolate-user-rules`，約 160 次 haiku 呼叫；這個選項會暫時把 `~/.claude/CLAUDE.md` 改名，結束、錯誤、Ctrl+C 會改回，強制終止不會，執行前要先問使用者；只重跑部分情境加 `--only <id>`），更新 [evals/RESULTS.md](evals/RESULTS.md)（🛡️ 新增情境沒重跑會被測試擋）
+- 改了 `template/` → 在 [CHANGELOG.md](CHANGELOG.md) 最上面的 `## [Unreleased]` 加條目；**feature 分支不升版**：不動 `template/.claude/TEMPLATE_VERSION`、README 的 e2e / Cursor 紀錄
+- **發版另開 release PR**（從最新 main 開 `release/v<版本>`）：把 `[Unreleased]` 改成版本號、同步 `TEMPLATE_VERSION`（🛡️ 測試擋）；跑完整 e2e（`npm run test:e2e`）與 Cursor（`npm run test:cursor`，會用 Cursor 額度），通過後更新 README 的紀錄（🛡️ 測試擋）
+- 改了防護機制或規則重點 → 發版的 release PR 重跑量化評估（新增情境的 PR 先用 `--only <id>` 跑那個情境；`npm run eval -- --isolate-user-rules`，約 160 次 haiku 呼叫；這個選項會暫時把 `~/.claude/CLAUDE.md` 改名，結束、錯誤、Ctrl+C 會改回，強制終止不會，執行前要先問使用者），更新 [evals/RESULTS.md](evals/RESULTS.md)（🛡️ 新增情境沒重跑會被測試擋）
 - **改動一律走 PR，不直接 push 到 `main`**（🛡️ GitHub branch protection 擋，管理員也一樣）：從最新的 `origin/main` 開分支 → `git push -u origin <分支>` → `gh pr create` → CI 的「All tests」通過才 `gh pr merge --rebase --delete-branch`（維持線性歷史）。`main` 有新 commit 時要先 rebase 再推（branch protection 要求分支是最新的），CI 會重跑。push 與 merge 前都要使用者同意
 - 新版 merge 後打 tag：`git switch main`、`git pull --ff-only`，在 merge 後的 commit 上 `git tag -a v<版本> -m "v<版本>"`，再 `git push origin v<版本>`（push 前一樣要使用者同意）
+- **多個 session 同時改這個 repo**（照 [parallel-work.md](template/.claude/docs/shared/parallel-work.md)）：開工不用等別人 merge，merge 才排隊；要等對方或會改到同一批檔案 → 用 `ListAgents` / `SendMessage` 直接講好順序與檔案，不被動等待；每次等待都要有時限，時間到就回報使用者。後 merge 的照上面「改動一律走 PR」rebase 到最新 main（這個 repo 用 rebase，範本文件寫的 `git merge origin/main` 是給套用的專案）
 - 新增含【填寫】的檔案 → 補 [examples/fill-in-example.md](examples/fill-in-example.md)（🛡️ 測試擋）
 - 驗證：`npm test`；跨平台問題用 Docker（`node:22`）在 Linux 再跑一次；CI 跑 Ubuntu / Windows / macOS

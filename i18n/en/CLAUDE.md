@@ -117,6 +117,7 @@ Record it in the repo (so Cursor and other computers can see it), not only in th
 | Going live, background jobs, backups | [observability.md](.claude/docs/shared/observability.md) | Nobody notices when something breaks, scheduled jobs run twice, backups can't be restored |
 | Splitting commits | [commit-split.md](.claude/docs/shared/commit-split.md) | Can't roll back one change on its own when something goes wrong |
 | Trust mode (committing, opening PRs, merging yourself) | [trust-ladder.md](.claude/docs/shared/trust-ladder.md) | A one-way door is treated as something you can do yourself; merging without an independent verdict |
+| Parallel work (several agents / sessions, worktrees) | [parallel-work.md](.claude/docs/shared/parallel-work.md) | Both sides wait for the other to merge; version number and migration conflicts |
 | Overnight runs (todos.md, `overnight.mjs`) | [overnight.md](.claude/docs/shared/overnight.md) | The decisions you need in the morning are missing; the user's working directory gets changed |
 | Odd build / runtime problems | [gotchas/README.md](.claude/docs/gotchas/README.md) (read the index first, then only the relevant topics) | Hitting known pitfalls again |
 

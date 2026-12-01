@@ -3,7 +3,7 @@ description: "專案總覽：最高原則、禁止事項、指令、規則導覽
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 CLAUDE.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:2794d1ebab73 -->
+<!-- 自動產生，請勿直接修改：來源 CLAUDE.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:b23a8c259baf -->
 
 # CLAUDE.md
 
@@ -124,6 +124,7 @@ alwaysApply: true
 | 上線、背景工作、備份 | [observability.md](docs/shared/observability.mdc) | 出事沒人知道、排程跑兩次、備份還原不了 |
 | 拆 commit | [commit-split.md](docs/shared/commit-split.mdc) | 出事時無法單獨回退 |
 | 信任模式（自己 commit、開 PR、merge） | [trust-ladder.md](docs/shared/trust-ladder.mdc) | one-way door 被當成可以自己做、沒有獨立驗證就 merge |
+| 平行開發（多個 agent / session、worktree） | [parallel-work.md](docs/shared/parallel-work.mdc) | 兩邊互等對方 merge、版本號與 migration 衝突 |
 | 整夜執行（todos.md、`overnight.mjs`） | [overnight.md](docs/shared/overnight.mdc) | 早上看不到該決定的事、改到使用者的工作目錄 |
 | 奇怪的建置 / 執行問題 | [gotchas/README.md](docs/gotchas/README.mdc)（先看索引，只讀相關主題） | 重踩已知的坑 |
 

@@ -88,7 +88,7 @@ rule/
     │   │   └── plan-docs.md  #   docs/plan/**
     │   ├── docs/             # Detailed guides, read on demand
     │   │   ├── shared/       #   pre-commit-review, commit-split, money-and-time,
-    │   │   │                 #   idempotency-and-locking, rules-maintenance, ai-agent-security, observability, trust-ladder, overnight
+    │   │   │                 #   idempotency-and-locking, rules-maintenance, ai-agent-security, observability, trust-ladder, overnight, parallel-work
     │   │   ├── gotchas/      #   Lessons learned: README index + one file per topic (≤150 lines)
     │   │   ├── backend/      #   api-conventions, migration, audit-log, dev-server-testing,
     │   │   │                 #   file-handling, web-security, points-and-rewards

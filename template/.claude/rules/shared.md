@@ -43,6 +43,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 
 1. **開始任何會修改檔案的工作前**：`git fetch` → `git status -sb`；顯示 `behind N` → **先停下來回報使用者**（列出 `git log HEAD..origin/<branch>`），不要在舊的基礎上開工（🛡️ session 開始時由 [check-remote-on-start.mjs](../hooks/check-remote-on-start.mjs) 自動 fetch，落後就提醒）
 2. **push 前**：再 `git fetch` 一次；`behind N` → 先合併、解決衝突、重跑驗證再 push；❌ 不可 force push
+3. **多個 agent / session 同時改**：開工不用等，merge 才排隊；版本號、CHANGELOG 版本、lockfile、migration 留到 merge / 發版時才決定；要等對方就直接講（不能互傳訊息就回報使用者），每次等待都有時限；❌ 兩邊互等（[parallel-work.md](../docs/shared/parallel-work.md)）
 
 ### Commit 前置作業與 Code Review（MANDATORY）
 

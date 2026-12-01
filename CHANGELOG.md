@@ -6,8 +6,17 @@
 - **MINOR**：新增規則、hook、檢查（已套用的專案可選擇合併）
 - **PATCH**：修正錯誤、文字修正
 
-範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
+範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（`[Unreleased]` 不算；🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
+feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 release PR 把 `[Unreleased]` 改成版本號。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
+
+## [Unreleased]
+
+### Added
+
+- **平行開發的規則**（`rules/shared.md`「與遠端同步」第 3 點、新增 `docs/shared/parallel-work.md`，CLAUDE.md 必讀表加一列）：開工不用等，merge 才排隊；一個工作一個分支與 worktree；版本號、CHANGELOG 版本、lockfile、migration 留到 merge / 發版時才決定；要等對方就直接講，不能互傳訊息就回報使用者；每次等待都有時限
+  - 起因：2026-12-01 這個 repo 的兩個 session 各自在 feature 分支升版號，衝突躲不掉，又都在等對方先 merge，互相卡住，是使用者發現才解開
+  - 這個 repo 本身也改成同樣的流程：feature 分支只寫 `[Unreleased]`，發版另開 release PR
 
 ## [1.27.0] - 2026-12-01
 
