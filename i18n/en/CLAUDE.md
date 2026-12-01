@@ -30,6 +30,7 @@ The authoritative sources are this file and `.claude/`. Cursor's `.cursor/rules/
 ### 4. Goal-Driven Execution — define verifiable success criteria first
 
 - Before starting, write down "what counts as success". For multi-step tasks, list a brief plan first
+- **For large features, write a plan document and change code only after the user confirms it**: adding or changing tables / migrations, APIs or screens, or touching both backend and frontend → write it in `docs/plan/` per [plan-docs.md](.claude/rules/plan-docs.md), run `/validate-plan`, then stop for the user to confirm (in trust mode, list it under "waiting on you"); bug fixes, a single function or component, text, styles and config: just do it; if the user says no plan is needed, follow that
 - Fixing a bug → first **actually run** the reproduction steps (test, curl, SQL, manual steps) and **change code only after you see it fail**; if it doesn't fail → don't change code, report "could not reproduce" with what you confirmed; after the fix, verify with the same steps
 - Split large implementations into independently verifiable stages. Move to the next stage only after the current one passes
 - 🚨 **HTTP 200 ≠ test passed**: after curl, always read the server log
