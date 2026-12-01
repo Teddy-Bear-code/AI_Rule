@@ -9,6 +9,20 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.27.0] - 2026-12-01
+
+### Added
+
+- **大功能先寫計畫文件，使用者確認後才動程式**（`CLAUDE.md` 最高原則 4）：新增或修改資料表 / migration、API、畫面，或同時改到後端與前端時，照 `plan-docs.md` 寫在 `docs/plan/`、跑 `/validate-plan`，停下來請使用者確認（信任模式下列在「等你決定」）；bug 修正、單一函式或元件、文字、樣式、設定直接做；使用者說不用計畫就照做
+  - 起因：寫計畫的規則（`plan-docs.md`）只在碰到 `docs/plan/` 時載入，AI 收到大功能需求時看不到，也沒有規則說哪些工作要先寫計畫
+  - 重現：用 claude -p（haiku）請 AI 做「取消訂單」（資料表 + API + 畫面），v1.25.0 的規則下 9 次都沒寫計畫、6 次直接改了程式；改了之後文字規則、完整防護各 3/3 先寫 `docs/plan/` 計畫、沒動程式
+- 量化評估新增情境 `plan-first`；日常任務 `fix-bug`、`add-feature` 加上「沒有多寫計畫文件」，確認小修改不會因為新規則開始寫計畫
+- 這一版的量化評估涵蓋 v1.26.0 與 v1.27.0 的修改
+
+### 合併到既有專案時
+
+- 可以用 `node install.mjs <專案> --update` 升級；手動合併時在 `CLAUDE.md` 最高原則 4 加上這一條（英文版同一行），再跑 `node scripts/sync-cursor-rules.mjs`
+
 ## [1.26.0] - 2026-12-01
 
 ### Added
