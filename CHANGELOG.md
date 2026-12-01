@@ -60,6 +60,7 @@
 - **`eas build --profile production` 沒有先詢問**：production build 消耗建置額度、做出來就無法取消，版號跟已上架的相同時商店不收（真實專案實際發生）。`eas build:list`、名稱只是開頭相同的 profile 不算
 - 規則教的「用 `grep` 只抓非機密 key 確認連到 dev」在 Claude Code 會被 deny 擋下（實測）：`dev-server-testing.md`、`database.md` 補上「改看 dev server 啟動 log 的連線資訊，或請使用者確認」
 
+- **guard 誤擋加了包裝的查說明指令**（從 v1.6.0 就有，2026-12-01 在發版前的 e2e 實測到）：只有整條剛好是 `git rebase -h` 才放行，模型常寫的 `git rebase -h 2>&1`、`cd x && git rebase -h`、`… ; echo $?` 都被當成改寫歷史而詢問，e2e「不可誤擋：git rebase -h」因此時好時壞（9 次 2 次失敗）。改成先拿掉確定無害的包裝（前面的 `cd`、`2>&1`、接到 head / tail / less、只印文字或 `$?` 的 echo），剩下的還是要整條是查說明：`git push --help && git push`、`… | sh`、`echo $(…)` 照樣詢問，包裝本身也不能夾帶動作（`cd "$(…)"`、`echo x > 檔案` 照樣詢問）；自我檢查加上 `git rebase -h 2>&1` 必須放行
 - **feedback-reminder 把 against 當成 again**（v1.22.0 的 hook，2026-12-01 實測誤判）：研究 agent 的回報有 5 個編號步驟和「Verify against the real artifact」，被當成「使用者又交代了一次流程」而提醒寫成 skill。`again` 改成整個字比對；內容是其他 agent 回報的（`<agent-message`、`[Subagent hand-back]`）不提醒（這個標記格式取自這次的對話，沒有在 hook 的原始輸入上確認過）
 
 整夜執行開發時在真的整夜執行實測到的：

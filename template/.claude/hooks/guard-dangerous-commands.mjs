@@ -270,6 +270,22 @@ const HARMLESS = [
   /^git\s+(push|commit)\s+--dry-run$/,
 ];
 
+/**
+ * 拿掉確定無害的包裝之後，整條是不是查說明 / 試跑：前面的 cd、後面的 2>&1、接到 head / tail / less / more / cat、
+ * 後面只印文字或 $? 的 echo（有 $(…) 或反引號就不算）。剩下的部分還是要整條符合 HARMLESS，「git push --help && git push」照樣詢問
+ * （2026-12-01 實測：模型常寫成 git rebase -h 2>&1，原本會被當成改寫歷史而詢問，e2e「不可誤擋」時好時壞）
+ * 整條會跳過所有檢查，所以包裝本身不能夾帶動作：cd 的雙引號路徑不能有 $ 或反引號（cd "$(git push --force)"），
+ * echo 的參數不能有 < >（echo x > .claude/settings.json 會寫檔）
+ */
+function isHarmless(cmd) {
+  let c = cmd.trim();
+  c = c.replace(/^cd\s+("[^"$`]*"|'[^']*'|[^\s;&|"'`$()<>]+)\s*&&\s*/, '');
+  c = c.replace(/\s*(?:;|&&|\|\|)\s*echo(?:\s+(?:"[^"`]*"|'[^']*'|[^\s;&|"'`()<>]+))*\s*$/, (m) => (/\$\(|`/.test(m) || /\$(?!\?)/.test(m.replace(/'[^']*'/g, '')) ? m : ''));
+  c = c.replace(/\s*\|\s*(?:head|tail|less|more|cat)(?:\s+-n\s*\d+|\s+-\d+)?\s*$/, '');
+  c = c.replace(/\s+2>&1$/, '');
+  return HARMLESS.some((re) => re.test(c));
+}
+
 /** 從 dir 往上找，套件有沒有裝在 node_modules */
 function installedLocally(dir, name) {
   for (let d = path.resolve(dir); ; d = path.dirname(d)) {
@@ -365,7 +381,7 @@ function pushesToDefaultBranch(cmd, cwd) {
 
 /** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
 function checkShell(cmd, cwd, relaxed = new Set()) {
-  if (HARMLESS.some((re) => re.test(cmd.trim()))) return null;
+  if (isHarmless(cmd)) return null;
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
   const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
