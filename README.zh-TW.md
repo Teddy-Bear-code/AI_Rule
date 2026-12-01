@@ -179,7 +179,7 @@ flowchart LR
 ```bash
 # 0. 切到最新的版本 tag：main 可能有還沒發版的修改（CHANGELOG 的 [Unreleased]），直接裝會標成舊版號
 git -C <本 repo 路徑> fetch --tags
-git -C <本 repo 路徑> switch --detach v<最新版本>   # 版本號見 CHANGELOG.md 第一個版本
+git -C <本 repo 路徑> switch --detach $(git -C <本 repo 路徑> describe --tags --abbrev=0 origin/main)   # 最新的版本 tag
 
 # 1. 先看會複製哪些檔案（不寫檔）
 node <本 repo 路徑>/install.mjs <新專案路徑> --dry-run
@@ -248,7 +248,8 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
 每個專案在 `.claude/TEMPLATE_VERSION` 記錄當初套用的範本版本。`--update` 會把專案升級到本機範本 repo 最新的版本 tag，比對三份內容做三方合併：專案當初裝的版本、新版、專案現在的檔案。
 
 ```bash
-git -C <本 repo 路徑> pull --tags                                # 先拿到最新的正式版
+git -C <本 repo 路徑> fetch --tags                               # 先拿到最新的正式版
+git -C <本 repo 路徑> switch --detach $(git -C <本 repo 路徑> describe --tags --abbrev=0 origin/main)   # 用最新版本的 install.mjs
 node <本 repo 路徑>/install.mjs <專案路徑> --update --dry-run   # 預覽（不寫任何檔案）
 node <本 repo 路徑>/install.mjs <專案路徑> --update             # 升級
 node <本 repo 路徑>/install.mjs <專案路徑> --update --continue  # 衝突處理完後收尾

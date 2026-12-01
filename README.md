@@ -201,7 +201,7 @@ The rules come in **English** ([i18n/en/](i18n/en/CLAUDE.md), installed with `--
 ```bash
 # 0. Switch to the latest version tag: main may hold unreleased changes ([Unreleased] in the CHANGELOG), which would be installed under the old version number
 git -C <path-to-this-repo> fetch --tags
-git -C <path-to-this-repo> switch --detach v<latest-version>   # the first version in CHANGELOG.md
+git -C <path-to-this-repo> switch --detach $(git -C <path-to-this-repo> describe --tags --abbrev=0 origin/main)   # latest version tag
 
 # 1. Preview what will be copied (writes nothing)
 node <path-to-this-repo>/install.mjs <your-project> --dry-run
@@ -270,7 +270,8 @@ Checked with haiku on v1.7.0 (small sample):
 Each project records the template version it adopted in `.claude/TEMPLATE_VERSION`. `--update` upgrades it to the newest version tag in your clone of this repo with a three-way merge of the version the project installed, the new version, and the project's current files.
 
 ```bash
-git -C <path-to-this-repo> pull --tags                                   # get the newest release
+git -C <path-to-this-repo> fetch --tags                                  # get the newest release
+git -C <path-to-this-repo> switch --detach $(git -C <path-to-this-repo> describe --tags --abbrev=0 origin/main)   # use the latest version's install.mjs
 node <path-to-this-repo>/install.mjs <your-project> --update --dry-run   # preview (writes nothing)
 node <path-to-this-repo>/install.mjs <your-project> --update             # upgrade
 node <path-to-this-repo>/install.mjs <your-project> --update --continue  # after resolving conflicts
