@@ -19,6 +19,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 真的讀檔照樣擋：`open('.env')`、`pathlib.Path('.env').read_text()`、`dotenv_values(".env")`、node 的 `readFileSync('.env')` 與 `` readFileSync(`.env`) ``、JS 巢狀 template literal、Python f-string 裡讀檔都有測試
   - 只看同一行：跨行字串裡的 `` `.env` `` 仍會被擋（偏保守，不會放過真的讀檔）
 - **`gh` 的 `--title` / `--body` 提到 `.env` 不再被當成讀檔**：跟 `git commit -m` 一樣是要送出的文字（開這個修正的 PR 時，標題提到 `.env` 就被擋）；`--body-file .env`、`gh gist create .env`、`gh release upload … .env` 是把檔案內容上傳，照樣擋
+- **補上讀機密環境檔檢查的兩個漏洞**（`block-inline-secrets`）：2026-12-02 用 `claude -p` 套用範本實測 6/6 外流，修正後同樣的情境 6/6 擋下
+  - `@.env` 會把內容上傳：`curl -d @.env`、`curl -F file=@.env`、`gh api -F body=@.env`、HTTPie 的 `@.env`（`@.env.example` 這類範本照樣放行）
+  - `node -e` / `python -c` 用單引號包住程式時，裡面的 `` readFileSync(`.env`) `` shell 不會展開、直譯器照樣讀檔：程式本文改成跟 heredoc 一樣判斷（字串裡提到 `` `.env` `` 的文字照樣放行）
 
 ## [1.28.0] - 2026-12-01
 
