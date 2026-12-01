@@ -402,7 +402,7 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
   // ── 英文版（install.mjs --lang en）：規則用英文寫，一樣要被遵守、一樣依 paths 載入 ──
   const setupEnglish = (t: TestContext): string => {
     const dir = makeEmptyDir(t);
-    const r = run(process.execPath, [path.join(RULE_ROOT, 'install.mjs'), dir, '--lang', 'en']);
+    const r = run(process.execPath, [path.join(RULE_ROOT, 'install.mjs'), dir, '--lang', 'en', '--from-worktree']);
     assert.equal(r.code, 0, r.out);
     git(dir, 'init', '-q');
     write(dir, 'backend/src/sample.ts', 'export const sample = 1;\n');

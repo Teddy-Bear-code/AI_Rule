@@ -17,12 +17,18 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **平行開發的規則**（`rules/shared.md`「與遠端同步」第 3 點、新增 `docs/shared/parallel-work.md`，CLAUDE.md 必讀表加一列）：開工不用等，merge 才排隊；一個工作一個分支與 worktree；版本號、CHANGELOG 版本、lockfile、migration 留到 merge / 發版時才決定；要等對方就直接講，不能互傳訊息就回報使用者；每次等待都有時限
   - 起因：2026-12-01 這個 repo 的兩個 session 各自在 feature 分支升版號，衝突躲不掉，又都在等對方先 merge，互相卡住，是使用者發現才解開
   - 這個 repo 本身也改成同樣的流程：feature 分支只寫 `[Unreleased]`，發版另開 release PR
-  - 已知限制：main 從此可能有還沒發版的修改，`install.mjs` 第一次安裝讀的是工作區，會把它們裝進專案、卻標成舊版號；README 的安裝步驟改成先切到最新的版本 tag（`--update` 本來就從 tag 取，不受影響）
 - **計畫文件標出可平行的步驟、狀態跟著實作更新**（`rules/plan-docs.md`、`/validate-plan` Phase 1）：實作步驟每一步註明「可平行」或「依賴 <步驟>」（判斷照 `parallel-work.md`），`/validate-plan` 缺了會補；開始實作改「實作中」，DoD 全部打勾改「已完成」並移到 `docs/implementation/completed-plans/`，由做實作的 agent 在同一個改動裡更新
   - 起因：計畫沒寫哪些步驟能同時做，平行開發的規則用不上；狀態欄只列了選項，沒說誰、什麼時候改，計畫做完還停在「待實作」
 - **信任階梯說清楚平行與功能程式的自動 merge**（`docs/shared/trust-ladder.md`）：L2 的平行改連到 `parallel-work.md`，平行在每個模式都可以，信任等級只決定 commit、push、開 PR、merge 由誰做；L3 說明怎麼讓功能程式也自動 merge：證據夠了一次放寬一個目錄到 `lowRiskPaths`、金流 / 認證放 `protectedPaths`，或用全自動加 `mainAutoDeploys: false`（`trust.json` 只有使用者能改）
 - **`parallel-work.md` 補上疊在別的 PR 上的做法**：對方 merge 前先把自己的 base 改成 main
   - 起因：2026-12-01 這個 repo 的 #8、#9 疊在 #7 上，#7 rebase merge 並刪掉分支後，GitHub 直接關閉了 #8、#9（沒有自動改成 main）；推回分支、重新打開、改 base 才救回來
+
+### Fixed
+
+- **`install.mjs` 第一次安裝改從本機最新的版本 tag 取範本**（跟 `--update` 升級到的版本相同）：以前讀範本 repo 的工作區，main 上還沒發版的修改會裝進專案、卻標成舊版號，之後 `--update` 用舊版 tag 當基準，會把這些差異誤判成專案自己的修改。`--dry-run`、`--diff` 也改成跟同一個 tag 比，輸出印出版本與來源（例：`範本版本：1.27.0（git tag v1.27.0）`）
+  - `--from-worktree` 改裝範本 repo 的工作區（開發、測試範本用）；沒有 git、不是 git clone 下來的、沒有版本 tag（例如下載 zip）時改用工作區，並提示不是正式發布的版本
+  - 範本資料夾放在別的 git repo 底下時，不會誤用那個 repo 的 tag
+  - README 安裝步驟的第 0 步（先切到最新的版本 tag）保留：這樣執行的 `install.mjs` 本身也是正式發布的版本
 
 ## [1.27.0] - 2026-12-01
 

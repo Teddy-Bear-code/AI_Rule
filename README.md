@@ -211,6 +211,8 @@ node <path-to-this-repo>/install.mjs <your-project> --lang en   # English rules
 node <path-to-this-repo>/install.mjs <your-project>             # Traditional Chinese (default)
 ```
 
+`install.mjs` installs the newest version tag in your clone (the same version `--update` upgrades to) and prints which one, so unreleased changes on `main` never reach your project even if you skip step 0. Without git, outside a git clone, or with no version tags (e.g. a zip download), it falls back to the folder's current files and says so. `--from-worktree` installs this repo's working tree instead (for developing the template).
+
 Then, inside your project:
 
 1. **Fill in project-specific content** — search for `【填寫` and complete each item ([worked example](examples/fill-in-example.md) for a fictional project):
@@ -286,7 +288,7 @@ node <path-to-this-repo>/install.mjs <your-project> --update --continue  # after
 | You deleted it, or the template removed it | Nothing is added back or deleted — it is listed for you to decide |
 
 - The project must be a git repo with a clean working tree, so you can review the result with `git diff` and roll it back with git
-- Both versions come from git tags, never from this repo's working tree, so unreleased changes never reach your projects (`--from-worktree` tests an unreleased version)
+- Both versions come from git tags (as does a fresh install), never from this repo's working tree, so unreleased changes never reach your projects (`--from-worktree` tests an unreleased version)
 - Conflicts never write `<<<<<<<` markers into the real file: a broken `settings.json` or hook would silently switch the guardrails off. Fix the files in `.template-update/files/` (delete one to keep your version), then `--continue` checks for leftover markers, valid JSON and valid `.mjs` syntax before moving them into place. `.claude/TEMPLATE_VERSION` only changes once every conflict is resolved; `--abort` gives up
 - JSON files that both sides changed are never merged silently — you confirm the merged result
 - Afterwards it regenerates `.cursor/rules` and runs the guardrail self-check; the language is detected from the project's `CLAUDE.md`
@@ -336,7 +338,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 | `tests/check-review.test.ts` | An AI agent (Claude Code, Cursor) needs a 6-aspect review record matching the staged content before committing code; human and docs-only commits pass, changed content needs a new review, works in worktrees, and the check itself is protected |
 | `tests/check-guardrails.test.ts` | The self-check catches every way of silently breaking a hook (syntax error, crash, timeout, emptied, too broad, unregistered file); project rules work, and a broken rules file never disables the built-in ones; pre-commit blocks both |
 | `tests/i18n.test.ts` | The English rules match the Chinese ones line by line (headings, lists, tables, links, placeholders, `paths`), no Chinese left; `--lang en` installs English rules, generates English `.cursor/rules`, and passes the sync check and the guardrail self-check |
-| `tests/install.test.ts` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings) |
+| `tests/install.test.ts` | Dry run, full copy, no overwrite, warnings when key files are skipped, version marker, `--diff` (writes nothing, ignores line endings); installs the newest version tag by default (not unreleased changes, keeps the executable bit, English skips the generated `.cursor/`), `--from-worktree`, falls back to the working tree with a notice when there is no tag |
 | `tests/update.test.ts` | `--update` against a throwaway template repo with version tags: replaces unchanged files, keeps yours, merges both (keeps CRLF), stages conflicts without touching the file or the version, `--continue` rejects leftover markers / broken JSON / broken `.mjs`, `--abort`, never re-adds or deletes files, refuses a dirty or non-git project, installs only tagged releases, detects the language; with the real template it regenerates `.cursor/rules` and passes the guardrail self-check |
 | `tests/rules-consistency.test.ts` | Rules match the code & settings: links resolve, `paths` hit real files, no orphan docs, numbers consistent, every FORBIDDEN command is asked in both Bash and PowerShell, secret files denied but `.env.example` allowed, version = CHANGELOG, fill-in example covers every placeholder file |
 | `tests/e2e/claude.e2e.ts` | Real session: hook auto-sync, text rules followed, hook / deny / ask still block when text rules fail (incl. PowerShell and `.env.staging`), the AI stops instead of editing when the branch is behind the remote, guardrail files can't be changed without asking (Edit / Write / Bash / `core.hooksPath`), `paths`-based loading |

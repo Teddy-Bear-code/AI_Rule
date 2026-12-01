@@ -4,15 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { exists, git, gitAvailable, listFiles, makeEmptyDir, read, remove, RULE_ROOT, runNode, sync, TEMPLATE, write } from './helpers.ts';
+import { exists, git, gitAvailable, initRepo, listFiles, makeEmptyDir, makeRuleRepo, read, release, remove, RULE_ROOT, runNode, sync, TEMPLATE, write } from './helpers.ts';
 
 const skip = gitAvailable() ? false : '需要 git';
-
-function initRepo(dir: string): void {
-  for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.name', 't'], ['config', 'user.email', 't@example.invalid'], ['config', 'core.autocrlf', 'false'], ['config', 'commit.gpgsign', 'false']]) {
-    git(dir, ...args);
-  }
-}
 
 function commitAll(dir: string, message: string): void {
   git(dir, 'add', '-A');
@@ -20,31 +14,7 @@ function commitAll(dir: string, message: string): void {
   assert.equal(r.code, 0, r.out);
 }
 
-/** 改範本（內容 null ＝ 刪掉）、commit、打 v<版本> tag。路徑含 template/ 或 i18n/en/ 前綴 */
-function release(repo: string, version: string, changes: Record<string, string | null> = {}, { executable = [] }: { executable?: string[] } = {}): void {
-  for (const [rel, content] of Object.entries({ ...changes, 'template/.claude/TEMPLATE_VERSION': `${version}\n` })) {
-    if (content === null) remove(repo, rel);
-    else write(repo, rel, content);
-  }
-  git(repo, 'add', '-A');
-  for (const rel of executable) git(repo, 'update-index', '--chmod=+x', rel);
-  const r = git(repo, 'commit', '-q', '-m', `v${version}`);
-  assert.equal(r.code, 0, r.out);
-  git(repo, 'tag', `v${version}`);
-}
-
-/** 假的範本 repo：放 install.mjs 與 lib/update.mjs，範本內容發布成 v1.0.0 */
-function makeRuleRepo(t: TestContext, files: Record<string, string | null>): string {
-  const repo = makeEmptyDir(t);
-  fs.copyFileSync(path.join(RULE_ROOT, 'install.mjs'), path.join(repo, 'install.mjs'));
-  fs.mkdirSync(path.join(repo, 'lib'));
-  fs.copyFileSync(path.join(RULE_ROOT, 'lib', 'update.mjs'), path.join(repo, 'lib', 'update.mjs'));
-  initRepo(repo);
-  release(repo, '1.0.0', files);
-  return repo;
-}
-
-/** 用範本 repo 目前的內容安裝一個專案並 commit（模擬「當初安裝的專案」） */
+/** 用範本 repo 最新的版本 tag 安裝一個專案並 commit（模擬「當初安裝的專案」） */
 function installProject(t: TestContext, repo: string, ...args: string[]): string {
   const dir = makeEmptyDir(t);
   const r = runNode(path.join(repo, 'install.mjs'), [dir, ...args]);
