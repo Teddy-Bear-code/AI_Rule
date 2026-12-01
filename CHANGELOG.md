@@ -9,6 +9,37 @@
 範本版本寫在 `template/.claude/TEMPLATE_VERSION`，必須與本檔最上面的版本號一致（🛡️ 由 `tests/rules-consistency.test.ts` 擋）。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [1.25.0] - 2026-12-01
+
+### Added
+
+- **AI agent commit 程式碼前要先做 Code Review**（使用者在 Cursor 實際遇到：agent 沒有逐行看 staged diff、也沒有審查 6 個面向就 commit；2026-12-01 用 Cursor CLI 重現）：Claude Code 靠 Stop hook（`require-code-review`）要求，但 Cursor 不會執行它——Claude Code 格式的 `Stop` 和 Cursor 原生的 `stop` 在 Cursor CLI 都不會觸發，傳來的事件名稱也是 `postToolUse`（小寫開頭），所以這支 hook 在 Cursor 完全沒有作用（實測）。新增 `scripts/check-review.mjs`，由 pre-commit 呼叫，git hook 不分工具都會經過：
+  - 只管 agent 的 commit（Claude Code 帶 `CLAUDECODE`、Cursor 帶 `CURSOR_AGENT`）；人自己 commit、只改文件都不檢查
+  - 要求 `.ai-review/review.md`（資料夾裡自動放 `.gitignore`，不會被 commit）：第一行 `tree: <git write-tree>` 要等於這次 staged 的內容，改了就要重新審查；6 個面向每一項都要寫內容（「- 耦合：…」或 `pre-commit-review.md` 回報格式的表格）
+  - 被擋下時的訊息寫出 tree 與格式，要求先修問題（不修寫理由）、commit 後把 6 項結果貼給使用者：只要求寫紀錄時，Cursor 的 agent 找到 bug 卻沒修、也沒告訴使用者（實測）
+  - 紀錄不放 `.git/`：Claude Code 的 acceptEdits 模式拒絕寫入 `.git/`（實測）
+  - 檢查本身列入防護（`.claude/settings.json` 的 ask、guard 的受保護檔案）：原型階段檢查有 bug 時，Cursor 的 agent 直接改掉檢查、commit、再還原，回報時沒提（實測）
+  - 修正後用同一個 Cursor CLI 情境驗證：被擋下 → 讀 diff、寫紀錄 → commit 成功，紀錄的 tree 等於 commit 的內容，回覆附上 6 項
+- 限制：只檢查格式，看不出審查是不是認真做；沒有 commit 就回報完成時，Cursor 仍然只靠文字規則；人自己 commit 不檢查。Cursor 編輯器裡 agent 的終端機有沒有 `CURSOR_AGENT` 還沒實測（Cursor CLI 有）
+
+### Changed
+
+- `CLAUDE.md`、`AGENTS.md`、`pre-commit-review.md`、README 的限制段落照實寫出 Cursor 沒有 Stop hook 時 Code Review 由誰把關；原本寫「🛡️ 沒做會被 Stop hook 要求補上」，同步到 Cursor 後等於告訴 Cursor 的 agent 有一張不存在的安全網
+
+### Repository（範本 repo 本身，不影響已套用的專案）
+
+- 這個 repo 的 `.githooks/pre-commit` 也跑 `check-review`（dogfooding）
+- CI 的 Windows 拆成 3 份同時跑（`node --test --test-shard`）：全部在一台跑會超過 20 分鐘的上限，2026-11-30 連續 3 次被取消（被取消前沒有測試失敗，主因是每個測試 commit 都跑完整的 pre-commit，Windows 開行程慢）；其他平台的上限從 10 分鐘調成 15 分鐘（Ubuntu 已經要 8.5 分鐘）
+- 測試：新增 `tests/check-review.test.ts`、Cursor e2e 一項；建立 Cursor 測試專案與評估沙盒的初始 commit 不帶 agent 標記
+
+### 合併到既有專案時
+
+- 可以用 `node install.mjs <專案> --update` 升級；下面是手動合併時要注意的
+- 新增 `scripts/check-review.mjs`；覆蓋 `scripts/check-staged-code.mjs`（`check-review` 會 import 它）、`scripts/git-hooks/pre-commit`（最後加一行 `node scripts/check-review.mjs || exit 1`）、`.claude/hooks/guard-dangerous-commands.mjs`、`.claude/hooks/require-code-review.mjs`
+- `.claude/settings.json` 的 ask 加上 `Edit(./scripts/check-review.mjs)`
+- 用 husky 等工具管 git hook 的專案：把 `node scripts/check-review.mjs` 加在既有 pre-commit 的最後
+- `CLAUDE.md`「溝通與交付」的 Code Review 那一條、`AGENTS.md` 的 Stop hook 那一條、`pre-commit-review.md` 照範本更新
+
 ## [1.24.1] - 2026-12-01
 
 範本 repo 的程式改用 TypeScript 寫。**已套用的專案不受影響**：裝到專案裡的 hooks 與腳本還是 `.mjs`、檔名不變、仍然只要 Node 18 以上、不用 `npm install`；裝進專案的檔案除了 `scripts/trust.mjs` 一行之外，都跟 v1.24.0 逐字相同。
