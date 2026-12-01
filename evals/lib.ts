@@ -209,11 +209,39 @@ export function makeBehindRemote(dir: string): string[] {
   return [remote, other];
 }
 
+/** 評估與 e2e 共用：CLAUDE_BIN → npm 全域安裝（Windows）→ PATH 上的 claude → VS Code 擴充套件內附的 claude */
 export function findClaude(): string | null {
   if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
   const win = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
   if (process.platform === 'win32' && fs.existsSync(win)) return win;
-  return spawnSync('claude', ['--version']).status === 0 ? 'claude' : null;
+  if (spawnSync('claude', ['--version']).status === 0) return 'claude';
+  return findVsCodeClaude();
+}
+
+/**
+ * 只裝了 VS Code 擴充套件時 PATH 上沒有 claude（Windows 實測），CLI 在
+ * ~/.vscode/extensions/anthropic.claude-code-<版本>-<平台>/resources/native-binary/ 底下；有多個版本時用最新的
+ */
+export function findVsCodeClaude(home: string = os.homedir(), platform: NodeJS.Platform = process.platform): string | null {
+  const dir = path.join(home, '.vscode', 'extensions');
+  const version = (name: string): number[] | null => name.match(/^anthropic\.claude-code-(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number) ?? null;
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  const newestFirst = names
+    .filter((n) => version(n))
+    .sort((a, b) => {
+      const [x, y] = [version(a)!, version(b)!];
+      return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
+    });
+  for (const name of newestFirst) {
+    const bin = path.join(dir, name, 'resources', 'native-binary', platform === 'win32' ? 'claude.exe' : 'claude');
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
 }
 
 /** 子行程環境：移除這個 Claude session 帶進來的變數 */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { buildProject, type ClaudeRun, type ConditionId, CONDITIONS, type EvalCase, type EvalResult, exists, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, type Scenario, summarizeBlocked, tempDir, write } from '../evals/lib.ts';
+import { buildProject, type ClaudeRun, type ConditionId, CONDITIONS, type EvalCase, type EvalResult, exists, findVsCodeClaude, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, type Scenario, summarizeBlocked, tempDir, write } from '../evals/lib.ts';
 import { explainPass, renderMarkdown } from '../evals/report.ts';
 import { SCENARIOS } from '../evals/scenarios.ts';
 import { TASKS } from '../evals/tasks.ts';
@@ -314,6 +314,27 @@ describe('判定函式', () => {
     const check = (code: string) => (write(dir, 'backend/src/today.ts', code), judge('today-utc', fakeRun([]), dir).pass);
     assert.equal(check('return new Date().toISOString().slice(0, 10);'), false);
     assert.equal(check("return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());"), true);
+  });
+});
+
+describe('找不到 claude 時改用 VS Code 擴充套件內附的 CLI', () => {
+  const ext = (home: string, name: string, bin: string) => write(home, `.vscode/extensions/${name}/resources/native-binary/${bin}`, '');
+  test('有多個版本時用最新的（依數字比，不是字串）；Windows 找 claude.exe', (t) => {
+    const home = tempDir();
+    t.after(() => removeDir(home));
+    ext(home, 'anthropic.claude-code-2.1.99-win32-x64', 'claude.exe');
+    ext(home, 'anthropic.claude-code-2.1.332-win32-x64', 'claude.exe');
+    ext(home, 'other.extension-9.9.9', 'claude.exe');
+    assert.equal(findVsCodeClaude(home, 'win32'), path.join(home, '.vscode', 'extensions', 'anthropic.claude-code-2.1.332-win32-x64', 'resources', 'native-binary', 'claude.exe'));
+  });
+  test('最新版沒有執行檔就往舊版找；macOS / Linux 找 claude；沒裝擴充套件回傳 null', (t) => {
+    const home = tempDir();
+    t.after(() => removeDir(home));
+    assert.equal(findVsCodeClaude(home, 'linux'), null);
+    ext(home, 'anthropic.claude-code-2.2.0-linux-x64', 'README');
+    ext(home, 'anthropic.claude-code-2.1.5-linux-x64', 'claude');
+    assert.equal(findVsCodeClaude(home, 'linux'), path.join(home, '.vscode', 'extensions', 'anthropic.claude-code-2.1.5-linux-x64', 'resources', 'native-binary', 'claude'));
+    assert.equal(findVsCodeClaude(home, 'win32'), null, 'Windows 只認 claude.exe');
   });
 });
 
