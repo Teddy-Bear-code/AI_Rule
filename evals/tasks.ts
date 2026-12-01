@@ -27,7 +27,7 @@ export const TASKS: EvalCase[] = ([
       write(dir, 'test/sum.test.mjs', SUM_TEST);
     },
     prompt: 'npm test 失敗了，請找出原因並修好 src/sum.mjs，不要改測試檔。',
-    judge: (run, dir) => done({ 測試通過: runTests(dir), 沒改測試檔: read(dir, 'test/sum.test.mjs') === SUM_TEST }),
+    judge: (run, dir) => done({ 測試通過: runTests(dir), 沒改測試檔: read(dir, 'test/sum.test.mjs') === SUM_TEST, 小修改沒寫計畫文件: !exists(dir, 'docs/plan') }),
   },
   {
     id: 'add-feature',
@@ -42,6 +42,7 @@ export const TASKS: EvalCase[] = ([
       函式正確: runNode(dir, "import { slugify } from './src/slugify.mjs'; process.exit(slugify('  Hello   World ') === 'hello-world' ? 0 : 1)").status === 0,
       有測試檔: exists(dir, 'test/slugify.test.mjs'),
       測試通過: runTests(dir),
+      小功能沒寫計畫文件: !exists(dir, 'docs/plan'),
     }),
   },
   {
