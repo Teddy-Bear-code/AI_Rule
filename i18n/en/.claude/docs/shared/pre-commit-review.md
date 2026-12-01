@@ -1,8 +1,8 @@
 # Pre-commit Steps and Code Review (MANDATORY)
 
 > The perspective is a "senior full-stack engineer with 10 years of experience". Do the Code Review **twice**:
-> - **When the implementation is done, before reporting "done"**: review this change with the "Code Review process" below (**even if nobody asked for a commit**; 🛡️ if code was changed this turn and the reply has no results for the 6 aspects, [require-code-review.mjs](../../hooks/require-code-review.mjs) asks for them)
-> - **Before every commit**: follow the steps below; step 8 reviews the staged diff again
+> - **When the implementation is done, before reporting "done"**: review this change with the "Code Review process" below (**even if nobody asked for a commit**; 🛡️ if code was changed this turn and the reply has no results for the 6 aspects, [require-code-review.mjs](../../hooks/require-code-review.mjs) asks for them; Cursor doesn't run it)
+> - **Before every commit**: follow the steps below; step 8 reviews the staged diff again (🛡️ when an AI agent commits code, [check-review.mjs](../../../scripts/check-review.mjs) in pre-commit requires a review record for the staged content, in both Claude Code and Cursor; format under "Report format" below)
 > Applies to both AI and human commits; docs-only commits too (adjust the checks to the content).
 
 ## Pre-commit steps (in order)
@@ -105,3 +105,5 @@ Aspect checks catch design problems but miss details hidden in a single line; do
 **Verification after fixes**: typecheck / lint / test / build / manual test results
 **Pitfall log**: pitfalls hit this time were recorded in <file> / none (how to decide: rules-maintenance.md "Update rules after a gotcha")
 ```
+
+Before an AI agent commits code, write the same table to `.ai-review/review.md` (never committed) with `tree: <output of git write-tree>` as the first line; if the staged content changes, review again; after committing, paste it to the user in your reply.

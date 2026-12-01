@@ -5,6 +5,7 @@
 # 3. 防護 hook 是否還能執行、判斷正確（改壞了 Claude Code 會放行所有指令，而且沒有錯誤訊息）
 # 4. .claude 與 .cursor 是否同步、規則檔有沒有超過大小上限或含控制字元、.mdc 有沒有被手動改過
 # 5. .claude/trust.json 格式正確；有設 checkCommand 就跑一次（Cursor 不會執行 Stop hook，這裡是它的檢查關卡）
+# 6. AI agent commit 程式碼前，有沒有對這次 staged 的內容做 Code Review（同樣因為 Cursor 不會執行 Stop hook）
 #
 # 啟用（每個 clone 設一次）：git config core.hooksPath scripts/git-hooks
 # 專案已經用 husky 等工具時，改成把下面的 node 指令加進既有的 pre-commit。
@@ -39,3 +40,6 @@ if git diff --cached --name-only | grep -qE '^(CLAUDE\.md|\.claude/(rules|docs|s
     exit 1
   fi
 fi
+
+# 放最後：前面的檢查擋下時會改內容，審查要對最後 commit 的內容做
+node scripts/check-review.mjs || exit 1

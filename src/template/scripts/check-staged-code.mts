@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOW_MARKER = 'code-check:allow';
 // 文件裡的範例不是程式碼：逐行規則不看這些檔案（只看路徑的 build-artifacts 照常）
-const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
+export const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 
 export interface CodeRule {
   id: string;

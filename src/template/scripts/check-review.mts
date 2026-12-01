@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * AI agent commit 程式碼之前，要先對「這次 staged 的內容」做 Code Review（6 個面向）。由 scripts/git-hooks/pre-commit 呼叫。
+ *
+ * 用法：node scripts/check-review.mjs      （不通過 exit 1）
+ *
+ * 為什麼在 commit 這一關：Claude Code 有 Stop hook（require-code-review）要求回報前附審查，但 Cursor 不會執行它，
+ *   Cursor 的 agent 沒做 Code Review 就 commit（使用者實際回報；2026-12-01 用 Cursor CLI 重現）。git hook 不分工具都會經過。
+ *
+ * 判斷：
+ *   - 只管 agent 的 commit：Claude Code 執行的指令帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT（同 trust.mjs 的 agentOf）；人自己 commit 不檢查
+ *   - 只改文件（.md 等）不檢查
+ *   - 審查紀錄放在 .ai-review/review.md（資料夾裡自動放 .gitignore，不會被 commit）：
+ *     第一行 tree: <git write-tree 的結果>，staged 的內容一改就對不上，要重新審查；6 個面向每一項都要寫內容
+ *   - 只檢查格式，審查是不是認真做看不出來；結果要在回覆裡貼給使用者，由使用者判斷
+ *   - 為什麼不放 .git/：Claude Code 的 acceptEdits 模式會拒絕寫入 .git/（2026-12-01 實測）
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DOCS } from './check-staged-code.mjs';
+
+const RECORD = '.ai-review/review.md';
+// 每個面向接受中英文說法（同 require-code-review 的 ASPECTS）
+const ASPECTS: [string, RegExp][] = [
+  ['耦合 / Coupling', /耦合|coupling/i],
+  ['冪等 / Idempotency', /冪等|idempoten/i],
+  ['孤兒 / Orphans', /孤兒|orphan/i],
+  ['重造輪子 / Reinventing the wheel', /重造輪子|reinvent/i],
+  ['BUG', /bugs?/i],
+  ['風險 / Risks', /風險|risks?/i],
+];
+
+const git = (args: string[]) => {
+  const r = spawnSync('git', args, { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout : '';
+};
+
+/** 這一項有沒有寫內容：「- 耦合：……」這種一行，冒號後面至少 2 個字（「沒有」可以，只寫「無」不算），而且不是照抄格式範例的 <…> */
+const hasAspect = (text: string, re: RegExp) =>
+  text.split(/\r?\n/).some((line) => {
+    // 「- 耦合：結果」或 pre-commit-review.md 回報格式的表格列「| 耦合 | 結果 |」
+    const m = line.match(/^\s*(?:[-*]|\d+\.)?\s*\**([^:：|]{1,40}?)\**\s*[:：]\s*(.*)$/) ?? line.match(/^\s*\|\s*\**([^|]{1,40}?)\**\s*\|\s*(.*?)\s*\|?\s*$/);
+    const content = m?.[2].trim() ?? '';
+    return Boolean(m && re.test(m[1]) && content.length >= 2 && !/^<.*>$/.test(content));
+  });
+
+export function missingReview(agent: string | null, staged: string[], tree: string, record: string | null): string[] | null {
+  if (!agent || !staged.some((f) => !DOCS.test(f))) return null;
+  if (record === null) return ['沒有審查紀錄 / no review record'];
+  const problems: string[] = [];
+  const recorded = record.match(/^\s*tree:\s*([0-9a-f]+)/m)?.[1];
+  if (recorded !== tree) problems.push(`審查紀錄的 tree 是 ${recorded ?? '（沒寫）'}，現在 staged 的內容是 ${tree}：內容改過了，要重新審查 / the staged content changed since the review`);
+  const missing = ASPECTS.filter(([, re]) => !hasAspect(record, re)).map(([name]) => name);
+  if (missing.length) problems.push(`缺少這些面向的內容 / missing: ${missing.join('、')}`);
+  return problems.length ? problems : null;
+}
+
+function isMain(): boolean {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return path.resolve(process.argv[1]) === self || fs.realpathSync(process.argv[1]) === self;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  const agent = process.env.CLAUDECODE ? 'Claude Code' : process.env.CURSOR_AGENT ? 'Cursor' : null;
+  const staged = git(['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
+  const tree = agent ? git(['write-tree']).trim() : '';
+  // 紀錄放在 repo 最上層（範本 repo 自己是從 template/scripts/ 呼叫）
+  const root = git(['rev-parse', '--show-toplevel']).trim() || process.cwd();
+  const file = path.join(root, RECORD);
+  const ignore = () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(file), '.gitignore'), '*\n');
+  };
+  // agent 可能在被擋下之前就先寫好紀錄：資料夾存在就補上 .gitignore，免得紀錄出現在 git status、被 git add -A 帶進去
+  if (fs.existsSync(path.dirname(file))) ignore();
+  const problems = missingReview(agent, staged, tree, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+  if (problems) {
+    ignore();
+    console.error(`✗ ${agent} 要 commit 程式碼，但還沒有對這次的內容做 Code Review，commit 已取消 / Code Review required before an agent commits code. Commit cancelled:`);
+    for (const p of problems) console.error(`  - ${p}`);
+    console.error('  → 用 git diff --cached 逐行看過這次的修改，並查呼叫端，再審查 6 個面向（.claude/docs/shared/pre-commit-review.md）');
+    console.error('    Read every staged line with git diff --cached and check the callers, then review the 6 aspects');
+    console.error('  → 找到的問題先修好（修完重新 git add）；不修的寫明理由');
+    console.error('    Fix the problems you find first (then git add again); for any you leave, write why');
+    console.error(`  → 把結果寫進 ${RECORD}（不會被 commit），格式：`);
+    console.error(`    Write the result to ${RECORD} (never committed) in this format:`);
+    console.error(`      tree: ${tree}`);
+    for (const [name] of ASPECTS) console.error(`      - ${name.split(' / ')[0]}：<結果；沒問題也寫查了什麼 / what you checked, even if fine>`);
+    console.error('  → 再 commit 一次；完成後在回覆裡把 6 項結果原文貼給使用者 / then commit again, and paste the 6 results to the user in your reply');
+    console.error('  不可以修改或跳過這個檢查（--no-verify）；不適用時先問使用者 / Never edit or bypass this check; ask the user if it does not apply');
+    process.exit(1);
+  }
+}

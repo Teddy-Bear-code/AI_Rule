@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOW_MARKER = 'code-check:allow';
 // 文件裡的範例不是程式碼：逐行規則不看這些檔案（只看路徑的 build-artifacts 照常）
-const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
+export const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 
 /** 內建規則。file：只看路徑；line：看新增的每一行（files 限定副檔名，when 限定檔案內容） */
 export const BUILTIN = [

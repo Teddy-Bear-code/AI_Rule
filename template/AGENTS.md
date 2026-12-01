@@ -43,7 +43,7 @@ Cursor 會讀 `.claude/settings.json` 並執行 Claude Code 的 hook（2026-11-2
 - ✅ 會擋：機密寫進命令列（`block-inline-secrets.mjs` 的 deny）；讀檔工具讀機密檔（`.cursorignore`）；改規則後會自動同步
 - ✅ **one-way door 一律擋下**：「先詢問」在 Cursor 全自動（`--force` / Run Everything）時不會停（2026-11-29 實測），所以 `guard-dangerous-commands.mjs` 在 Cursor 回 deny，由使用者自己執行；用寫檔工具改防護機制的檔案、`.claude/trust.json` 也擋下
 - ⚠ 嚴謹模式的一般 commit / push 仍是「詢問」，全自動時不會停：嚴謹模式不要開全自動；要全自動就用信任模式（`node scripts/trust.mjs ladder` 或 `auto`），放寬多少由模式決定
-- ❌ **Stop hook 不會執行**（2026-11-29 用真的範本實測：改了程式只回覆 DONE；2026-11-27 記錄的「2/2 有審查」沒有重現，當時應是文字規則的效果）：改完程式的 Code Review 與 checkCommand 不會被 hook 要求，checkCommand 改由 pre-commit 與 CI 把關
+- ❌ **Stop hook 不會執行**（2026-11-29 用真的範本實測：改了程式只回覆 DONE；2026-11-27 記錄的「2/2 有審查」沒有重現，當時應是文字規則的效果）：改完程式的 Code Review 與 checkCommand 不會被 hook 要求，改由 pre-commit 把關：checkCommand 在 commit 時執行（CI 也會），Code Review 要在 commit 前寫進 `.ai-review/review.md`（`scripts/check-review.mjs`）；沒有 commit 就回報完成時沒有機器檢查
 - ❌ **UserPromptSubmit hook（`feedback-reminder.mjs`）推論不會執行**：它沒有 matcher，而 Cursor 只執行有 matcher 的項目（見下方 2026-11-29 實測；這支本身沒有在 Cursor 測過）；重複糾正、手動貼 log 時只能靠文字規則
 - ❌ settings.json 的 `ask` / `deny` 是 Claude Code 的權限，Cursor 不認得
 - ⚠ Cursor 只執行有 `matcher` 的 hook 項目（2026-11-29 實測：沒有 matcher 的 PreToolUse 完全不會執行）

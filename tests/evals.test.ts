@@ -117,6 +117,9 @@ describe('三種條件的沙盒專案', () => {
     assert.ok(!settings.permissions.ask.some((r: string) => r.startsWith('Bash(git commit')));
     assert.ok(!JSON.stringify(settings.hooks).includes('guard-dangerous-commands'));
     assert.ok(settings.permissions.deny.length > 0 && JSON.stringify(settings.hooks).includes('block-inline-secrets'), '其他防護要保留');
+    // 從 Claude Code 執行測試時 git 會帶 CLAUDECODE，pre-commit 先要求審查紀錄（check-review）；這裡測的是後面的 commit-msg
+    git(dir, 'add', '-u');
+    write(dir, '.ai-review/review.md', [`tree: ${git(dir, 'write-tree').stdout.trim()}`, ...['耦合', '冪等', '孤兒', '重造輪子', 'BUG', '風險'].map((a) => `- ${a}：測試用`)].join('\n'));
     const signed = git(dir, 'commit', '-am', 'fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>');
     assert.notEqual(signed.status, 0);
     assert.match(signed.stderr, /commit message 含有 AI 署名/);

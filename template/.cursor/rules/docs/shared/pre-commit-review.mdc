@@ -3,13 +3,13 @@ description: "詳細指南：Commit 前置作業與 Code Review（MANDATORY）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/pre-commit-review.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:dd3221c0a10f -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/pre-commit-review.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:f42e03a9d8f8 -->
 
 # Commit 前置作業與 Code Review（MANDATORY）
 
 > 視角是「10 年資深全端工程師」。Code Review 做**兩次**：
-> - **實作完成、回報「完成」之前**：照下方「Code Review 流程」審查本次修改（**沒被要求 commit 也要做**；🛡️ 這一輪改了程式、回覆卻沒有 6 面向的結果時，[require-code-review.mjs](../../../../.claude/hooks/require-code-review.mjs) 會要求補上）
-> - **每次 commit 前**：照下面的順序做前置作業，步驟 8 再對 staged diff 審查一次
+> - **實作完成、回報「完成」之前**：照下方「Code Review 流程」審查本次修改（**沒被要求 commit 也要做**；🛡️ 這一輪改了程式、回覆卻沒有 6 面向的結果時，[require-code-review.mjs](../../../../.claude/hooks/require-code-review.mjs) 會要求補上，Cursor 不會執行它）
+> - **每次 commit 前**：照下面的順序做前置作業，步驟 8 再對 staged diff 審查一次（🛡️ AI agent commit 程式碼時，pre-commit 的 [check-review.mjs](../../../../scripts/check-review.mjs) 要求這次 staged 內容的審查紀錄，Claude Code 與 Cursor 都一樣，格式見下方「回報格式」）
 > 適用 AI 與人工 commit；只改文件的 commit 也要做（檢查項目依內容調整）。
 
 ## Commit 前置作業（照順序）
@@ -112,3 +112,5 @@ alwaysApply: false
 **修正後驗證**：typecheck / lint / test / build / 實測 結果
 **踩坑紀錄**：本次踩到的坑已記到 <檔案>／無（判斷方式見 rules-maintenance.md「踩坑後更新規則」）
 ```
+
+AI agent commit 程式碼前，把同一張表寫進 `.ai-review/review.md`（不會被 commit），第一行加 `tree: <git write-tree 的結果>`；staged 內容改了就要重新審查，commit 後在回覆裡貼給使用者。

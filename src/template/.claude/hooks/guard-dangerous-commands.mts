@@ -67,7 +67,7 @@ interface HookInput {
 }
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;

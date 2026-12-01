@@ -10,7 +10,8 @@
 //     兩件事一次說完，避免來回好幾輪。
 // 不會無限循環：已經被這個 hook 要求繼續過一次（stop_hook_active）就放行；Claude Code 本身連續 8 次也會強制結束。
 // 限制：用 Bash 改的檔案記不到；只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好。出錯一律放行。
-// Cursor CLI 不會執行 Stop hook（2026-11-29 實測），所以 commit 時 pre-commit 也會跑 checkCommand。
+// Cursor CLI 不會執行 Stop hook（2026-11-29 實測；2026-12-01 再測，Cursor 原生的 stop 也不會），傳來的事件名稱也是 postToolUse（小寫開頭），
+//   所以這支在 Cursor 沒有作用：commit 時 pre-commit 會跑 checkCommand，並由 scripts/check-review.mjs 要求 agent 先做 Code Review。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

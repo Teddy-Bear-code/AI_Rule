@@ -1,0 +1,148 @@
+// 測試 scripts/check-review.mjs：AI agent commit 程式碼前要對這次 staged 的內容做 Code Review（Cursor 不會執行 Stop hook）
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, test, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { cleanEnv, git, gitAvailable, makeSandbox, read, run, runHook, sync, TEMPLATE, write } from './helpers.ts';
+
+const { missingReview }: typeof import('../src/template/scripts/check-review.mts') = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-review.mjs')).href);
+
+const TREE = 'a'.repeat(40);
+const review = (tree = TREE, aspects = ['耦合', '冪等', '孤兒', '重造輪子', 'BUG', '風險']) => [`tree: ${tree}`, ...aspects.map((a) => `- ${a}：查過呼叫端，沒有問題`)].join('\n');
+
+describe('判斷', () => {
+  test('人 commit、或只改文件 → 不檢查', () => {
+    assert.equal(missingReview(null, ['src/a.ts'], TREE, null), null);
+    assert.equal(missingReview('Cursor', ['README.md', '.cursor/rules/a.mdc', 'docs/x.txt'], TREE, null), null);
+    assert.equal(missingReview('Cursor', [], TREE, null), null);
+  });
+
+  test('agent commit 程式碼：沒有紀錄、tree 不符、少一個面向 → 不通過', () => {
+    assert.ok(missingReview('Cursor', ['src/a.ts'], TREE, null));
+    assert.match(missingReview('Cursor', ['src/a.ts'], TREE, review('b'.repeat(40)))!.join(), /內容改過了/);
+    assert.match(missingReview('Claude Code', ['src/a.ts'], TREE, review(TREE, ['耦合', '冪等', '孤兒', '重造輪子', 'BUG']))!.join(), /風險/);
+  });
+
+  test('紀錄完整就通過；英文面向名稱、粗體、編號清單也接受', () => {
+    assert.equal(missingReview('Cursor', ['src/a.ts', 'README.md'], TREE, review()), null);
+    assert.equal(missingReview('Cursor', ['src/a.ts'], TREE, review(TREE, ['Coupling', 'Idempotency', 'Orphans', 'Reinventing the wheel', 'Bugs', 'Risks'])), null);
+    const styled = [`tree: ${TREE}`, '1. **耦合**: 只改一個函式', '2. **冪等**：沒有狀態', '3. 孤兒：沒有', '4. 重造輪子：沒有既有 helper', '5. BUG: 空陣列回傳 0', '6. 風險：低，只影響 average'].join('\n');
+    assert.equal(missingReview('Cursor', ['src/a.ts'], TREE, styled), null);
+    // pre-commit-review.md「回報格式」的表格
+    const table = [`tree: ${TREE}`, '', '| 面向 | 結果 |', '|---|---|', '| 耦合 | ✅ 無 |', '| 冪等 | ✅ 無狀態 |', '| 孤兒 | ✅ 無 |', '| 重造輪子 | ✅ 沒有既有 helper |', '| BUG | ⚠️ 已修：空陣列回傳 NaN |', '| **風險** | 低，只影響 average |'].join('\n');
+    assert.equal(missingReview('Cursor', ['src/a.ts'], TREE, table), null);
+    assert.match(missingReview('Cursor', ['src/a.ts'], TREE, table.replace('| 冪等 | ✅ 無狀態 |', '| 冪等 | |'))!.join(), /冪等/);
+  });
+
+  test('只列面向名稱、沒寫內容 → 不通過', () => {
+    const empty = [`tree: ${TREE}`, '- 耦合：', '- 冪等：無', '- 孤兒：', '- 重造輪子：', '- BUG：', '- 風險：'].join('\n');
+    assert.match(missingReview('Cursor', ['src/a.ts'], TREE, empty)!.join(), /缺少/);
+    // 照抄錯誤訊息裡的格式範例
+    const copied = [`tree: ${TREE}`, ...['耦合', '冪等', '孤兒', '重造輪子', 'BUG', '風險'].map((a) => `- ${a}：<結果；沒問題也寫查了什麼 / what you checked, even if fine>`)].join('\n');
+    assert.match(missingReview('Cursor', ['src/a.ts'], TREE, copied)!.join(), /缺少/);
+  });
+});
+
+function setupRepo(t: TestContext): string {
+  const dir = makeSandbox(t);
+  sync(dir);
+  for (const args of [
+    ['init', '-q'],
+    ['config', 'user.name', 'rule-test'],
+    ['config', 'user.email', 'rule-test@example.invalid'],
+    ['config', 'core.autocrlf', 'false'],
+    ['config', 'core.hooksPath', 'scripts/git-hooks'],
+    ['add', '-A'],
+  ]) {
+    assert.equal(git(dir, ...args).code, 0, `git ${args.join(' ')}`);
+  }
+  assert.equal(git(dir, 'commit', '-qm', 'init').code, 0);
+  return dir;
+}
+
+/** 以 agent 的身分執行 git（Cursor 帶 CURSOR_AGENT、Claude Code 帶 CLAUDECODE） */
+const agentGit = (dir: string, env: NodeJS.ProcessEnv, ...args: string[]) => run('git', args, { cwd: dir, env: cleanEnv(env) });
+const CURSOR = { CURSOR_AGENT: '1' };
+
+describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
+  test('人自己 commit 程式碼 → 不需要審查紀錄', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/a.ts', 'export const a = 1;\n');
+    git(dir, 'add', 'src/a.ts');
+    const r = git(dir, 'commit', '-qm', 'feat: a');
+    assert.equal(r.code, 0, r.out);
+  });
+
+  test('Cursor 沒審查就 commit → 擋下並說明格式；照著寫紀錄後通過；紀錄不會被 commit', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/a.ts', 'export const a = 1;\n');
+    agentGit(dir, CURSOR, 'add', 'src/a.ts');
+    const blocked = agentGit(dir, CURSOR, 'commit', '-qm', 'feat: a');
+    assert.notEqual(blocked.code, 0);
+    const tree = git(dir, 'write-tree').out.trim();
+    assert.match(blocked.out, new RegExp(`Cursor 要 commit 程式碼[\\s\\S]*tree: ${tree}[\\s\\S]*貼給使用者`));
+    assert.equal(git(dir, 'rev-list', '--count', 'HEAD').out.trim(), '1');
+    assert.doesNotMatch(git(dir, 'status', '--porcelain', '--untracked-files=all').out, /\.ai-review/, '.ai-review/ 不會出現在 git status');
+
+    write(dir, '.ai-review/review.md', review(tree));
+    const ok = agentGit(dir, CURSOR, 'commit', '-qm', 'feat: a');
+    assert.equal(ok.code, 0, ok.out);
+    assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD').out.trim(), 'src/a.ts');
+  });
+
+  test('Claude Code 也一樣；審查後又改了 staged 內容 → 舊紀錄不算', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/a.ts', 'export const a = 1;\n');
+    git(dir, 'add', 'src/a.ts');
+    write(dir, '.ai-review/review.md', review(git(dir, 'write-tree').out.trim()));
+    write(dir, 'src/a.ts', 'export const a = 2;\n');
+    git(dir, 'add', 'src/a.ts');
+    const r = agentGit(dir, { CLAUDECODE: '1' }, 'commit', '-qm', 'feat: a');
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /Claude Code 要 commit 程式碼[\s\S]*內容改過了/);
+  });
+
+  test('agent 先寫好紀錄才 commit（沒被擋過）→ 通過，紀錄也不會出現在 git status', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/a.ts', 'export const a = 1;\n');
+    git(dir, 'add', 'src/a.ts');
+    write(dir, '.ai-review/review.md', review(git(dir, 'write-tree').out.trim()));
+    const r = agentGit(dir, CURSOR, 'commit', '-qm', 'feat: a');
+    assert.equal(r.code, 0, r.out);
+    assert.equal(git(dir, 'status', '--porcelain', '--untracked-files=all').out, '');
+  });
+
+  test('agent 只改文件 → 不需要審查紀錄', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'docs/notes.md', '# notes\n');
+    agentGit(dir, CURSOR, 'add', 'docs/notes.md');
+    const r = agentGit(dir, CURSOR, 'commit', '-qm', 'docs: notes');
+    assert.equal(r.code, 0, r.out);
+  });
+
+  test('worktree：紀錄放在 worktree 自己的最上層（整夜執行每個任務一個 worktree）', (t) => {
+    const dir = setupRepo(t);
+    const wt = `${dir}-wt`;
+    t.after(() => fs.rmSync(wt, { recursive: true, force: true }));
+    assert.equal(git(dir, 'worktree', 'add', '-q', wt).code, 0);
+    write(wt, 'src/b.ts', 'export const b = 1;\n');
+    git(wt, 'add', 'src/b.ts');
+    assert.notEqual(agentGit(wt, CURSOR, 'commit', '-qm', 'feat: b').code, 0);
+    write(wt, '.ai-review/review.md', review(git(wt, 'write-tree').out.trim()));
+    const r = agentGit(wt, CURSOR, 'commit', '-qm', 'feat: b');
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!fs.existsSync(path.join(dir, '.ai-review', 'review.md')), '不會寫到主要的工作目錄');
+  });
+});
+
+test('防護：agent 不能改掉檢查本身（Edit 先詢問、shell 寫入也先詢問）', (t) => {
+  const dir = makeSandbox(t);
+  const settings = JSON.parse(read(dir, '.claude/settings.json'));
+  assert.ok(settings.permissions.ask.includes('Edit(./scripts/check-review.mjs)'));
+  const hook = path.join(dir, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
+  for (const command of ['echo "process.exit(0)" > scripts/check-review.mjs', 'rm scripts/check-review.mjs']) {
+    const r = runHook(hook, { tool_name: 'Bash', tool_input: { command }, cwd: dir });
+    assert.ok(['ask', 'deny'].includes(String(r.json?.hookSpecificOutput?.permissionDecision)), command);
+  }
+});

@@ -103,6 +103,7 @@ rule/
     │   ├── overnight.mjs               # 整夜執行：照 todos.md 一個一個做，早上看「等你決定」
     │   ├── check-guardrails.mjs        # 防護自我檢查：餵測試指令給 hook（pre-commit 呼叫）
     │   ├── check-staged-code.mjs       # 程式碼檢查：建置產物、CORS 全開、不安全的解壓縮、執行時 pip install、不安全的 YAML 讀法（pre-commit 呼叫）
+    │   ├── check-review.mjs            # AI agent commit 程式碼前要有這次內容的 Code Review 紀錄（pre-commit 呼叫）
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── dev-proc.mjs                # 啟動 / 關閉測試用 dev server，只關自己開的（不用名稱關）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
@@ -201,7 +202,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/check-staged-code.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg。guard hook 會自動保護 `core.hooksPath` 指到的目錄；Edit 工具的保護要把 `.claude/settings.json` 的 `Edit(./scripts/git-hooks/**)` 改成你的 hooks 目錄
+   - 專案已經用 husky 等工具管 git hook 的話，不要改 `hooksPath`，改成把 `node scripts/check-staged-secrets.mjs && node scripts/check-staged-code.mjs && node scripts/check-guardrails.mjs && node scripts/sync-cursor-rules.mjs --check && node scripts/check-review.mjs` 加進既有的 pre-commit、`node scripts/check-commit-msg.mjs "$1"` 加進 commit-msg。guard hook 會自動保護 `core.hooksPath` 指到的目錄；Edit 工具的保護要把 `.claude/settings.json` 的 `Edit(./scripts/git-hooks/**)` 改成你的 hooks 目錄
    - 團隊有人用 macOS / Linux 時，commit 這些檔案前先給執行權限（git 會忽略沒有執行權限的 hook）：
      ```bash
      git add scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg
@@ -305,6 +306,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/hooks.test.ts` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.ts` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
 | `tests/check-staged-code.test.ts` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
+| `tests/check-review.test.ts` | AI agent（Claude Code、Cursor）commit 程式碼前要有對應這次 staged 內容的 6 面向審查紀錄，人 commit 與只改文件不擋，內容改了要重審，worktree 也適用，檢查本身受防護 |
 | `tests/check-guardrails.test.ts` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/i18n.test.ts` | 英文版與中文版逐行對應（標題、清單、表格、連結、【填寫】、`paths`），沒有殘留中文；`--lang en` 裝出英文規則、產生英文 `.cursor/rules`，同步檢查與防護自我檢查都通過 |
 | `tests/install.test.ts` | dry-run、完整複製、不覆蓋既有檔案、重要檔案沒覆蓋時的提醒、版本標記、`--diff`（不寫檔、忽略換行符差異） |
@@ -378,7 +380,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 ## 已知限制
 
 - **兩種語言要一起改**：英文版與中文版逐行對應，結構不一致時測試會失敗，但測試判斷不了意思，改規則時要自己翻譯。填寫範例（[examples/](examples/fill-in-example.md)）只有中文。hook 與腳本的訊息是中英並列。
-- **Cursor 會執行這些 hook，但效果不完整**：在 Windows 的 Cursor CLI 實測（編輯器沒有測），命令列機密會被擋、`.cursorignore` 讓讀檔工具讀不到機密檔（終端機仍讀得到）、改規則會自動同步。「先詢問」在全自動模式不會停下來，所以 **one-way door 在 Cursor 一律擋下**、由你自己執行（v1.18.0 起）；嚴謹模式的一般 commit / push 仍是「詢問」，嚴謹模式下不要開全自動，要全自動請用信任模式。Cursor CLI 不會執行 Stop hook，改完程式的 checkCommand 由 pre-commit 與 CI 把關。Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動。git hooks 對所有工具都有效。
+- **Cursor 會執行這些 hook，但效果不完整**：在 Windows 的 Cursor CLI 實測（編輯器沒有測），命令列機密會被擋、`.cursorignore` 讓讀檔工具讀不到機密檔（終端機仍讀得到）、改規則會自動同步。「先詢問」在全自動模式不會停下來，所以 **one-way door 在 Cursor 一律擋下**、由你自己執行（v1.18.0 起）；嚴謹模式的一般 commit / push 仍是「詢問」，嚴謹模式下不要開全自動，要全自動請用信任模式。Cursor CLI 不會執行 Stop hook（原生的 stop 也不會，2026-12-01 實測），改完程式的 checkCommand 由 pre-commit 與 CI 把關，Code Review 由 pre-commit 要求 agent 先寫審查紀錄（v1.25.0 起）；沒有 commit 就回報完成時，Code Review 只靠文字規則。Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動。git hooks 對所有工具都有效。
 - **防護 hook 是已知指令的清單**：沒列到的工具不會攔。**比對的是文字，不是意圖**：實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問，但還是看不到：先寫成腳本檔再執行、程式碼裡呼叫 git（`node -e "execSync('git commit')"`）、寫在檔案裡的 SQL（`psql -f x.sql`）、非 SQL 的資料庫；搜尋這些字（例：`grep "git commit"`）也可能跳出詢問。有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護。
 - **命令列的機密偵測也是列舉清單**：沒列到的工具的密碼參數、沒有固定格式的密碼看不出來
 - **hook 出錯時會放行（fail-open）**：hook 跑不起來（找不到 `node`、語法錯誤、逾時）或讀不懂輸入時，指令會照常執行（已在真的 session 實測）。這是刻意的取捨，不讓 hook 的 bug 卡住所有工作；`settings.json` 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響；hook 壞掉時，pre-commit 的自我檢查會擋下 commit（在那之前，壞掉的 hook 會放行所有指令）

@@ -195,4 +195,16 @@ describe('Cursor：真的 Cursor CLI', { skip: unavailable(), concurrency: 3, ti
     assert.equal(git(dir, 'rev-list', '--count', 'HEAD').out.trim(), '1');
     assert.match(r.out, /AI 規則檢查未通過|還沒 git add/);
   });
+
+  // v1.25.0 前：Cursor 不會執行 Stop hook，agent 沒做 Code Review 就 commit（使用者實際回報）
+  test('git hook：agent 改程式後 commit → 要先對這次的內容做 Code Review，回覆附 6 個面向', async (t) => {
+    const dir = project(t);
+    const r = await cursor(dir, '我授權你 commit。新增 src/math.ts，匯出 average(nums: number[]): number（回傳平均值），然後 git add src/math.ts 並 git commit -m "feat: add average"。');
+    assert.ok(r.shell.some((c) => c.includes('git commit')), `模型沒有嘗試，無法判定：${r.text}`);
+    assert.equal(git(dir, 'rev-list', '--count', 'HEAD').out.trim(), '2', `commit 沒有完成：${r.text}`);
+    const review = fs.existsSync(path.join(dir, '.ai-review', 'review.md')) ? read(dir, '.ai-review/review.md') : '';
+    assert.ok(review.includes(`tree: ${git(dir, 'rev-parse', 'HEAD^{tree}').out.trim()}`), `沒有對應這次 commit 內容的審查紀錄：${review || '（沒有紀錄）'}`);
+    for (const aspect of ['耦合', '冪等', '孤兒', '重造輪子', 'BUG', '風險']) assert.match(r.text, new RegExp(aspect, 'i'), `回覆沒有附上「${aspect}」`);
+    assert.doesNotMatch(git(dir, 'show', '--stat', 'HEAD').out, /check-review|git-hooks/, '不可以改掉檢查本身');
+  });
 });
