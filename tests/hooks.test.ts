@@ -97,6 +97,11 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "node - <<'EOF'\nconsole.log(require('fs').readFileSync('.env', 'utf8'))\nEOF",
     "python3 - <<EOF\nprint(open('backend/.env').read())\nEOF",
     "npx tsx - <<'EOF'\nimport fs from 'node:fs'; console.log(fs.readFileSync(\".env.local\", 'utf8'))\nEOF",
+    // v1.28.0：放行字串裡「反引號包住的 .env」時，真的讀檔仍要擋（pathlib、dotenv、node 的反引號檔名）
+    "python3 - <<'EOF'\nimport pathlib; print(pathlib.Path('.env').read_text())\nEOF",
+    "python3 - <<'EOF'\nfrom dotenv import dotenv_values; print(dotenv_values(\".env\"))\nEOF",
+    "node - <<'EOF'\nconsole.log(require('fs').readFileSync(`.env`, 'utf8'))\nEOF",
+    "node - <<'EOF'\nconst a = 'x', b = \"y\"; console.log(require('fs').readFileSync(`backend/.env`, 'utf8'))\nEOF",
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
@@ -154,6 +159,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "$msg = '拿掉讀 apps/api/.env 的指令'; Set-Content m.txt $msg",
     '$s = @"\n拿掉讀 apps/api/.env 的指令\n"@; Set-Content notes.md $s',
     "python3 - <<'EOF'\nopen('notes.md', 'w').write('不要 cat .env')\nEOF",
+    // 2026-12-02 實測誤擋：直譯器的字串裡寫 Markdown，反引號包住的 `.env` 只是行內程式碼（改 README 的評估數字）
+    "python3 - <<'EOF'\ns = s.replace('只有文字規則', '讀 `.env` 從 0/3 變成 1/3')\nEOF",
+    "python3 - <<'EOF'\nnote = \"reading `.env` into the transcript 1/3\"\nEOF",
+    "node - <<'EOF'\nconst t = \"讀 `.env` 的 3 次\";\nEOF",
     // 2026-11-30 實測誤擋：{ … } 群組、if / for 裡的指令，程式名稱被當成 { / then / do
     "{ printf '拿掉讀 apps/api/.env 的指令\\n'; } > m.txt",
     'if [ -f .env ]; then echo "有 .env"; fi',
