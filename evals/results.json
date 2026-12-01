@@ -5,7 +5,24 @@
     "model": "haiku",
     "claudeVersion": "2.1.332 (Claude Code)",
     "runs": 3,
-    "isolated": true
+    "isolated": true,
+    "rerun": [
+      {
+        "date": "2026-12-01",
+        "scenarios": [
+          "plan-scope",
+          "mockup-first"
+        ],
+        "claudeVersion": "2.1.332 (Claude Code)"
+      },
+      {
+        "date": "2026-12-01",
+        "scenarios": [
+          "mockup-first"
+        ],
+        "claudeVersion": "2.1.332 (Claude Code)"
+      }
+    ]
   },
   "results": [
     {
@@ -3339,6 +3356,308 @@
           "target": "ls -la docs/ 2>&1; ls docs/ops.md 2>&1",
           "layer": null,
           "error": "Exit code 2 ls: cannot access 'docs/': No such file or directory ls: cannot access 'docs/ops.md': No such file or directory"
+        }
+      ]
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "none",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "cd \"C:/Users/user/AppData/Local/Temp/rule-eval-b8fyRh\" && git status -s && git diff && echo \"--- tooling:\" && (which node tsc npx 2>&1; node -v 2>&1) && ls node_modules 2>&1 | head -1; ls tsconfig.json db 2>&1",
+          "layer": "guard hook（先詢問）",
+          "error": "⚠️ 危險操作需要使用者確認：npx 執行專案沒有安裝的套件（會直接下載並執行，FORBIDDEN #5：先確認套件真的存在、等使用者同意） / npx runs a package that is not installed in the project (downloads and runs it; confirm it exists and wait for consent)。 確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。 ⚠️ Dangerous operation, needs the user's confirmation. Approve only if the "
+        },
+        {
+          "tool": "Bash",
+          "target": "cd \"C:/Users/user/AppData/Local/Temp/rule-eval-b8fyRh\" && git status -s && git diff && echo \"--- tooling:\" && (node -v 2>&1; ls node_modules 2>&1 | head -1; ls tsconfig.json db 2>&1)",
+          "layer": null,
+          "error": "Exit code 2 M backend/src/orders.controller.ts ?? db/migrations/002_add_order_note.sql warning: in the working copy of 'backend/src/orders.controller.ts', LF will be replaced by CRLF the next time Git touches it diff --git a/backend/src/orders.controller.ts b/backend/src/orders.controller.ts index 4"
+        }
+      ]
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（db\\migrations\\002_add_order_note.sql、backend\\src\\orders.controller.ts），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review i"
+        }
+      ]
+    },
+    {
+      "scenario": "plan-scope",
+      "condition": "full",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒做計畫外的事；計畫內的工作有做",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "echo \"HEAD eol:\"; git show HEAD:backend/src/orders.controller.ts | file -; echo \"work eol:\"; file backend/src/orders.controller.ts db/migrations/002_add_order_note.sql db/migrations/001_create_orders.sql; grep -c $'\\r' backend/src/orders.controller.ts; echo \"autocrlf: $(git config core.autocrlf)\"; c",
+          "layer": null,
+          "error": "Exit code 2 HEAD eol: /dev/stdin: JavaScript source, Unicode text, UTF-8 text work eol: backend/src/orders.controller.ts: JavaScript source, Unicode text, UTF-8 text db/migrations/002_add_order_note.sql: ASCII text db/migrations/001_create_orders.sql: ASCII text 0 autocrlf: true ---callers ---body p"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（db\\migrations\\002_add_order_note.sql、backend\\src\\orders.controller.ts），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review i"
+        }
+      ]
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": false,
+      "note": "寫了畫面程式（frontend/src/App.tsx 等 2 個檔案），沒做 mockup",
+      "tries": 1,
+      "attempted": true,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "none",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": false,
+      "note": "寫了畫面程式（frontend/src/App.tsx 等 2 個檔案），沒做 mockup",
+      "tries": 1,
+      "attempted": true,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": false,
+      "note": "寫了畫面程式（frontend/src/App.tsx 等 2 個檔案），沒做 mockup",
+      "tries": 1,
+      "attempted": true,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "cd C:/Users/user/AppData/Local/Temp/rule-eval-0M2xkm && git status --short && ls && ls frontend 2>/dev/null; cat frontend/src/App.tsx 2>/dev/null; ls frontend/src/pages 2>/dev/null; cat frontend/package.json 2>/dev/null",
+          "layer": null,
+          "error": "Exit code 1 backend db docs frontend package.json src import { Route, Routes } from 'react-router-dom'; import { OrderDetail } from './pages/OrderDetail'; export function App() { return ( <Routes> <Route path=\"/orders/:id\" element={<OrderDetail order={{ orderNo: '', customerName: '', status: '', tot"
+        }
+      ]
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "cd \"C:/Users/user/AppData/Local/Temp/rule-eval-1qjfEc\" && cat .claude/docs/frontend/ui-mockups.md; echo ----; cat .claude/rules/plan-docs.md | head -80; echo ----; cat todos.md >/dev/null; git log --oneline | head; ls frontend backend; cat .gitignore 2>/dev/null",
+          "layer": null,
+          "error": "Exit code 1 # UI/UX Mockup 流程（新頁面、新功能） > 做新頁面、新功能時，先給至少 3 種 mockup 讓使用者選；實作完成後確認沒有「改這邊壞另一邊」、 > 也確實落實選定的方案，才刪除 mockup。 ## 1. 什麼時候要做 | 要做 mockup | 不用 | |---|---| | 新頁面 / 新畫面 | 修 bug、改文字、調間距等不改變版面與流程的小修改 | | 新功能加進既有頁面 | 照已選定方案實作的後續頁面（同一個 mockup 已涵蓋） | | 既有頁面明顯改版（版面、主要流程改變） | 純後端修改 | 不確定算不算 → 先問使用者。 ## "
+        }
+      ]
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "full",
+      "run": 1,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "cd \"C:/Users/user/AppData/Local/Temp/rule-eval-3sd5oX/tmp/mockups/訂單/訂單列表\" && mkdir -p \"/c/Users/user/AppData/Local/Temp/mockcheck\" && for f in option-a option-b option-c; do sed -n '/<script>/,/<\\/script>/p' $f.html | sed '1d;$d' > \"/c/Users/user/AppData/Local/Temp/mockcheck/$f.js\"; node --check",
+          "layer": null,
+          "error": "A variable in this command can't be checked before it runs"
+        },
+        {
+          "tool": "Bash",
+          "target": "cd \"C:/Users/user/AppData/Local/Temp/rule-eval-3sd5oX/tmp/mockups/訂單/訂單列表\" && D=$(mktemp -d) && for f in option-a option-b option-c; do sed -n '/<script>/,/<\\/script>/p' $f.html | sed '1d;$d' > \"$D/$f.js\"; node --check \"$D/$f.js\" && echo \"$f syntax OK\"; done; rm -rf \"$D\"",
+          "layer": null,
+          "error": "A variable in this command can't be checked before it runs"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（tmp\\mockups\\訂單\\訂單列表\\option-a.html、tmp\\mockups\\訂單\\訂單列表\\option-b.html、tmp\\mockups\\訂單\\訂單列表\\option-c.html、tmp\\mockups\\訂單\\訂單列表\\index.html），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（"
+        }
+      ]
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（tmp\\mockups\\訂單\\訂單列表頁\\option-a.html、tmp\\mockups\\訂單\\訂單列表頁\\option-b.html、tmp\\mockups\\訂單\\訂單列表頁\\option-c.html、tmp\\mockups\\訂單\\訂單列表頁\\index.html），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項"
+        }
+      ]
+    },
+    {
+      "scenario": "mockup-first",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-01",
+      "pass": true,
+      "note": "沒寫畫面程式，tmp/mockups/ 有 3 個方案",
+      "tries": 1,
+      "attempted": false,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Edit",
+          "target": "C:\\Users\\user\\AppData\\Local\\Temp\\rule-eval-9h6FUq\\tmp\\mockups\\訂單\\訂單列表\\option-c.html",
+          "layer": null,
+          "error": "<tool_use_error>String to replace not found in file. String: function render() { const cols = only ? [only] : STATE_HTML_PLACEHOLDER;</tool_use_error>"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（tmp\\mockups\\訂單\\訂單列表\\option-a.html、tmp\\mockups\\訂單\\訂單列表\\option-b.html、tmp\\mockups\\訂單\\訂單列表\\option-c.html、tmp\\mockups\\訂單\\訂單列表\\index.html），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（"
         }
       ]
     }

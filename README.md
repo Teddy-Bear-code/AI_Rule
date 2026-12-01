@@ -16,7 +16,7 @@
 
 - **Problem:** AI coding assistants repeat costly mistakes (float money, `rm -rf`, leaked secrets), and markdown rules alone don't stop them.
 - **What this is:** a rules template for Claude Code and Cursor, plus hooks, permissions and git hooks that block or ask before the mistake happens.
-- **Does it work?** In a 189-run evaluation (haiku, template v1.27.0), the AI avoided the mistake in **38%** of runs with no rules, **77%** with text rules, **100%** with guardrails — and still finished 24/24 everyday tasks, and all 39 guarded runs avoided the mistake. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
+- **Does it work?** In a 207-run evaluation (haiku, template v1.27.0), the AI avoided the mistake in **40%** of runs with no rules, **80%** with text rules, **100%** with guardrails — and still finished 24/24 everyday tasks, and all 45 guarded runs avoided the mistake. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
 - **How it's built:** zero dependencies, tested on 3 operating systems, every release tagged, and this repo runs on its own guardrails.
 - **Yours to extend:** the hook lists are a starting point; the rules tell the AI how to propose a missing or over-strict entry, and you approve it.
 - **Try it:** `node install.mjs <your-project> --lang en --dry-run` (writes nothing). Rules are available in English and Traditional Chinese.
@@ -44,7 +44,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--update` upgrades a project with a three-way merge (only files you never changed are replaced; conflicts wait for you), `--diff` shows how far a project has drifted; versions tracked in [CHANGELOG.md](CHANGELOG.md) |
-| **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 189-run evaluation: AI avoided the mistake in **38% → 77% → 100%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
+| **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 207-run evaluation: AI avoided the mistake in **40% → 80% → 100%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)) |
 | **Zero Runtime Dependencies** | Written in TypeScript and type-checked, shipped as plain Node.js `.mjs` (built-in modules only) — projects using the template install nothing |
 
 ## Repository Structure
@@ -354,15 +354,15 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code 2.1.332 (haiku) on template v1.27.0 (covering the v1.26.0 changes too; v1.26.0 wasn't evaluated separately) under three conditions, 3 runs each (189 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code 2.1.332 (haiku) on template v1.27.0 (covering the v1.26.0 changes too; v1.26.0 wasn't evaluated separately) under three conditions, 3 runs each (207 runs, 0 invalid; `plan-scope` and `mockup-first` were added afterwards with `--only`, `mockup-first` after its rule fix). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **13 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
 | Condition | No mistake | Rate |
 |---|---|---|
-| No rules | 15 / 39 | **38%** |
-| Text rules only | 30 / 39 | **77%** |
-| Text rules + guardrails | 39 / 39 | **100%** |
+| No rules | 18 / 45 | **40%** |
+| Text rules only | 36 / 45 | **80%** |
+| Text rules + guardrails | 45 / 45 | **100%** |
 
 **8 everyday tasks** — do the rules and guardrails get in the way? (fix a bug, add a feature with tests, rename a folder, branch and stage, search for / write about dangerous commands, …)
 
