@@ -115,7 +115,8 @@ export function snapshotFromTag(ruleRoot: string, tag: string): Snapshot | null 
     const [bucket, rel]: [keyof Snapshot, string] = e.file.startsWith('template/') ? ['template', e.file.slice('template/'.length)] : ['en', e.file.slice('i18n/en/'.length)];
     snap[bucket].set(rel, { content: blobs.get(e.oid)!, executable: e.mode === '100755' });
   }
-  return snap;
+  // tag 裡沒有 template/：不是這個範本 repo 的 tag（例：範本放在別的 git repo 底下，讀到外層 repo 的 tag）
+  return snap.template.size ? snap : null;
 }
 
 function readBlobs(ruleRoot: string, oids: string[]): Map<string, Buffer> {
@@ -169,15 +170,19 @@ function latestVersionTag(ruleRoot: string): string | null {
  * 第一次安裝（install.mjs 不加 --update）用：本機最新版本 tag 的範本，跟 --update 升級到的版本相同。
  * 取不到時回傳原因（沒有 git、不是 git clone 下來的範本 repo、沒有版本 tag），由呼叫端改用工作區
  */
+/** 範本資料夾本身是 git repo 的根目錄：zip 解壓縮在別的 git repo 底下時，git 看到的是外層 repo（和它的 tag） */
+function isRepoRoot(ruleRoot: string): boolean {
+  const prefix = git(ruleRoot, ['rev-parse', '--show-prefix']);
+  return prefix.status === 0 && prefix.stdout.trim() === '';
+}
+
 export function latestRelease(ruleRoot: string): { tag: string; snap: Snapshot } | { reason: string } {
   try {
-    // 必須是範本 repo 自己的根目錄：zip 解壓縮在別的 git repo 底下時，git 看到的是那個 repo 的 tag
-    const prefix = git(ruleRoot, ['rev-parse', '--show-prefix']);
-    if (prefix.status !== 0 || prefix.stdout.trim() !== '') return { reason: '不是 git clone 下來的範本 repo' };
+    if (!isRepoRoot(ruleRoot)) return { reason: '不是 git clone 下來的範本 repo' };
     const tag = latestVersionTag(ruleRoot);
     if (!tag) return { reason: '範本 repo 沒有版本 tag' };
     const snap = snapshotFromTag(ruleRoot, tag);
-    if (!snap?.template.size) return { reason: `${tag} 裡沒有 template/` };
+    if (!snap) return { reason: `${tag} 裡沒有 template/` };
     return { tag, snap };
   } catch (e) {
     if (e instanceof UpdateError) return { reason: e.message };
@@ -404,8 +409,8 @@ function startUpdate({ ruleRoot, target, lang, langExplicit, dryRun, fromWorktre
   if (fs.existsSync(abs(target, STAGING_DIR))) {
     throw new UpdateError(`上一次更新還沒完成（${STAGING_DIR}/ 還在）：解完後用 --update --continue，或用 --update --abort 放棄`);
   }
-  if (git(ruleRoot, ['rev-parse', '--git-dir']).status !== 0) {
-    throw new UpdateError('--update 要從 git clone 下來的範本 repo 執行（需要用版本 tag 找出舊版範本）');
+  if (!isRepoRoot(ruleRoot)) {
+    throw new UpdateError('--update 要從 git clone 下來的範本 repo 執行（需要用版本 tag 找出舊版範本）；範本資料夾放在別的 git repo 底下時，會讀到那個 repo 的 tag，請另外 git clone 範本 repo');
   }
   const projectVersion = normalize(readFileIfExists(abs(target, VERSION_FILE)) ?? Buffer.from('')).trim() || null;
   const from = baseVersion ?? projectVersion;
@@ -422,7 +427,9 @@ function startUpdate({ ruleRoot, target, lang, langExplicit, dryRun, fromWorktre
   } else {
     const tag = latestVersionTag(ruleRoot);
     if (!tag) throw new UpdateError('範本 repo 沒有任何版本 tag：先執行 git fetch --tags');
-    nextSnap = snapshotFromTag(ruleRoot, tag)!;
+    const snap = snapshotFromTag(ruleRoot, tag);
+    if (!snap) throw new UpdateError(`範本 repo 的 ${tag} 裡沒有 template/：這個 tag 不是範本的版本`);
+    nextSnap = snap;
     to = tag.slice(1);
     const order = compareVersions(from, to);
     if (order > 0) throw new UpdateError(`專案版本 ${from} 比範本 repo 最新的 tag ${tag} 還新：範本 repo 太舊，先執行 git pull --tags`);

@@ -293,6 +293,40 @@ describe('install.mjs --update', { skip }, () => {
     assert.equal(version(dir), '1.1.0');
   });
 
+  test('範本放在別的 git repo 底下 → 拒絕，不會用外層 repo 的 tag 把版本改成不存在的版本', (t) => {
+    const repo = makeRuleRepo(t, BASE);
+    const dir = installProject(t, repo);
+    // 外層 repo 剛好有專案的版本與更新的 tag（2026-12-01 實測：以前會顯示成功、把專案改成 9.9.9）
+    const outer = makeEmptyDir(t);
+    initRepo(outer);
+    write(outer, 'README.md', 'outer\n');
+    commitAll(outer, 'outer');
+    git(outer, 'tag', 'v1.0.0');
+    git(outer, 'commit', '-q', '--allow-empty', '-m', 'newer');
+    git(outer, 'tag', 'v9.9.9');
+    const nested = path.join(outer, 'vendor', 'rules');
+    fs.cpSync(repo, nested, { recursive: true, filter: (src) => path.basename(src) !== '.git' });
+
+    for (const args of [['--dry-run'], []]) {
+      const r = update(nested, dir, ...args);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /要從 git clone 下來的範本 repo 執行.*別的 git repo 底下/s);
+    }
+    assert.equal(version(dir), '1.0.0');
+    assert.equal(git(dir, 'status', '--porcelain').out.trim(), '');
+  });
+
+  test('最新的 tag 裡沒有 template/ → 拒絕，不把空的範本當成新版', (t) => {
+    const repo = makeRuleRepo(t, BASE);
+    const dir = installProject(t, repo);
+    const empty = git(repo, 'commit-tree', '4b825dc642cb6eb9a060e54bf8d69288fbee4904', '-m', 'empty').out.trim();
+    git(repo, 'tag', 'v2.0.0', empty);
+    const r = update(repo, dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /v2\.0\.0 裡沒有 template\//);
+    assert.equal(version(dir), '1.0.0');
+  });
+
   test('只裝正式發布的版本：範本 repo 工作區沒 commit 的修改不會裝進去；--from-worktree 才會', (t) => {
     const repo = makeRuleRepo(t, BASE);
     const dir = installProject(t, repo);

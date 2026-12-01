@@ -37,6 +37,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - `--from-worktree` 改裝範本 repo 的工作區（開發、測試範本用）；沒有 git、不是 git clone 下來的、沒有版本 tag（例如下載 zip）時改用工作區，並提示不是正式發布的版本
   - 範本資料夾放在別的 git repo 底下時，不會誤用那個 repo 的 tag
   - README 安裝步驟的第 0 步（先切到最新的版本 tag）保留：這樣執行的 `install.mjs` 本身也是正式發布的版本
+- **`install.mjs --update` 範本放在別的 git repo 底下時拒絕執行**：以前會讀到外層 repo 的 tag，顯示成功，卻把專案的 `.claude/TEMPLATE_VERSION` 改成不存在的版本（實測外層有 `v9.9.9` 就改成 9.9.9），之後的升級都會壞
+  - 改成跟第一次安裝一樣檢查範本資料夾是不是 repo 的根目錄；tag 裡沒有 `template/` 也當成找不到，不把空的範本當成新版
+  - 由 AI RULE home 1 審查 #9 時實測發現，main 上原本就有
 
 ## [1.27.0] - 2026-12-01
 
