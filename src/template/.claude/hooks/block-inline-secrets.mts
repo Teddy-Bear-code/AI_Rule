@@ -163,6 +163,9 @@ function segmentReadsEnv(segment: string, textValues: boolean): boolean {
   // 賦值的值是含空白的字串＝一段文字（MSG='拿掉讀 .env 的指令'、$msg = "…"，2026-11-30 實測誤擋），不是檔名；X=.env 照樣檢查
   if (textValues) s = s.replace(/(^|\s)(\$?[A-Za-z_][\w:]*)(\s*=\s*|=)(['"])([^'"]*\s[^'"]*)\4/g, '$1$2=TEXT');
   s = s.trim();
+  // gh 的 --title / --body 是要送出的文字（gh pr create --title "… .env …"，2026-12-02 實測誤擋），同 git commit -m；
+  // --body-file .env、gh gist create .env 是把檔案內容上傳，照樣檢查
+  if (/^(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*[\\/])?gh(?:\.exe)?\s/i.test(s)) s = s.replace(/(\s(?:--title|-t|--body|-b))(?:=|\s+)(["'])[^]*?\2/g, '$1 TEXT');
   if (!ENV_REF.test(s)) return false;
   const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
   // { …; }、if / for / while 裡的指令：跳過 shell 關鍵字再看程式（2026-11-30 實測：{ printf … } 被當成程式「{」而誤擋）
