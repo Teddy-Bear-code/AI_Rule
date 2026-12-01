@@ -24,9 +24,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Windows 開新行程慢：測試全部在一台跑會超過 20 分鐘（2026-11-30 連續 3 次被取消，被取消前沒有任何測試失敗），
     # 所以 Windows 拆成 3 份同時跑（shard），每份的上限仍是 20 分鐘；其他平台約 8～9 分鐘，上限 15 分鐘留餘裕
-    # macOS 上限 30 分鐘：排隊等機器的時間也算在上限裡（2026-12-01 一次等了 15 分鐘都沒分配到機器、一步都沒執行就被取消），
-    # 測試本身 3～8 分鐘；repo 是公開的，CI 時間不用錢
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || matrix.os == 'macos-latest' && 30 || 15 }}
+    # macOS 偶爾一步都沒執行就在 15 分鐘被取消：不是這個上限，是 GitHub 分配不到 macOS arm64 機器而放棄
+    # （annotation「The job was not acquired by Runner of type hosted even after multiple attempts」；2026-12-01 兩次，
+    # 曾把上限調成 30 分鐘也一樣在 15 分鐘被取消）→ 不是測試失敗，重跑失敗的 job：gh run rerun <run id> --failed
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
     strategy:
       fail-fast: false # 一個平台失敗時，其他平台照跑，才看得出是不是平台相關的問題
       matrix:
