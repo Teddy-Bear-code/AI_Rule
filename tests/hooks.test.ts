@@ -198,6 +198,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "deno eval \"console.log('x .env')\"",
     `node -e "console.log('${'x'.repeat(1001)} .env')"`,
     "cd app && node -e \"console.log('cat .env')\" && cat .env",
+    // PR #22 第五次審查：字串的代號不可以是程式裡寫得出來的名稱（原本是 S）
+    "node -e 'S; console.log(\".env\")'",
+    "python3 -c 'print(S, \".env\")'",
+    "node -p 'S; \".env\"'",
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
