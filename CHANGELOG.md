@@ -10,6 +10,21 @@
 feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 release PR 把 `[Unreleased]` 改成版本號。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
+## [Unreleased]
+
+### Fixed
+
+- **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋「只印字串」的 `node -e` / `python -c`**：例 `node -e "console.log('請不要讀 .env 檔')"`、`python -c "print('the .env file is ignored')"`。原本只要整行出現 ` .env` 就擋
+  - 起因：2026-12-02 用 `claude -p`（haiku）在套用範本的沙盒重現，2/2 誤擋；修正後提到的放行，`readFileSync('.env')`、`cat .env` 照擋，內容沒有外流
+  - 修正（整條指令白名單，範圍刻意很窄）：下面條件全部成立才放行，其餘照舊檢查（與修改前完全相同）：
+    - 只限 Claude Code 的 Bash 工具（`tool_name` 是 `Bash`、沒有 `CURSOR_AGENT`）。PowerShell 工具與 Cursor 照擋：PowerShell 把智慧引號 `‘ ’ “ ”` 也當引號，5.1 傳參數給 node / python 時會拿掉內層雙引號、重切參數，hook 看到的程式和實際執行的不同；Cursor 的終端機在 Windows 是 PowerShell
+    - 整條指令只有 `node -e` / `node -p` / `python -c` / `python3 -c` 加一段程式，沒有其他選項（`python -X` / `-W` 要帶值，會把 `-c` 吃掉），前後沒有其他指令，也沒有換行（換行會讓 bash 拆成兩個指令）
+    - 程式用單引號，或不含 `\`、`$`、反引號的雙引號（bash 不會展開）；不含反引號（Python 2 的 `` `…` `` 會 eval）；最長 1000 字
+    - 程式只印字串：字串換掉之後只剩 `console.log` / `console.error` / `console.info` / `console.warn` / `print` / `process.stdout.write` / `process.stderr.write` 印字串或數字，可用 `;` 分開多句
+    - 仍會擋（刻意保守）：有變數或運算（`const n = 2; console.log(n, '… .env')`）、前後接其他指令（`cd app && node -e …`）、任何選項（`python3 -u -c`、`--input-type=module`）、`deno` / `bun` / `tsx` 等其他直譯器
+  - 為什麼範圍這麼窄：PR #22 四次獨立審查（第四次用 5 個角度的多代理審查 + 對抗驗證）與作者 Code Review 用修改前後的 hook 對照，較寬的版本先後被找到 6、13、15、10、16 種從「擋」變「放行」的寫法（`python tool.py -c .env`、`__import__('shutil')`、`process.loadEnvFile`、`| sh`、`$(node -p …)`、PowerShell 的 `iex (node -e …)`、跳脫引號 `\' | sh -s \'`、`deno` 換行 `eval`、PowerShell 智慧引號、`python -X -c`…），全部補進測試
+  - 已知仍未處理（修改前就放行，另案）：`require('dotenv').config()` 後印出 `process.env`、`node --env-file=.env -e "…"` 印出變數（指令裡沒有讀 `.env` 的字串）；ruby / php / Bun 用反引號執行 `` `cat .env` ``（`.env` 後面緊接反引號，不符合檔名的比對）
+
 ## [1.29.0] - 2026-12-02
 
 ### Added

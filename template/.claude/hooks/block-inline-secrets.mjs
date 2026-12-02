@@ -293,7 +293,29 @@ function rewriteBodies(command) {
   return readsEnv ? null : out;
 }
 
-function readsSecretEnv(command) {
+// ── 只印字串的單一指令（白名單）──
+// node -e "console.log('請不要讀 .env 檔')"、python -c "print('the .env file is ignored')" 只是印出文字（2026-12-02 claude -p 實測 2/2 誤擋）。
+// 範圍刻意很窄（PR #22 四次獨立審查共找到 60 種從擋變放行的寫法，下面每一條都是其中一類的結論）：
+// - 只限 Claude Code 的 Bash 工具（bash）：PowerShell 認智慧引號 ‘ ’ “ ”、5.1 傳參數給 node / python 會拿掉內層雙引號並重切參數，
+//   hook 看到的程式和實際執行的不同；Cursor 的終端機在 Windows 是 PowerShell
+// - 整條指令只有「node -e / node -p / python -c / python3 -c + 一段程式」：不接受任何其他選項（python -X / -W 要帶值、會把 -c 吃掉），
+//   前後不能有別的指令（| sh、$(…)、> run.sh、\' 跳脫引號、換行拆成兩行讓 bash 的 eval 執行）
+// - 程式用單引號，或不含 \ $ ` 的雙引號（bash 不會展開）；不能有反引號（Python 2 的 `…` 會 eval）、換行；最長 1000 字
+const PRINT_ONLY_COMMAND = /^[ \t]*(?:node[ \t]+-[ep]|python3?[ \t]+-c)[ \t]+(?:'([^'`\r\n]{1,1000})'|"([^"\\$`\r\n]{1,1000})")[ \t]*$/;
+// 程式只印字串：字串換成 S 之後，只剩 console.log / print / process.stdout.write 印字串或數字，可用 ; 分開多句（有變數、運算、require / import 都不算）
+const STRING_LITERAL = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g;
+const PRINT_ARG = String.raw`(?:S|-?\d+(?:\.\d+)?)`;
+const PRINT_STMT = String.raw`(?:(?:console\.(?:log|error|info|warn)|print|process\.std(?:out|err)\.write)\([ \t]*(?:${PRINT_ARG}(?:[ \t]*,[ \t]*${PRINT_ARG})*)?[ \t]*\)|S)`;
+const PRINT_ONLY = new RegExp(String.raw`^[ \t]*${PRINT_STMT}(?:[ \t]*;[ \t]*${PRINT_STMT})*[ \t]*;?[ \t]*$`);
+function printOnlyCommand(command) {
+  if (/[\r\n]/.test(command)) return false;
+  const m = command.match(PRINT_ONLY_COMMAND);
+  return !!m && PRINT_ONLY.test((m[1] ?? m[2]).replace(STRING_LITERAL, 'S'));
+}
+
+/** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND） */
+function readsSecretEnv(command, printOnlyAllowed = false) {
+  if (printOnlyAllowed && printOnlyCommand(command)) return false;
   const cmd = rewriteBodies(command);
   if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
   const textValues = !EVALUATES.test(cmd);
@@ -309,15 +331,17 @@ function readStdin() {
 }
 
 let cmd = '';
+let bashTool = false;
 try {
   const input = JSON.parse(readStdin() || '{}');
   cmd = String(input.tool_input?.command ?? '');
+  bashTool = input.tool_name === 'Bash' && !process.env.CURSOR_AGENT;
 } catch {
   process.exit(0);
 }
 if (!cmd) process.exit(0);
 
-if (readsSecretEnv(cmd)) {
+if (readsSecretEnv(cmd, bashTool)) {
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
