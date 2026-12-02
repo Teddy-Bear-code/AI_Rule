@@ -216,8 +216,9 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
      ```
    - 換行符：Windows 上 hook 是 CRLF 也能正常執行（已測試）；但 **macOS / Linux 遇到 CRLF 會無法執行**（`#!/bin/sh\r` 找不到直譯器，已在 Linux 驗證）。團隊跨平台的話，要在 `.gitattributes` 加 `scripts/git-hooks/* text eol=lf`
 6. **`.gitignore` 加 `tmp/`**（mockup、測試暫存檔放這裡）
-7. **確認 Cursor**：Settings → Rules 看得到 Project Rules，且沒被手動關閉
-8. **規則檔獨立一個 commit**：`docs(rules): 導入通用 AI 規則範本`
+7. **設定 `checkCommand`**：在 `.claude/trust.json` 填改完程式要自動跑的檢查（例 `pnpm run check`）。沒設就沒有機器檢查，AI 漏跑測試也不會被擋下（實測 3 次有 1 次改壞了還回報通過）；`node scripts/trust.mjs` 會依 `package.json` 列出建議值
+8. **確認 Cursor**：Settings → Rules 看得到 Project Rules，且沒被手動關閉
+9. **規則檔獨立一個 commit**：`docs(rules): 導入通用 AI 規則範本`
 
 ### 裝好之後：變成你自己的規則
 

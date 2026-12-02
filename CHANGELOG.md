@@ -12,6 +12,14 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Added
+
+- **`checkCommand` 沒設定時提醒並給建議值**：`trust.json` 的 `checkCommand` 預設空白，剛套用範本的專案改完程式後沒有任何機器檢查
+  - 起因：2026-12-02 用 `claude -p` 實測（改 `formatPrice` 的格式，另一個測試檔也依賴舊格式）：沒設定時 6 次有 2 次 AI 只跑了一個測試檔、改壞了還回報通過；設定後 Stop hook 自己跑完整測試、抓到同一個漏跑，3/3 修好
+  - session 開始時（`check-remote-on-start`）：沒設定、但 `package.json` 有 `check:all` / `check`（或 `typecheck`、`lint`、`test`）→ 提醒並附建議值（例 `pnpm run check`），套件管理工具看 lockfile；同時用 `systemMessage` 直接顯示給使用者，因為只交給 AI 轉告，實測 3 次只轉告 1 次。「git hooks 沒啟用」的提醒也一起直接顯示
+  - `node scripts/trust.mjs` 列出建議值；安裝完的「下一步」與 README Quick Start 加上「設定 `checkCommand`」
+  - 只提醒、不自動寫入：這是防護設定，由使用者決定
+
 ### Fixed
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋程式字串裡的 Markdown**：heredoc 餵給 node / python 的程式裡，字串寫了反引號包住的 `` `.env` ``（例：`"讀 `.env` 從 0/3 變成 1/3"`）會被當成讀檔而擋下；反引號包住的路徑出現在另一個 `'…'` / `"…"` 字串裡時，改成當作文字
