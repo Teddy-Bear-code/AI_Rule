@@ -302,15 +302,16 @@ function rewriteBodies(command) {
 //   前後不能有別的指令（| sh、$(…)、> run.sh、\' 跳脫引號、換行拆成兩行讓 bash 的 eval 執行）
 // - 程式用單引號，或不含 \ $ ` 的雙引號（bash 不會展開）；不能有反引號（Python 2 的 `…` 會 eval）、換行；最長 1000 字
 const PRINT_ONLY_COMMAND = /^[ \t]*(?:node[ \t]+-[ep]|python3?[ \t]+-c)[ \t]+(?:'([^'`\r\n]{1,1000})'|"([^"\\$`\r\n]{1,1000})")[ \t]*$/;
-// 程式只印字串：字串換成 S 之後，只剩 console.log / print / process.stdout.write 印字串或數字，可用 ; 分開多句（有變數、運算、require / import 都不算）
+// 程式只印字串：字串換成換行之後，只剩 console.log / print / process.stdout.write 印字串或數字，或單獨一個字串，可用 ; 分開多句（有變數、運算、require / import 都不算）
+// 代號用換行：上面已排除含換行的程式，代號不會被程式本身寫出來（原本用 S，名稱叫 S 的變數會被當成字串，PR #22 第五次審查）
 const STRING_LITERAL = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g;
-const PRINT_ARG = String.raw`(?:S|-?\d+(?:\.\d+)?)`;
-const PRINT_STMT = String.raw`(?:(?:console\.(?:log|error|info|warn)|print|process\.std(?:out|err)\.write)\([ \t]*(?:${PRINT_ARG}(?:[ \t]*,[ \t]*${PRINT_ARG})*)?[ \t]*\)|S)`;
+const PRINT_ARG = String.raw`(?:\n|-?\d+(?:\.\d+)?)`;
+const PRINT_STMT = String.raw`(?:(?:console\.(?:log|error|info|warn)|print|process\.std(?:out|err)\.write)\([ \t]*(?:${PRINT_ARG}(?:[ \t]*,[ \t]*${PRINT_ARG})*)?[ \t]*\)|\n)`;
 const PRINT_ONLY = new RegExp(String.raw`^[ \t]*${PRINT_STMT}(?:[ \t]*;[ \t]*${PRINT_STMT})*[ \t]*;?[ \t]*$`);
 function printOnlyCommand(command) {
   if (/[\r\n]/.test(command)) return false;
   const m = command.match(PRINT_ONLY_COMMAND);
-  return !!m && PRINT_ONLY.test((m[1] ?? m[2]).replace(STRING_LITERAL, 'S'));
+  return !!m && PRINT_ONLY.test((m[1] ?? m[2]).replace(STRING_LITERAL, '\n'));
 }
 
 /** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND） */
