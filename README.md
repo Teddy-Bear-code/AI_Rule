@@ -238,8 +238,9 @@ Then, inside your project:
      ```
    - Line endings: a CRLF hook works on Windows (tested), but **fails on macOS / Linux** (`#!/bin/sh\r` cannot be executed — verified on Linux). If your team is cross-platform, add `scripts/git-hooks/* text eol=lf` to `.gitattributes`.
 6. **Add `tmp/` to `.gitignore`** (mockups and scratch files go there).
-7. **Verify in Cursor:** Settings → Rules should list the Project Rules, and they must not be disabled.
-8. **Commit the rules separately**, e.g. `docs(rules): adopt AI rules template`.
+7. **Set `checkCommand`** in `.claude/trust.json` to the check that runs after every code change (e.g. `pnpm run check`). Without it nothing checks the code, and an AI that skips a test file is not stopped (in testing, 1 run in 3 broke a test and still reported it passing); `node scripts/trust.mjs` suggests a value from `package.json`.
+8. **Verify in Cursor:** Settings → Rules should list the Project Rules, and they must not be disabled.
+9. **Commit the rules separately**, e.g. `docs(rules): adopt AI rules template`.
 
 ### After installing: make it yours
 

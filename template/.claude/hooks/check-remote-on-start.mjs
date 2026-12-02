@@ -5,6 +5,7 @@
 // 行為：
 //   - 範本的 git hooks 沒啟用（沒設 core.hooksPath）→ 提醒 AI 告訴使用者怎麼啟用（2026-11-29：使用者的 4 個專案都沒設，
 //     commit 時的機密掃描、AI 署名檢查、信任階梯的證據全都沒有執行）
+//   - trust.json 的 checkCommand 沒填、但 package.json 有檢查用的 script → 提醒 AI 告訴使用者建議值
 //   - 落後遠端 → 用 additionalContext 告訴 AI 落後幾個 commit、遠端新 commit 清單，並要求先停下來回報
 //   - 已是最新、只領先（還沒 push）→ 不輸出
 //   - 不是 git repo、目前分支沒有追蹤遠端、fetch 失敗（離線、需要登入、逾時）→ 安靜略過，不卡住 session
@@ -23,19 +24,27 @@ function readStdin() {
   }
 }
 
-/** git hooks 沒啟用時的提醒；判斷與 scripts/trust.mjs 共用，讀不到（舊專案只升級了部分檔案）就不提醒 */
-async function hooksWarning(root) {
+/**
+ * 防護沒設好時的提醒：git hooks 沒啟用、checkCommand 沒填（2026-12-02 實測：沒填時 3 次有 1 次改壞了還回報通過）。
+ * 判斷與 scripts/trust.mjs 共用，讀不到（舊專案只升級了部分檔案）就不提醒
+ */
+async function setupWarnings(root) {
   try {
-    const { gitHooksActive, HOOKS_HINT } = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
-    return gitHooksActive(root) === false ? `⚠️ ${HOOKS_HINT}` : null;
+    const trust = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
+    const hint = trust.checkCommandHint?.(root); // 舊版 trust.mjs 沒有這個函式
+    return [trust.gitHooksActive(root) === false ? `⚠️ ${trust.HOOKS_HINT}` : null, hint ? `⚠️ ${hint}` : null].filter((m) => !!m);
   } catch {
-    return null;
+    return [];
   }
 }
 
 const messages = [];
+// 防護沒設好的提醒也用 systemMessage 直接顯示給使用者：只交給 AI 轉告，2026-12-02 實測 3 次只轉告 1 次
+let userMessage = '';
 const emit = () => {
-  if (messages.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: messages.join('\n\n') } }));
+  if (messages.length) {
+    process.stdout.write(JSON.stringify({ ...(userMessage && { systemMessage: userMessage }), hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: messages.join('\n\n') } }));
+  }
   process.exit(0);
 };
 
@@ -47,8 +56,9 @@ try {
     // 輸入不是 JSON 也照樣檢查目前目錄
   }
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-  const warning = await hooksWarning(root);
-  if (warning) messages.push(warning);
+  const warnings = await setupWarnings(root);
+  messages.push(...warnings);
+  userMessage = warnings.join('\n\n');
 
   // 不讓 git 跳出輸入帳密 / passphrase 的提示（hook 沒有人能回答，只會卡到逾時）
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };

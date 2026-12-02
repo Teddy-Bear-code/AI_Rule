@@ -306,6 +306,36 @@ export function gitHooksActive(root = ROOT): boolean | null {
   return fs.existsSync(preCommit) && /check-staged-secrets/.test(readText(preCommit));
 }
 
+/**
+ * checkCommand 沒填時，從 package.json 的 scripts 找建議值：有 check:all / check 就用它，否則把 typecheck、lint、test 串起來。
+ * 找不到（沒有 package.json、沒有這些 script）→ null。套件管理工具看 lockfile
+ */
+export function suggestCheckCommand(root = ROOT): string | null {
+  let scripts: Record<string, unknown>;
+  try {
+    scripts = JSON.parse(readText(path.join(root, 'package.json'))).scripts ?? {};
+  } catch {
+    return null;
+  }
+  const pm = fs.existsSync(path.join(root, 'pnpm-lock.yaml')) ? 'pnpm'
+    : fs.existsSync(path.join(root, 'yarn.lock')) ? 'yarn'
+    : fs.existsSync(path.join(root, 'bun.lock')) || fs.existsSync(path.join(root, 'bun.lockb')) ? 'bun'
+    : 'npm';
+  // npm init 產生的 test 是「沒有測試就失敗」的佔位，不算
+  const usable = (name: string) => typeof scripts[name] === 'string' && !/no test specified/.test(scripts[name] as string);
+  const all = ['check:all', 'check'].find(usable);
+  const names = all ? [all] : ['typecheck', 'lint', 'test'].filter(usable);
+  return names.length ? names.map((n) => `${pm} run ${n}`).join(' && ') : null;
+}
+
+/** checkCommand 沒填、但找得到建議值時的提醒（SessionStart）；已填、沒裝範本、找不到建議值 → null */
+export function checkCommandHint(root = ROOT): string | null {
+  if (!fs.existsSync(path.join(root, CONFIG_FILE)) || readConfig(root).config.checkCommand) return null;
+  const suggested = suggestCheckCommand(root);
+  if (!suggested) return null;
+  return `.claude/trust.json 的 checkCommand 沒有設定：改完程式後不會自動檢查，AI 漏跑測試也不會被擋下（2026-12-02 實測：漏跑另一個測試檔、改壞了還回報通過，3 次有 1 次）。建議設成 "${suggested}"；這是防護設定，由使用者決定，AI 不自己改 / checkCommand in .claude/trust.json is not set, so nothing checks the code after a change. Suggested: "${suggested}". It is a guardrail setting: the user decides, the AI does not change it`;
+}
+
 export const HOOKS_HINT = 'git hooks 沒有啟用：commit 時的機密掃描、AI 署名檢查、checkCommand、信任階梯的證據都不會執行。請使用者執行 git config core.hooksPath scripts/git-hooks（改防護設定，使用者同意才執行） / git hooks are not enabled: the commit-time secret scan, AI attribution check, checkCommand and trust ladder evidence do not run. Ask the user to run git config core.hooksPath scripts/git-hooks';
 
 export function ledgerPath(root = ROOT): string | null {
@@ -566,13 +596,14 @@ function status(root: string): number {
   const { config, problems } = readConfig(root);
   const ledger = readLedger(root);
   const ev = evidence(ledger, revertedText(root));
+  const suggested = config.checkCommand ? null : suggestCheckCommand(root);
   const free ={ strict: '沒有（commit、push 都先問） / none', ladder: { 1: '沒有（commit、push 都先問；開始累積證據） / none (collecting evidence)', 2: 'commit、push 到非 main 分支、開 PR / commit, push to non-main branches, open PRs', 3: 'L2 + 低風險 PR 的 merge（node scripts/trust.mjs merge） / L2 + merging low-risk PRs' }, auto: 'one-way door 以外全部 / everything except one-way doors' };
   say(
     `模式 / Mode：${label(config)}${ev.since ? `（${ev.since.slice(0, 10)} 起 / since）` : ''}`,
     `不用問就能做 / No confirmation needed：${config.mode === 'ladder' ? free.ladder[config.level] : free[config.mode]}`,
     'one-way door：一律停下（Claude Code 先問、Cursor 擋下） / always stops',
     `證據 / Evidence：agent commit ${ev.agentCommits} 個、被 revert ${ev.reverted.length} 次、檢查失敗 ${ev.failedChecks} 次、抽樣 OK ${ev.samplesOk} 個 / BAD ${ev.samplesBad.length} 個`,
-    `checkCommand：${config.checkCommand || '（沒填，改完程式不會自動檢查） / not set'}`,
+    `checkCommand：${config.checkCommand || `（沒填，改完程式不會自動檢查${suggested ? `；建議 ${suggested}` : ''}） / not set`}`,
   );
   const s = suggestion(config, ev);
   if (s) say(`建議 / Suggestion：${s}`);

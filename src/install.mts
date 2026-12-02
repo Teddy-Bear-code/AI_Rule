@@ -172,6 +172,7 @@ if (!DRY_RUN && LANG === 'en') {
   console.log('  3. node scripts/sync-cursor-rules.mjs');
   console.log('  4. git config core.hooksPath scripts/git-hooks (enables pre-commit and commit-msg)');
   console.log('  5. Add tmp/ to .gitignore (for mockups)');
+  console.log('  6. Set checkCommand in .claude/trust.json to the check run after every code change (e.g. pnpm run check); unset, nothing checks the code (node scripts/trust.mjs suggests one)');
 } else if (!DRY_RUN) {
   console.log('\n下一步（詳見 README.md「Quick Start」）：');
   console.log(`  1. 搜尋【填寫 並逐一填完（範例見 ${path.join(HERE, 'examples', 'fill-in-example.md')}）、刪掉用不到的規則檔`);
@@ -179,6 +180,7 @@ if (!DRY_RUN && LANG === 'en') {
   console.log('  3. node scripts/sync-cursor-rules.mjs');
   console.log('  4. git config core.hooksPath scripts/git-hooks（啟用 pre-commit、commit-msg）');
   console.log('  5. 把 tmp/ 加進 .gitignore（mockup 用）');
+  console.log('  6. 在 .claude/trust.json 設定 checkCommand：改完程式自動跑的檢查（例 pnpm run check）；沒設就沒有機器檢查（node scripts/trust.mjs 會列出建議值）');
 }
 
 /** 比較專案與範本：哪些檔案範本有專案沒有、哪些內容不同。不寫任何檔案 */

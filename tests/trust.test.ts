@@ -310,6 +310,47 @@ describe('git hooks 沒啟用的提醒（SessionStart、trust.mjs）', { skip: !
   });
 });
 
+describe('checkCommand 沒填的提醒（SessionStart、trust.mjs）', { skip: !gitAvailable() && '沒有 git' }, () => {
+  const START = path.join(TEMPLATE, '.claude', 'hooks', 'check-remote-on-start.mjs');
+  const start = (dir: string): string => runHook(START, {}, { env: { CLAUDE_PROJECT_DIR: dir } }).json?.hookSpecificOutput?.additionalContext ?? '';
+  const pkg = (dir: string, scripts: Record<string, string>) => write(dir, 'package.json', JSON.stringify({ name: 'x', scripts }));
+
+  test('建議值：check:all / check 優先，否則串起 typecheck、lint、test；套件管理工具看 lockfile', (t) => {
+    const dir = makeEmptyDir(t);
+    assert.equal(trust.suggestCheckCommand(dir), null);
+    pkg(dir, { dev: 'vite' });
+    assert.equal(trust.suggestCheckCommand(dir), null);
+    pkg(dir, { test: 'echo "Error: no test specified" && exit 1' }); // npm init 的佔位
+    assert.equal(trust.suggestCheckCommand(dir), null);
+    pkg(dir, { typecheck: 'tsc --noEmit', lint: 'eslint .', test: 'vitest run', dev: 'vite' });
+    assert.equal(trust.suggestCheckCommand(dir), 'npm run typecheck && npm run lint && npm run test');
+    pkg(dir, { check: 'x', 'check:all': 'y', test: 'z' });
+    assert.equal(trust.suggestCheckCommand(dir), 'npm run check:all');
+    write(dir, 'pnpm-lock.yaml', '');
+    pkg(dir, { check: 'x' });
+    assert.equal(trust.suggestCheckCommand(dir), 'pnpm run check');
+  });
+
+  test('沒填、有建議值 → session 開始時提醒並附建議值，trust.mjs 也列出；填了就不提醒', (t) => {
+    const dir = repo(t);
+    pkg(dir, { check: 'tsc --noEmit && vitest run' });
+    assert.match(start(dir), /checkCommand 沒有設定[\s\S]*"npm run check"[\s\S]*由使用者決定/);
+    // 直接顯示給使用者（只交給 AI 轉告不可靠）
+    const out = runHook(START, {}, { env: { CLAUDE_PROJECT_DIR: dir } }).json as { systemMessage?: string } | null;
+    assert.match(out?.systemMessage ?? '', /checkCommand 沒有設定[\s\S]*"npm run check"/);
+    assert.match(cli(dir, []).out, /沒填，改完程式不會自動檢查；建議 npm run check/);
+    setTrust(dir, { checkCommand: 'npm run check' });
+    assert.doesNotMatch(start(dir), /checkCommand 沒有設定/);
+  });
+
+  test('找不到建議值（沒有 package.json）、沒裝範本 → 不提醒', (t) => {
+    assert.doesNotMatch(start(repo(t)), /checkCommand 沒有設定/);
+    const bare = makeEmptyDir(t);
+    pkg(bare, { check: 'x' });
+    assert.equal(trust.checkCommandHint(bare), null);
+  });
+});
+
 describe('trust.mjs：GitHub / GitLab', { skip: !gitAvailable() && '沒有 git' }, () => {
   // 假的 gh / glab：依前兩個參數回傳預先準備的輸出，並記下收到的參數；沒準備的回 404
   // 輸出是陣列時依序回傳（最後一個重複）；{ exit, stderr } 模擬失敗
