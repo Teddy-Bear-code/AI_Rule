@@ -296,18 +296,63 @@ function heredocConsumer(command, index, nested) {
  * - shell：內文是指令，加了引號也照樣分析（bash <<'EOF' 裡的 cat .env 會執行）
  * - 直譯器：內文是程式，出現 .env 路徑的字串就算讀檔；回傳 null 代表擋下
  */
+const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g;
+const HERE_STRING = /@"\r?\n([\s\S]*?)\r?\n"@/g;
 function rewriteBodies(command, nested) {
   let readsEnv = false;
   const out = command
-    .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, (_, q, _tag, rest, body, offset) => {
+    .replace(HEREDOC, (_, q, _tag, rest, body, offset) => {
       const kind = heredocConsumer(command, offset, nested);
       if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
       if (kind === 'code' && readsEnvLiteral(body)) readsEnv = true;
       return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
     })
     .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''")
-    .replace(/@"\r?\n([\s\S]*?)\r?\n"@/g, (_, body) => `""\n${substitutions(body)}`);
+    .replace(HERE_STRING, (_, body) => `""\n${substitutions(body)}`);
   return readsEnv ? null : out;
+}
+
+/**
+ * heredoc / @"…"@ 內文裡會執行的每一段 $( … ) 與反引號，不限括號層數（跳過引號裡的括號；沒關起來的取到內文結尾）。
+ * SUBSTITUTION 只認一層巢狀：$(node -e "console.log(require('fs').readFileSync('.env'))") 抽不出來而放行
+ * （issue #26，2026-12-03 claude -p 實測 2/2 印出內容）。會執行的內文：沒加引號的 heredoc、交給 shell 的 heredoc、@"…"@
+ */
+function bodySubstitutions(command) {
+  // 沒有 $( 與反引號就不用再掃一次 HEREDOC（它對沒結尾的 <<X 是 O(n²)，多掃一次會讓長指令更接近 hook 的逾時）
+  if (!/\$\(|`/.test(command)) return [];
+  const bodies = [];
+  for (const m of command.matchAll(HEREDOC)) {
+    if (!m[1] || [false, true].some((nested) => heredocConsumer(command, m.index, nested) === 'shell')) bodies.push(m[4]);
+  }
+  for (const m of command.matchAll(HERE_STRING)) bodies.push(m[1]);
+  const out = [];
+  for (const body of bodies) {
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] === '`') {
+        const end = body.indexOf('`', i + 1);
+        out.push(body.slice(i, end < 0 ? body.length : end + 1));
+        if (end < 0) break;
+        i = end;
+        continue;
+      }
+      if (body[i] !== '$' || body[i + 1] !== '(') continue;
+      let depth = 0;
+      let quote = null;
+      let j = i + 1;
+      for (; j < body.length; j++) {
+        const c = body[j];
+        if (quote) {
+          if (c === '\\' && quote === '"') j++;
+          else if (c === quote) quote = null;
+        } else if (c === "'" || c === '"') quote = c;
+        else if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) break;
+      }
+      out.push(body.slice(i, j + 1));
+      i = j;
+    }
+  }
+  return out;
 }
 
 // ── 只印字串的單一指令（白名單）──
@@ -331,17 +376,31 @@ function printOnlyCommand(command) {
   return !!m && PRINT_ONLY.test((m[1] ?? m[2]).replace(STRING_LITERAL, '\n'));
 }
 
-/** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND） */
-function readsSecretEnv(command, printOnlyAllowed = false) {
+// heredoc 內文的 $( … ) 往下拆幾層：一層包一層到這麼深只可能是刻意構造的，直接擋。
+// 不設上限時，3000 層會堆疊溢位，hook 出錯＝Claude Code 放行，連後面的命令列機密檢查也沒跑到（PR #29 審查實測）
+const MAX_BODY_DEPTH = 8;
+// 同一層抽出的 $( … ) 總長度上限，超過直接擋：沒關起來的 $( 會取到內文結尾，裡面幾千個沒結尾的 <<X 讓 HEREDOC 正規式
+// 每層重掃整段，251KB 的指令跑 5.6 秒、超過 hook 的 5 秒逾時（逾時＝放行；PR #29 審查實測）。一般指令的 $( … ) 都很短
+const MAX_BODY_SUBSTITUTION_CHARS = 10_000;
+
+/** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND）；depth：見 MAX_BODY_DEPTH */
+function readsSecretEnv(command, printOnlyAllowed = false, depth = 0) {
   if (printOnlyAllowed && printOnlyCommand(command)) return false;
   // 兩種切法各自完整跑一遍（heredoc 判斷、切段、檢查），任一遍讀到就擋。nested=false 那一遍與修 $( … ) 之前的判斷逐步相同，
   // 所以原本擋的一定還擋；只在局部混用兩種切法時，兩次獨立審查都找到原本擋、改完放行的寫法（PR #25）
-  return [false, true].some((nested) => {
+  const twoPasses = [false, true].some((nested) => {
     const cmd = rewriteBodies(command, nested);
     if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
     const textValues = !EVALUATES.test(cmd);
     return splitSegments(cmd, nested).some((s) => segmentReadsEnv(s, textValues));
   });
+  // heredoc 內文裡的每一段 $( … ) 各自當成一條指令再檢查一次（只會多擋）。不接回原本的字串：
+  // 接回去時引號沒配對好（\`、"\""）會讓後面的內文漏查，PR #29 審查找到 main 擋、改完放行的寫法
+  if (twoPasses) return true;
+  const subs = bodySubstitutions(command);
+  if (subs.length > 0 && depth >= MAX_BODY_DEPTH) return true;
+  if (subs.reduce((n, s) => n + s.length, 0) > MAX_BODY_SUBSTITUTION_CHARS) return true;
+  return subs.some((s) => readsSecretEnv(s, false, depth + 1));
 }
 
 function readStdin() {

@@ -102,6 +102,8 @@ const WRAPPERS: { wrap: string; unless?: string }[] = [
   { wrap: "x=$(bash <<'EOF'\n{c}\nEOF\n)" },
   { wrap: 'echo "$(case x in x) {c};; esac)"', unless: '"' },
   { wrap: "tee \"$(pwd)/bin/ssh\" <<EOF\necho it's $({c})\nEOF" },
+  // issue #26：沒加引號的 heredoc 內文裡的 $( … )（多層括號曾經抽不出來）
+  { wrap: 'cat <<EOF\n$({c})\nEOF' },
 ];
 
 /** 外層包裝只套在這兩個路徑上，避免組合數爆量 */

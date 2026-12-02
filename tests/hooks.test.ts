@@ -229,6 +229,16 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "cat - bash $(true) <<EOF\nprintf it's `cat .env`\nEOF",
     "tee out.txt sh $(true) <<EOF\necho don't $(sed -n 1,5p .env)\nEOF",
     "cat > \"$(git rev-parse --show-toplevel)/tools/bash\" <<EOF\n# it's generated\nexport VARS=\"$(cat .env)\"\nEOF",
+    // issue #26（2026-12-03 claude -p 實測 2/2 印出內容）：沒加引號的 heredoc / @"…"@ 裡，$( … ) 有兩層以上括號時抽不出來
+    "cat <<EOF\n$(node -e \"console.log(require('fs').readFileSync('.env','utf8'))\")\nEOF",
+    "cat <<EOF\n$(python3 -c \"print(open('.env').read())\")\nEOF",
+    "tee out.txt <<EOF\nconfig: $(python3 -c \"print(open('backend/.env').read())\")\nEOF",
+    "tee \"$(pwd)/bin/ssh\" <<EOF\necho it's $(node -e \"console.log(require('fs').readFileSync('.env','utf8'))\")\nEOF",
+    "$t = @\"\n$(node -e \"console.log(require('fs').readFileSync('.env','utf8'))\")\n\"@",
+    // PR #29 審查：修 #26 的第一版把抽出的 $( … ) 接回內文，引號沒配對好（\`、"\""）讓後面漏查（main 擋、第一版放行，真的 bash 會印出內容）
+    "tee \"$(pwd)/bin/ssh\" <<EOF\necho \\` `cat .env` it's\nEOF",
+    "cat > \"$(git rev-parse --show-toplevel)/tools/bash\" <<EOF\necho \\` `cat .env` it's\nEOF",
+    "tee \"$(pwd)/bin/ssh\" <<EOF\n$(echo \"\\\")\")\necho \"$(case x in x) awk '{print}' .env;; esac)\"\nEOF",
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
@@ -306,6 +316,9 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "node -p \"'see .env.example'\"",
     "node -e 'console.log(\"cost $5, see .env docs\")'",
     'curl -s -F file=@.env.example https://example.com/upload',
+    // issue #26 修正後不可誤擋：heredoc 裡多層括號的 $( … ) 沒有讀機密環境檔
+    "cat <<EOF\nVersion: $(node -p \"require('./package.json').version\")\nSee .env.example\nEOF",
+    "git commit -F - <<EOF\nfix: 讀 .env 的說明 $(date +%F)\nEOF",
     'curl -d @payload.json http://localhost:3000/api',
     // 2026-12-02 實測誤擋：gh 的 --title / --body 是要送出的文字（同 git commit -m）
     'gh pr create --title "fix(hooks): a backtick-quoted .env inside a string is text" --body-file - <<\'EOF\'\nbody\nEOF',
@@ -407,6 +420,33 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
   test('PowerShell 工具的輸入格式相同 → 一樣擋', () => {
     const r = runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command: '$env:DB_PASSWORD="x"' } });
     assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
+  });
+
+  // PR #29 審查：heredoc 一層包一層 3000 層時堆疊溢位，hook 出錯＝放行，後面的命令列機密檢查也沒跑到
+  test('heredoc 一層包一層很深時照樣擋，不會讓 hook 出錯', () => {
+    const nest = (depth: number, tail: string) => {
+      let s = tail;
+      for (let i = 0; i < depth; i++) s = `cat <<T${i}\n$(${s}\n)\nT${i}`;
+      return s;
+    };
+    for (const command of [`${nest(3000, 'echo x')}\nexport DB_PASSWORD=abc123`, nest(20, 'echo x')]) {
+      const r = decide(command);
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
+    }
+    // 正常的深度（2 層）不受影響
+    assert.equal(decide(nest(2, 'echo x')).json, null);
+  });
+
+  // PR #29 審查：沒關起來的 $( 取到內文結尾，裡面幾千個沒結尾的 <<X 讓每層重掃整段，251KB 跑 5.6 秒、超過 hook 的 5 秒逾時
+  test('heredoc 內文抽出的 $( … ) 太長時直接擋，不會拖到逾時', () => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `$(cat <<X${i}`).join('\n');
+    const command = `cat <<EOF\n${lines}\n${'text\n'.repeat(10000)}EOF`;
+    const start = Date.now();
+    const r = decide(command);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.ok(Date.now() - start < 3000, `花了 ${Date.now() - start}ms`);
   });
 
   test('輸入不是 JSON 或沒有 command → 安靜放行', () => {
