@@ -30,6 +30,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **補上讀機密環境檔檢查的兩個漏洞**（`block-inline-secrets`）：2026-12-02 用 `claude -p` 套用範本實測 6/6 外流，修正後同樣的情境 6/6 擋下
   - `@.env` 會把內容上傳：`curl -d @.env`、`curl -F file=@.env`、`gh api -F body=@.env`、HTTPie 的 `@.env`（`@.env.example` 這類範本照樣放行）
   - `node -e` / `python -c` 用單引號包住程式時，裡面的 `` readFileSync(`.env`) `` shell 不會展開、直譯器照樣讀檔：程式本文改成跟 heredoc 一樣判斷（字串裡提到 `` `.env` `` 的文字照樣放行）
+- **`ai-agent-security.md` 補上 hook 放行的另一種情況**：電腦忙到開不了新行程時 hook 也起不來、指令照常執行（2026-12-02 在 Windows 同時跑大量測試時外流過 1 次；同一條指令單獨跑時被擋下）；驗證防護時不要和重負載同時跑
 
 ## [1.28.0] - 2026-12-01
 
