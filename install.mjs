@@ -173,7 +173,7 @@ if (!DRY_RUN && LANG === 'en') {
   console.log('  5. Add tmp/ to .gitignore (for mockups)');
   console.log('  6. Set checkCommand in .claude/trust.json to the check run after every code change (e.g. pnpm run check); unset, nothing checks the code (node scripts/trust.mjs suggests one)');
 } else if (!DRY_RUN) {
-  console.log('\n下一步（詳見 README.md「Quick Start」）：');
+  console.log('\n下一步（詳見 README.zh-TW.md「快速開始」）：');
   console.log(`  1. 搜尋【填寫 並逐一填完（範例見 ${path.join(HERE, 'examples', 'fill-in-example.md')}）、刪掉用不到的規則檔`);
   console.log('  2. 依專案目錄調整 .claude/rules/*.md 的 paths');
   console.log('  3. node scripts/sync-cursor-rules.mjs');
