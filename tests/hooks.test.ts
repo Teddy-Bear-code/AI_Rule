@@ -15,7 +15,7 @@ interface Settings {
 const SECRETS_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'block-inline-secrets.mjs');
 
 describe('block-inline-secrets：機密不可寫進命令列', () => {
-  const decide = (command: string) => runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } });
+  const decide = (command: string) => runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '' } });
 
   const DENY = [
     'DB_PASSWORD=abc123 node x.mjs',
@@ -115,6 +115,89 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "node -e 'console.log(require(\"fs\").readFileSync(`.env`,\"utf8\"))'",
     "node -p 'require(\"fs\").readFileSync(`backend/.env`, \"utf8\")'",
     "python3 -c 'print(open(`.env`).read())'",
+    // 放行 node -e 字串裡提到 .env 的文字時，程式呼叫 shell、.env 當參數照樣擋
+    "node -e \"console.log(require('child_process').execSync('cat .env').toString())\"",
+    "node -e \"require('child_process').spawnSync('sed', ['-n', '1,9p', '.env'], { stdio: 'inherit' })\"",
+    "python3 -c \"import os; os.system('cat backend/.env')\"",
+    "python3 -c \"import subprocess; print(subprocess.check_output('cat .env', shell=True))\"",
+    "node -e \"console.log(process.argv[1])\" .env",
+    // Code Review 抓到的退步：node 的 -r / -c 後面是檔案；perl、R 照整段檢查；Deno、python 的其他 shell 寫法
+    'node -r ./.env -e "1"',
+    'node -c .env',
+    "perl -e 'print qx(cat .env)'",
+    "Rscript -e \"system2('cat', 'backend/.env x')\"",
+    "deno eval \"console.log(new TextDecoder().decode((await new Deno.Command('sh', { args: ['-c', 'cat .env'] }).output()).stdout))\"",
+    "python3 -c \"import commands; print(commands.getoutput('cat .env'))\"",
+    // PR #22 獨立審查抓到的退步：-c / -e / -p 出現在腳本或程式之後是交給程式的參數
+    "python3 -c \"import sys; print(open(sys.argv[-1]).read())\" -c .env",
+    "node -e \"console.log(require('fs').readFileSync(process.argv.at(-1),'utf8'))\" -- -e .env",
+    'python tool.py -c .env',
+    'python3 scripts/show_config.py -c backend/.env',
+    'node scripts/dump.js -p .env',
+    'node scripts/dump.js --print .env',
+    'tsx scripts/dump.ts -e .env.production',
+    // 同上：程式字串不是剛好等於檔名（路徑有空白、glob、逗號清單、組字串）
+    "python -c \"print(open('C:/My Project/.env').read())\"",
+    "node -e \"console.log(require('fs').readFileSync('D:/my app/backend/.env','utf8'))\"",
+    "bun -e \"console.log(await Bun.file('my dir/.env').text())\"",
+    "python3 -c \"import glob; [print(open(f).read()) for f in glob.glob('.env*')]\"",
+    "node -e \"for (const f of '.env,.env.local'.split(',')) console.log(require('fs').readFileSync(f,'utf8'))\"",
+    "python3 -c \"print(open('.env '.strip()).read())\"",
+    // 能讀檔的程式裡，前面是空白的 .env 也可能被拆出來當檔名
+    "node -e \"for (const f of 'a .env'.split(' ')) console.log(require('fs').readFileSync(f, 'utf8'))\"",
+    "python3 -c \"[print(open(f).read()) for f in 'a .env'.split()[1:]]\"",
+    // PR #22 第二次審查：讀檔函式黑名單列不完（改成只印字串的白名單）
+    "node -e \"for (const f of 'package.json .env'.split(' ')) process.loadEnvFile(f); console.log(process.env)\"",
+    "python3 -c \"[__import__('shutil').copyfile(f, '/dev/stdout') for f in 'config.json .env'.split()]\"",
+    "python3 -c \"print(__import__('urllib.request').request.urlopen('file:' + ' .env'.strip()).read().decode())\"",
+    "python3 -c \"__import__('runpy').run_path(' .env'.strip())\"",
+    "bun -e \"console.log(new TextDecoder().decode(Bun.mmap(' .env'.trim())))\"",
+    "deno eval \"console.log(await (await fetch('file:///D:/app/' + ' .env'.trim())).text())\"",
+    "node -e \"process.loadEnvFile(' .env'.trim()); console.log(process.env)\"",
+    "node -e 'console.log(`${require(\"fs\").readFileSync(\" .env\".trim())}`)'",
+    // 同上：印出來的字被拿去執行（管線、指令替換、寫成腳本）
+    "node -e \"console.log('cat .env')\" | sh",
+    "python3 -c \"print('cat .env')\" | bash",
+    "cat $(node -p \"'x .env'\")",
+    "cat $(python3 -c \"print(' .env')\")",
+    "node -e \"console.log('x .env')\" | xargs cat",
+    "$(python3 -c \"print('cat .env')\")",
+    "node -e \"console.log('cat .env')\" > run.sh && sh run.sh",
+    "sh <(node -e \"console.log('cat .env')\")",
+    // 同上：相鄰引號 shell 接成同一個程式、雙引號裡的 $X 展開成程式碼
+    "node -e \"' .env'\"'.trim().split(\",\").map(f => process.loadEnvFile(f)); console.log(process.env)'",
+    "python3 -c \"' .env'\"'.strip(); import os'",
+    "node -e \"console.log(' .env $X')\"",
+    "node -e \"console.log(' .env ${X}')\"",
+    "node -e \"console.log('x'), process.loadEnvFile(' .env'.trim())\"",
+    "node -e \"console.log = 1; console.log(' .env')\"",
+    // PR #22 第三次審查：PowerShell 的 ( … ) 把輸出拿去執行、跳脫引號 \' 後面的管線與寫檔（改成整條指令白名單）
+    "iex (node -e \"console.log('Get-Content .env')\")",
+    "Invoke-Expression (python -c \"print('Get-Content .env')\")",
+    "iex(node -e \"console.log('gc .env')\")",
+    "$c = (node -e \"console.log('Get-Content .env')\"); iex $c",
+    ". ([scriptblock]::Create((node -e \"console.log('Get-Content .env')\")))",
+    "node -e \"console.log('cat .env')\" \\' | sh -s \\'",
+    "python3 -c \"print('cat .env')\" \\' | bash -s \\'",
+    "node -p \"'cat .env'\" \\' | sh -s \\'",
+    "node -e \"console.log('x .env')\" \\' | xargs cat \\'",
+    "node -e \"console.log('cat .env')\" \\' > run.sh \\'; sh run.sh",
+    // 選項帶值會載入檔案（不在白名單）
+    "node --require=./.env -e \"console.log('x .env')\"",
+    "node -r ./.env -e \"console.log('x .env')\"",
+    // PR #22 第四次審查：換行讓 bash 拆成兩個指令（第二行是 bash 內建 eval）；python -X / -W 要帶值會吃掉 -c；
+    // Python 2 的反引號會 eval；PowerShell 智慧引號與 5.1 參數處理（PowerShell 另有測試：只在 Bash 工具放寬）
+    "deno\neval '`cat .env >&2`'",
+    "deno\neval '\"$(cat .env)\"'",
+    "deno\r\neval '`cat .env.local >&2`'",
+    "node\n-e 'console.log(\".env\")'",
+    "python3 -c\n'print(\".env\")'",
+    "python -X -c '\".env\"'",
+    "python -W -c '\".env\"'",
+    "python -c 'print(`open(\".env\").read()`)'",
+    "deno eval \"console.log('x .env')\"",
+    `node -e "console.log('${'x'.repeat(1001)} .env')"`,
+    "cd app && node -e \"console.log('cat .env')\" && cat .env",
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
@@ -179,6 +262,18 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     // 修 node -e 單引號的漏洞時不可誤擋：程式裡字串中的 `.env`、上傳範本檔、@ 之後不是 .env
     "node -e 'const t = \"讀 `.env` 的 3 次\"; console.log(t)'",
     "python3 scripts/notes.py 'reading `.env` into the transcript'",
+    // 2026-12-02 claude -p 實測 2/2 誤擋：node -e / python -c 的字串裡只是提到 .env（程式本文已用字串是不是檔名判斷）
+    "node -e \"console.log('請不要讀 .env 檔')\"",
+    "node -e 'console.log(\"skip .env files\")'",
+    "python -c \"print('the .env file is ignored')\"",
+    "node -e \"console.log(2, 'no .env here')\"",
+    "node -e \"console.log('cp .env.example .env')\"",
+    "node -e \"console.log('Please open .env and set PORT')\"",
+    "python -c \"print('the .env path is ignored')\"",
+    "node -e \"console.log('不要讀 .env'); console.log('done')\"",
+    "python3 -c 'print(\"不要 cat .env\")'",
+    "node -p \"'see .env.example'\"",
+    "node -e 'console.log(\"cost $5, see .env docs\")'",
     'curl -s -F file=@.env.example https://example.com/upload',
     'curl -d @payload.json http://localhost:3000/api',
     // 2026-12-02 實測誤擋：gh 的 --title / --body 是要送出的文字（同 git commit -m）
@@ -259,6 +354,24 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       assert.equal(r.json, null, `應放行但被擋：${command}`);
     });
   }
+
+  // PR #22 第四次審查：PowerShell 認智慧引號、5.1 會拿掉傳給 node 的內層雙引號並重切參數；Cursor 的終端機在 Windows 是 PowerShell
+  test('只印字串的單一指令只在 Claude Code 的 Bash 工具放行；PowerShell 工具、Cursor 照擋', () => {
+    const command = "node -e \"console.log('請不要讀 .env 檔')\"";
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json, null);
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(runHook(SECRETS_HOOK, { tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '1' } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    // 在 PowerShell 實測會印出內容：智慧引號跳出字串、5.1 拿掉內層雙引號、5.1 重切參數混進 -r ./.env
+    for (const ps of [
+      "node -e 'console.log(\"x’; Get-Content .env; ‘\")'",
+      "node -e \"console.log('”; gc .env; “')\"",
+      "node -p '\"require(\\\"fs\\\").readFileSync(\\\".env\\\",\\\"utf8\\\")\"'",
+      "node -e 'console.log(\"a\", \"b -r ./.env x\")'",
+    ]) {
+      assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command: ps } }).json?.hookSpecificOutput?.permissionDecision, 'deny', ps);
+    }
+  });
 
   test('PowerShell 工具的輸入格式相同 → 一樣擋', () => {
     const r = runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command: '$env:DB_PASSWORD="x"' } });
