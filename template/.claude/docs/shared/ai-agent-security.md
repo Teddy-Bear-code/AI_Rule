@@ -104,7 +104,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 - SQL 寫在檔案裡再執行（`psql -f x.sql`）、用程式碼執行的 SQL（`node script.mjs`）
 - 先把指令寫成腳本檔再執行、在程式碼裡呼叫 git（`node -e "execSync('git commit')"`）
 - 非 SQL 的資料庫操作（例：MongoDB 的 `deleteMany`）
-- **hook 本身跑不起來時會放行**（已實測：找不到 `node`、hook 語法錯誤、逾時，指令都照常執行；輸入讀不懂也放行）。刻意的取捨：不讓 hook 的 bug 卡住所有工作；🛡️ 改壞了由 pre-commit 的 `check-guardrails.mjs` 擋下 commit。settings.json 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
+- **hook 本身跑不起來時會放行**（已實測：找不到 `node`、hook 語法錯誤、逾時，指令都照常執行；輸入讀不懂也放行；電腦忙到開不了新行程時也一樣，2026-12-02 在 Windows 同時跑大量測試時外流過 1 次，驗證防護時不要和重負載同時跑）。刻意的取捨：不讓 hook 的 bug 卡住所有工作；🛡️ 改壞了由 pre-commit 的 `check-guardrails.mjs` 擋下 commit。settings.json 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響
 - 只查說明（`git rebase --help`）不會問；但列在 settings.json `ask` 的指令是前綴比對，`npm install --help` 在 Bash 仍會問
 - **Cursor 不會「先詢問」**：Cursor 會執行這些 hook，但「先詢問」在全自動模式不會停（2026-11-29 實測 `--force` 照樣執行），所以 one-way door 在 Cursor 一律改成擋下（deny），由使用者自己執行；嚴謹模式的一般 commit / push 仍是「詢問」，全自動時不會停（範圍見 [AGENTS.md](../../../AGENTS.md)「Cursor 的防護範圍」）；git hooks（commit-msg、pre-commit）在 Cursor 一樣有效
 
