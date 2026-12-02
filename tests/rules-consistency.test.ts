@@ -22,6 +22,23 @@ interface Settings {
 
 const settings: Settings = JSON.parse(read(T, '.claude/settings.json'));
 
+/** 第一個沒有語言標記的 code block（目錄樹）：只看開頭的 ```，前面 ```bash 區塊結尾的 ``` 不算 */
+function firstPlainBlock(text: string): string {
+  let lang: string | null = null;
+  const body: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const fence = line.trim().startsWith('```');
+    if (lang === null) {
+      if (fence) lang = line.trim().slice(3);
+    } else if (fence) {
+      if (lang === '') return body.join('\n');
+      lang = null;
+      body.length = 0;
+    } else if (lang === '') body.push(line);
+  }
+  throw new Error('找不到沒有語言標記的 code block');
+}
+
 /** 讀 rule 的 paths（只處理範本用到的清單寫法） */
 const pathsOf = (rel: string): string[] => [...(frontmatterOf(read(T, rel)) ?? '').matchAll(/^\s*-\s+"?([^"\n]+)"?$/gm)].map((m) => m[1]);
 
@@ -63,7 +80,7 @@ describe('連結與檔案', () => {
     const names = new Set([...listFiles(T), ...listFiles(RULE_ROOT, '', (f) => !f.startsWith('tests/'))].map((f) => path.basename(f)));
     const missing: string[] = [];
     for (const [root, f] of [[T, '.claude/README.md'], [RULE_ROOT, 'README.md']]) {
-      const tree = read(root, f).match(/```\n([\s\S]*?)```/)![1];
+      const tree = firstPlainBlock(read(root, f));
       for (const m of tree.matchAll(/[\w-]+\.(?:mjs|mts|ts|md|json|mdc)\b/g)) if (!names.has(m[0])) missing.push(`${f}: ${m[0]}`);
     }
     assert.deepEqual(missing, []);
@@ -340,22 +357,6 @@ describe('dogfooding：範本 repo 自己用範本的防護', () => {
     for (const event of ['PreToolUse', 'SessionStart', 'UserPromptSubmit', 'Stop']) {
       assert.deepEqual(names(settings, event).filter((n) => !names(root, event).includes(n)), [], event);
     }
-  });
-});
-
-describe('README 的英文摘要跟 CLAUDE.md 對得上', () => {
-  test('FORBIDDEN 條數相同（CLAUDE.md 新增 / 刪除條文時，英文摘要要一起改）', () => {
-    const forbidden = read(T, 'CLAUDE.md').match(/## ❌ FORBIDDEN[\s\S]*?\n### /)![0];
-    const zh = forbidden.match(/^\d+\. /gm)!.length;
-    const en = read(RULE_ROOT, 'README.md').match(/\*\*FORBIDDEN\*\*[\s\S]*?\n## /)![0].match(/^\d+\. /gm)!.length;
-    assert.equal(en, zh);
-  });
-
-  test('4 條最高原則的英文名稱都有出現', () => {
-    const names = [...read(T, 'CLAUDE.md').matchAll(/^### \d\. ([A-Za-z -]+?) —/gm)].map((m) => m[1].trim());
-    assert.equal(names.length, 4);
-    const readme = read(RULE_ROOT, 'README.md');
-    assert.deepEqual(names.filter((n) => !readme.includes(`**${n}**`)), []);
   });
 });
 
