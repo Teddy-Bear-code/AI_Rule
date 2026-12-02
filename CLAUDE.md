@@ -19,6 +19,7 @@
 - 一般開發照 [template/CLAUDE.md](template/CLAUDE.md) 的 4 條最高原則與 FORBIDDEN；這個 repo 沒有 backend / frontend，相關章節不適用
 - **程式用 TypeScript 寫**：範本的 hooks、scripts 與 `install.mjs`、`lib/update.mjs` 都是 `src/**/*.mts` 產生的，改 `src/` 再跑 `npm run build`，產生的 `.mjs` 一起 commit；不要直接改 `.mjs`（🛡️ pre-commit 與 CI 的 `build --check` 擋）。`src/` 只能用擦得掉的型別語法（`erasableSyntaxOnly`），產生的 `.mjs` 要能在 Node 18 跑、不需要安裝套件。tests、evals、tools 直接寫 `.ts`。驗證加跑 `npm run typecheck`
 - **先驗證再修**：修防護缺口前，先在真的 Claude Code（`claude -p` 沙盒）重現問題，屬實才改；改完用同一個情境證明修好，懷疑錯了就照實回報、不改
+- 改了 `block-inline-secrets` → 跑 `tests/secrets-snapshot.test.ts`（一大組讀 `.env` 的指令與快照比對，🛡️ `npm test` 擋）：原本擋、現在放行 = 退步，先找出原因；真的要放寬，逐條確認不會讀出內容後用 `UPDATE_SNAPSHOT=1` 更新快照，PR 說明列出 `deny` 變 `allow` 的指令；擋得更嚴也要更新快照
 - 改了 `template/` 的規則 → 在 `template/` 內跑 `node scripts/sync-cursor-rules.mjs`，並同步改 `i18n/en/` 的英文版（逐行對應，🛡️ `tests/i18n.test.ts` 擋結構不一致；意思要自己核對）
 - 改了 `template/` → 在 [CHANGELOG.md](CHANGELOG.md) 最上面的 `## [Unreleased]` 加條目；**feature 分支不升版**：不動 `template/.claude/TEMPLATE_VERSION`、README 的 e2e / Cursor 紀錄
 - **發版另開 release PR**（從最新 main 開 `release/v<版本>`）：把 `[Unreleased]` 改成版本號、同步 `TEMPLATE_VERSION`（🛡️ 測試擋）；跑完整 e2e（`npm run test:e2e`）與 Cursor（`npm run test:cursor`，會用 Cursor 額度），通過後更新 README 的紀錄（🛡️ 測試擋）
