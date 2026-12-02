@@ -641,6 +641,28 @@ describe('commit 時的 weakened-checks（不可為了通過而放寬檢查）',
     assert.equal(stage(t, 'ladder', 'it("x", () => {})\nconst skip = 1;\ntest.each([1])("x", () => {})\n').code, 0);
   });
 
+  test('範本自己的檢查程式與 hook 不擋（規則定義、說明裡本來就有這些字）；一般的專案 script 照擋', (t) => {
+    // 起因：已套用的專案在 ladder 模式升級，check-staged-code.mjs 新增的 hooks-deps-disabled 規則定義含 eslint-disable，
+    //   commit 被自己擋下（2026-12-02 實際發生，v1.19.1 → v1.28.0）
+    const dir = repo(t);
+    setTrust(dir, { mode: 'ladder' });
+    const line = '// 說明裡提到 eslint-disable、it.only(、@ts-ignore 這些字\n';
+    for (const f of ['scripts/check-staged-code.mjs', '.claude/hooks/require-code-review.mjs']) {
+      fs.appendFileSync(path.join(dir, f), line);
+      git(dir, 'add', f);
+    }
+    const self = run(process.execPath, [path.join(dir, 'scripts', 'check-staged-code.mjs')], { cwd: dir });
+    assert.equal(self.code, 0, self.out);
+    for (const f of ['scripts/build.mjs', 'scripts/check-env.mjs']) {
+      write(dir, f, '// eslint-disable-next-line\n');
+      git(dir, 'add', f);
+    }
+    const own = run(process.execPath, [path.join(dir, 'scripts', 'check-staged-code.mjs')], { cwd: dir });
+    assert.equal(own.code, 1, own.out);
+    assert.match(own.out, /scripts\/build\.mjs:1：.*為了通過而放寬檢查/);
+    assert.match(own.out, /scripts\/check-env\.mjs:1：.*為了通過而放寬檢查/);
+  });
+
   test('使用者可以在 codeDisable 關掉', (t) => {
     const dir = repo(t);
     setTrust(dir, { mode: 'ladder' });
