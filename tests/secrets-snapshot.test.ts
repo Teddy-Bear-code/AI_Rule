@@ -96,6 +96,12 @@ const WRAPPERS: { wrap: string; unless?: string }[] = [
   { wrap: 'sh -c "{c}"', unless: '"' },
   { wrap: 'echo "$({c})"', unless: '"' },
   { wrap: 'timeout 5 {c}' },
+  // 沒關起來的 $(：外層那段指令仍要檢查（修 "$( … )" 漏擋時第一版曾讓它放行）
+  { wrap: '{c} "$(' },
+  // PR #25 審查：heredoc 包在 $( … ) 裡、case 的 x)、<< 那一行有 $( 與 shell 名稱且內文有 '（修 "$( … )" 漏擋時曾讓它們放行）
+  { wrap: "x=$(bash <<'EOF'\n{c}\nEOF\n)" },
+  { wrap: 'echo "$(case x in x) {c};; esac)"', unless: '"' },
+  { wrap: "tee \"$(pwd)/bin/ssh\" <<EOF\necho it's $({c})\nEOF" },
 ];
 
 /** 外層包裝只套在這兩個路徑上，避免組合數爆量 */
@@ -151,7 +157,7 @@ test('block-inline-secrets 的決定與快照一致（原本擋、現在放行 =
   const keys = corpus().flatMap((c) => TOOLS.map((t) => `${t}\t${c}`));
   const actual = await decideAll(keys);
 
-  if (process.env.UPDATE_SNAPSHOT) {
+  if (process.env.UPDATE_SNAPSHOT === '1') {
     fs.writeFileSync(SNAPSHOT, `${JSON.stringify(actual, null, 1)}\n`);
     return;
   }
