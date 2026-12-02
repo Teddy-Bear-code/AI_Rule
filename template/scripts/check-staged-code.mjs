@@ -77,6 +77,10 @@ export const BUILTIN = [
     reason: '信任模式下為了通過而放寬檢查（跳過測試、關掉 lint / 型別檢查）→ 拿掉放寬的寫法、修好真正的問題；真的需要就列進「等你決定」由使用者決定 / in trust mode, skipping tests or silencing lint / type checks to pass → remove it and fix the real problem; if it is really needed, ask the user',
     trustOnly: true,
     noAllowMarker: true,
+    // 範本自己的檢查程式與 hook 不檢查：規則定義與說明裡本來就有這些字（例：hooks-deps-disabled 的 eslint-disable），
+    //   升級時新增那幾行就會擋下自己（2026-12-02 已套用的專案在 ladder 模式升級 v1.19.1 → v1.28.0 時發生）。
+    //   改這些檔案本來就要使用者同意（settings.json 的 ask、guard hook），不靠這條擋；名單同 guard hook 的 PROTECTED，專案自己的 script 照擋
+    files: /^(?!(scripts\/(check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)|\.claude\/hooks\/[\w-]+)\.mjs$)/,
     line: /\b(describe|it|test|context|suite)\.(only|skip)\s*\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\s*\(|eslint-disable|@ts-(ignore|nocheck|expect-error)\b|#\s*type:\s*ignore\b|#\s*noqa\b|@pytest\.mark\.(skip|xfail)\b|\bpytest\.skip\(|\bt\.skip\(/,
   },
 ];
