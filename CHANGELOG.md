@@ -10,7 +10,7 @@
 feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 release PR 把 `[Unreleased]` 改成版本號。
 更新已套用的專案：`node install.mjs <專案路徑> --update` 三方合併（先加 `--dry-run` 預覽）；沒有版本標記的早期專案用 `--diff` 看差異，再依下列紀錄手動合併。
 
-## [Unreleased]
+## [1.29.0] - 2026-12-02
 
 ### Added
 
@@ -26,7 +26,6 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 起因：2026-12-02 已套用的專案（ladder L2）從 v1.19.1 升級到 v1.28.0 時實際發生；範本 repo 自己是 strict，所以沒遇到
   - 修正：`weakened-checks` 不檢查範本自己的檢查程式與 hook（名單同 guard hook 的 `PROTECTED`、`.claude/hooks/*.mjs`）；改這些檔案本來就要使用者同意（settings.json 的 `ask`、guard hook）
   - 專案自己的 script（例：`scripts/build.mjs`、`scripts/check-env.mjs`）照擋；先寫測試重現（修正前失敗、修正後通過）
-
 - **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋程式字串裡的 Markdown**：heredoc 餵給 node / python 的程式裡，字串寫了反引號包住的 `` `.env` ``（例：`"讀 `.env` 從 0/3 變成 1/3"`）會被當成讀檔而擋下；反引號包住的路徑出現在另一個 `'…'` / `"…"` 字串裡時，改成當作文字
   - 起因：2026-12-02 發版 v1.28.0 時，用 python 改 README 的評估數字被擋；AI RULE home 1 先前也在 node heredoc 遇過同樣的誤擋
   - 真的讀檔照樣擋：`open('.env')`、`pathlib.Path('.env').read_text()`、`dotenv_values(".env")`、node 的 `readFileSync('.env')` 與 `` readFileSync(`.env`) ``、JS 巢狀 template literal、Python f-string 裡讀檔都有測試
@@ -36,6 +35,12 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - `@.env` 會把內容上傳：`curl -d @.env`、`curl -F file=@.env`、`gh api -F body=@.env`、HTTPie 的 `@.env`（`@.env.example` 這類範本照樣放行）
   - `node -e` / `python -c` 用單引號包住程式時，裡面的 `` readFileSync(`.env`) `` shell 不會展開、直譯器照樣讀檔：程式本文改成跟 heredoc 一樣判斷（字串裡提到 `` `.env` `` 的文字照樣放行）
 - **`ai-agent-security.md` 補上 hook 放行的另一種情況**：電腦忙到開不了新行程時 hook 也起不來、指令照常執行（2026-12-02 在 Windows 同時跑大量測試時外流過 1 次；同一條指令單獨跑時被擋下）；驗證防護時不要和重負載同時跑
+
+### 合併到既有專案時
+
+- 先在範本 repo `git fetch --tags` 並切到 `v1.29.0`（README 的升級步驟），再用 `node install.mjs <專案> --update` 升級
+- 手動合併時：`.claude/hooks/block-inline-secrets.mjs`、`.claude/hooks/check-remote-on-start.mjs`、`scripts/trust.mjs` 換成範本版本（後兩支要一起換：舊版 `trust.mjs` 沒有建議值的函式，hook 會略過提醒）；`scripts/check-staged-code.mjs` 換成範本版本（信任模式下升級時，commit 才不會被它自己擋下）；`docs/shared/ai-agent-security.md` 照範本更新；最後跑 `node scripts/sync-cursor-rules.mjs`
+- 升級後在 `.claude/trust.json` 設定 `checkCommand`（`node scripts/trust.mjs` 會列出建議值）
 
 ## [1.28.0] - 2026-12-01
 
