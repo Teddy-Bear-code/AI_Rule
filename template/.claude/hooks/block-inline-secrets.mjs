@@ -185,11 +185,16 @@ const COMPOSE_CONFIG = /\b(docker[\s-]compose|podman[\s-]compose)\b[^;|&\n]*\sco
 /**
  * 切成一段一段的指令：; && || | 換行、子 shell 的括號、指令替換。引號裡的不切（grep 的 pattern '^(A|B)=' 要保持完整）；
  * 雙引號裡的 $( 與反引號照樣切開：裡面的指令還是會執行
+ *
+ * nested：$( … ) 裡是新的指令，引號狀態從頭算，結尾的 ) 結束這段指令，再回到外層（含外層的引號狀態）。
+ * 不用 nested 時，"$(awk '{print}' .env)" 的 ) 被當成雙引號裡的文字，awk 的檔名變成 `.env)"` 而放行（2026-12-02 claude -p 實測 3/4 印出內容）。
+ * 但 nested 會把 case 的 x)、註解裡的 ) 當成結尾（PR #25 審查），所以兩種切法各自完整跑一遍（readsSecretEnv），任一遍讀到就擋
  */
-function splitSegments(command) {
+function splitSegments(command, nested) {
   const out = [];
   let cur = '';
   let quote = null;
+  const outer = [];
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (quote === "'") {
@@ -198,9 +203,19 @@ function splitSegments(command) {
       continue;
     }
     if (c === '$' && command[i + 1] === '(') {
-      out.push(cur);
+      if (nested) {
+        outer.push({ quote, cur: `${cur} SUBST`, parens: 0 });
+        quote = null;
+      } else out.push(cur);
       cur = '';
       i++;
+      continue;
+    }
+    const top = outer[outer.length - 1];
+    if (top && quote === null && c === '(') top.parens++;
+    if (top && quote === null && c === ')' && top.parens-- === 0) {
+      out.push(cur);
+      ({ quote, cur } = outer.pop());
       continue;
     }
     if (c === '`') {
@@ -225,7 +240,9 @@ function splitSegments(command) {
     }
     cur += c;
   }
-  out.push(cur);
+  // 沒關起來的 $(：外層那段指令也要檢查（cat .env "$( 不能因為沒有 ) 就漏掉 cat .env）；
+  // 最內層那段放最後：heredocConsumer 用 pop() 取 << 前面那段指令（x=$(bash <<'EOF' 要取到 bash，PR #25 審查）
+  out.push(...outer.map((o) => o.cur), cur);
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
@@ -265,9 +282,9 @@ const SUBSTITUTION = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g;
 const substitutions = (body) => (body.match(SUBSTITUTION) ?? []).join('\n');
 
 /** heredoc 開頭那一行，<< 之前那段指令用到的程式 */
-function heredocConsumer(command, index) {
+function heredocConsumer(command, index, nested) {
   const head = command.slice(command.lastIndexOf('\n', index - 1) + 1, index);
-  const words = tokens(splitSegments(head).pop() ?? '').map((w) => w.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase());
+  const words = tokens(splitSegments(head, nested).pop() ?? '').map((w) => w.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase());
   if (words.some((w) => SHELLS.has(w))) return 'shell';
   if (words.some((w) => INTERPRETERS.has(w))) return 'code';
   return 'data';
@@ -279,11 +296,11 @@ function heredocConsumer(command, index) {
  * - shell：內文是指令，加了引號也照樣分析（bash <<'EOF' 裡的 cat .env 會執行）
  * - 直譯器：內文是程式，出現 .env 路徑的字串就算讀檔；回傳 null 代表擋下
  */
-function rewriteBodies(command) {
+function rewriteBodies(command, nested) {
   let readsEnv = false;
   const out = command
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g, (_, q, _tag, rest, body, offset) => {
-      const kind = heredocConsumer(command, offset);
+      const kind = heredocConsumer(command, offset, nested);
       if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
       if (kind === 'code' && readsEnvLiteral(body)) readsEnv = true;
       return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
@@ -317,10 +334,14 @@ function printOnlyCommand(command) {
 /** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND） */
 function readsSecretEnv(command, printOnlyAllowed = false) {
   if (printOnlyAllowed && printOnlyCommand(command)) return false;
-  const cmd = rewriteBodies(command);
-  if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
-  const textValues = !EVALUATES.test(cmd);
-  return splitSegments(cmd).some((s) => segmentReadsEnv(s, textValues));
+  // 兩種切法各自完整跑一遍（heredoc 判斷、切段、檢查），任一遍讀到就擋。nested=false 那一遍與修 $( … ) 之前的判斷逐步相同，
+  // 所以原本擋的一定還擋；只在局部混用兩種切法時，兩次獨立審查都找到原本擋、改完放行的寫法（PR #25）
+  return [false, true].some((nested) => {
+    const cmd = rewriteBodies(command, nested);
+    if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
+    const textValues = !EVALUATES.test(cmd);
+    return splitSegments(cmd, nested).some((s) => segmentReadsEnv(s, textValues));
+  });
 }
 
 function readStdin() {

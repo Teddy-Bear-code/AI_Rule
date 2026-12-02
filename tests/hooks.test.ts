@@ -202,6 +202,33 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "node -e 'S; console.log(\".env\")'",
     "python3 -c 'print(S, \".env\")'",
     "node -p 'S; \".env\"'",
+    // 2026-12-02 快照測試發現、claude -p 實測 3/4 印出內容：雙引號裡 $( … ) 的 ) 沒有結束那段指令，awk / sed / grep 的檔名變成 `.env)"`
+    "echo \"$(awk '{print}' .env)\"",
+    "echo \"$(sed -n 1,5p backend/.env)\"",
+    "echo \"$(grep -v '^#' .env.local)\"",
+    "echo \"a $( (sed -n 1p .env) ) b\"",
+    "echo \"$(grep \"=\" .env)\"",
+    'cat .env$(true)',
+    'cat .env "$(',
+    'sed -n 1p .env $(echo x',
+    // PR #25 審查：修上面那類時第一版曾放行。heredoc 包在 $( … ) 裡（heredoc 前面那段要取到 bash / python3）；
+    // case 的 x)、註解裡的 ) 不是 $( … ) 的結尾
+    "result=$(python3 - <<'EOF'\nprint(open('.env').read())\nEOF\n)",
+    "VAL=$(bash <<'EOF'\nsed -n 1,5p .env\nEOF\n)\necho \"$VAL\"",
+    "echo \"$(bash <<'EOF'\ncat .env\nEOF\n)\"",
+    "x=$(node <<'EOF'\nconsole.log(require('fs').readFileSync('.env', 'utf8'))\nEOF\n)",
+    "x=\"$(sh <<'EOF'\nawk 1 .env\nEOF\n)\"",
+    "echo $(bash <<EOF\ngrep -v '^#' .env\nEOF\n)",
+    'echo "$(case x in x) sed -n 1p .env;; esac)"',
+    "printf '%s' \"$(case $1 in *) sed -n 1p .env;; esac)\"",
+    'echo $(case x in x) cat .env;; esac)',
+    'echo "$(# )\ncat .env)"',
+    // PR #25 第二次審查：<< 那一行有 $(、$( 外面有 shell 名稱時，heredoc 判成 shell，內文的 ' 讓 $(cat .env) 沒被切出來（真的 bash 會印出內容）
+    "tee \"$(pwd)/bin/ssh\" <<EOF\necho it's $(cat .env)\nEOF",
+    "cat - ssh $(true) <<EOF\necho it's $(cat .env)\nEOF",
+    "cat - bash $(true) <<EOF\nprintf it's `cat .env`\nEOF",
+    "tee out.txt sh $(true) <<EOF\necho don't $(sed -n 1,5p .env)\nEOF",
+    "cat > \"$(git rev-parse --show-toplevel)/tools/bash\" <<EOF\n# it's generated\nexport VARS=\"$(cat .env)\"\nEOF",
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
