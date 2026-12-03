@@ -12,6 +12,10 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Added
+
+- **前端規則（`frontend.md`）的 i18n 補一條：locale 檔依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`），共用的字放 `common.json`，不要每個語系只有一個大檔。多人同時開發不會在同一個大檔衝突，字串能跟著功能一起刪、按頁面載入
+
 ### Fixed
 
 - **機密檢查（`block-inline-secrets`）遇到刻意構造的超長指令會崩潰或逾時而放行**：頂層 20 萬個 `$(`（391KB）讓 hook 堆疊溢位（exit 1）；5000 行沒結尾的 `cat <<X<i>`（170KB）要跑 5–7 秒、4KB 的空行或只有空白的行就要 5 秒以上，超過 `settings.json` 的 `timeout: 5`。Claude Code 把 hook 出錯或逾時當成沒有意見，讀 `.env` 與命令列機密兩種檢查都沒有結論，指令照常執行（issue #30；只有 prompt injection 刻意構造才會碰到）

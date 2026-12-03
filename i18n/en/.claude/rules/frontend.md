@@ -127,6 +127,7 @@ paths:
 
 - All user-visible text goes through `t()`; keys are literal strings and identical across locales
 - Put punctuation and interpolation in the locale string (`t('key', { email })`); do not write punctuation next to `t()` in the component
+- **Split locale files by feature**: one file per feature (e.g. `locales/zh-TW/order.json`), with shared words in `common.json`; ❌ one big file per language. A new feature adds its own file; file names and keys match across languages (people working in parallel don't conflict in one big file, and the strings can be deleted with the feature and loaded per page)
 
 ## File Size
 
