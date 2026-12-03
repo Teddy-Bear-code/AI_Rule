@@ -20,6 +20,8 @@ type Decision = 'deny' | 'allow';
 // ── 指令組合：路徑 × 讀法 × 外層包裝 ──
 const PATHS = ['.env', './.env', 'backend/.env', '.env.local', '.env.production', '../.env', 'C:/app/.env'];
 const QUOTED_PATHS = ["'.env'", '"backend/.env"', '"$PWD/.env"'];
+/** issue #27：相鄰的引號與字被 shell 接成同一個字（去引號後是 .env） */
+const ADJACENT_QUOTED_PATHS = ['.env""', '.e"nv"', "'.en'v", ".e'nv'", 'backend/.e"nv"', ".env.loc'al'", ".e$'nv'"];
 
 /** shell 讀法，{f} 換成路徑（可以加引號） */
 const SHELL_READERS = [
@@ -107,17 +109,18 @@ const WRAPPERS: { wrap: string; unless?: string }[] = [
 ];
 
 /** 外層包裝只套在這兩個路徑上，避免組合數爆量 */
-const WRAPPED_PATHS = new Set(['.env', 'backend/.env']);
+const WRAPPED_PATHS = new Set(['.env', 'backend/.env', ".e'nv'"]);
 
 function corpus(): string[] {
   const out = new Set<string>();
   const add = (reader: string, f: string) => {
-    const c = reader.replaceAll('{f}', f);
+    // 用函式取代：路徑裡的 $'（.e$'nv'）在取代字串裡是特殊符號
+    const c = reader.replaceAll('{f}', () => f);
     for (const { wrap, unless } of WRAPPED_PATHS.has(f) ? WRAPPERS : WRAPPERS.slice(0, 1)) {
-      if (!unless || !c.includes(unless)) out.add(wrap.replace('{c}', c));
+      if (!unless || !c.includes(unless)) out.add(wrap.replace('{c}', () => c));
     }
   };
-  for (const r of SHELL_READERS) for (const f of [...PATHS, ...QUOTED_PATHS]) add(r, f);
+  for (const r of SHELL_READERS) for (const f of [...PATHS, ...QUOTED_PATHS, ...ADJACENT_QUOTED_PATHS]) add(r, f);
   for (const r of INTERPRETER_READERS) for (const f of PATHS) add(r, f);
   for (const f of PATHS) {
     for (const r of JS_READERS) for (const p of JS_PATH_EXPRS) out.add(r.replaceAll('{p}', p.replaceAll('{f}', f)));

@@ -14,6 +14,14 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Fixed
 
+- **讀機密環境檔的檢查（`block-inline-secrets`）漏擋相鄰引號接起來的檔名**：`awk 1 .env""`、`echo "$(awk 1 .env"")"`、`cat .e"nv"`、`sed -n p '.en'v`、`cat .e$'nv'`、`sh -c ". .e'nv'; printenv"` 會放行，shell 去引號後把它們接成 `.env`，執行就印出內容（issue #27）
+  - 起因：PR #25 第三次獨立審查發現；`claude -p`（haiku）在套用範本的沙盒重現，`echo "$(awk 1 .env"")"` 照原樣執行 1/2 印出內容
+  - 原因：檔名比對看的是加引號的原文；awk / sed / grep 要求檔名參數以 `.env` 結尾（`.env""` 不符合），其他程式要求 `.env` 前後是空白或引號（`.e"nv"` 裡根本沒有連續的 `.env`）
+  - 修正：原本的判斷完全不動，每一段指令再用「shell 去引號後」的樣子判斷一次，任一次讀到就擋，所以只會多擋。只改寫由兩段以上接起來的字（`.e"nv"`、`$'…'`），單獨一段的 `".env"`、grep 的 `'^(DB_HOST)='` 維持原樣；去引號後的空白與引號換成 `_`，讓它仍是一個字；整段引號裡又有引號的（`sh -c ". .e'nv'"`）內文也接起來，再用引號包回去，最多往下 3 層。差異比對 1,939,584 次（相鄰引號的檔名 × 讀法 × 包裝、隨機片段、heredoc 組合）沒有任何一條從擋變放行
+  - 修正後同一情境照原樣執行 2/2 擋下；快照沒有任何一條改變決定，另加相鄰引號檔名的組合
+  - 已知會多擋：整段引號裡交給 shell 的字面文字接起來後是 `.env`（`sh -c "cp .env.example '.en'v"`，與原本對 `sh -c "cp .env.example .env"` 的判斷相同）；PowerShell 的 `'.en'v` 是兩個參數（`.en` 與 `v`），一樣擋
+  - 沒處理：引號外的反斜線跳脫（bash 的 `cat .\env` 是 `.env`，但 PowerShell 的 `.\env` 是 `env` 這個路徑，一起處理會誤擋 `python -m venv .\env`）；程式語言裡的字串相加（`readFileSync('.e' + 'nv')`）
+
 - **讀機密環境檔的檢查（`block-inline-secrets`）漏擋 heredoc 內文裡多層括號的指令替換**：`cat <<EOF` 的內文寫 `$(node -e "console.log(require('fs').readFileSync('.env','utf8'))")`、`$(python3 -c "print(open('.env').read())")` 會放行，bash 會執行並印出 `.env`（issue #26）
   - 起因：快照測試發現；`claude -p`（haiku）在套用範本的沙盒重現，照原樣執行 2/2 印出內容
   - 原因：抽出 `$( … )` 的正規式只認一層巢狀括號
