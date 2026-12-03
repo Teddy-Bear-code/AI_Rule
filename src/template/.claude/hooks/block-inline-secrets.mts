@@ -308,11 +308,13 @@ function heredocConsumer(command: string, index: number, nested: boolean) {
  */
 const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g;
 const HERE_STRING = /@"\r?\n([\s\S]*?)\r?\n"@/g;
-function rewriteBodies(command: string, nested: boolean): string | null {
+/** executed：順便記下會執行的 heredoc 內文（位置 → 內文），給 bodySubstitutions 用，不必對整條指令再掃一次 HEREDOC */
+function rewriteBodies(command: string, nested: boolean, executed: Map<number, string>): string | null {
   let readsEnv = false;
   const out = command
     .replace(HEREDOC, (_: string, q: string, _tag: string, rest: string, body: string, offset: number) => {
       const kind = heredocConsumer(command, offset, nested);
+      if (!q || kind === 'shell') executed.set(offset, body);
       if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
       if (kind === 'code' && readsEnvLiteral(body)) readsEnv = true;
       return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
@@ -327,13 +329,11 @@ function rewriteBodies(command: string, nested: boolean): string | null {
  * SUBSTITUTION 只認一層巢狀：$(node -e "console.log(require('fs').readFileSync('.env'))") 抽不出來而放行
  * （issue #26，2026-12-03 claude -p 實測 2/2 印出內容）。會執行的內文：沒加引號的 heredoc、交給 shell 的 heredoc、@"…"@
  */
-function bodySubstitutions(command: string): string[] {
-  // 沒有 $( 與反引號就不用再掃一次 HEREDOC（它對沒結尾的 <<X 是 O(n²)，多掃一次會讓長指令更接近 hook 的逾時）
+function bodySubstitutions(command: string, executed: Map<number, string>): string[] {
   if (!/\$\(|`/.test(command)) return [];
-  const bodies: string[] = [];
-  for (const m of command.matchAll(HEREDOC)) {
-    if (!m[1] || [false, true].some((nested) => heredocConsumer(command, m.index, nested) === 'shell')) bodies.push(m[4]);
-  }
+  // heredoc 內文由兩遍 rewriteBodies 順便記下（照位置排序）：再對整條指令跑一次 HEREDOC 正規式，對沒結尾的 <<X 是 O(n²)，
+  // 會讓長指令慢約 1.5 倍、更容易超過 hook 的 5 秒逾時（PR #29 第四次審查）。here-string 照舊掃原本的指令
+  const bodies = [...executed].sort((a, b) => a[0] - b[0]).map(([, body]) => body);
   for (const m of command.matchAll(HERE_STRING)) bodies.push(m[1]);
   const out: string[] = [];
   for (const body of bodies) {
@@ -398,8 +398,9 @@ function readsSecretEnv(command: string, printOnlyAllowed = false, depth = 0): b
   if (printOnlyAllowed && printOnlyCommand(command)) return false;
   // 兩種切法各自完整跑一遍（heredoc 判斷、切段、檢查），任一遍讀到就擋。nested=false 那一遍與修 $( … ) 之前的判斷逐步相同，
   // 所以原本擋的一定還擋；只在局部混用兩種切法時，兩次獨立審查都找到原本擋、改完放行的寫法（PR #25）
+  const executed = new Map<number, string>();
   const twoPasses = [false, true].some((nested) => {
-    const cmd = rewriteBodies(command, nested);
+    const cmd = rewriteBodies(command, nested, executed);
     if (cmd === null || COMPOSE_CONFIG.test(cmd)) return true;
     const textValues = !EVALUATES.test(cmd);
     return splitSegments(cmd, nested).some((s) => segmentReadsEnv(s, textValues));
@@ -407,7 +408,7 @@ function readsSecretEnv(command: string, printOnlyAllowed = false, depth = 0): b
   // heredoc 內文裡的每一段 $( … ) 各自當成一條指令再檢查一次（只會多擋）。不接回原本的字串：
   // 接回去時引號沒配對好（\`、"\""）會讓後面的內文漏查，PR #29 審查找到 main 擋、改完放行的寫法
   if (twoPasses) return true;
-  const subs = bodySubstitutions(command);
+  const subs = bodySubstitutions(command, executed);
   if (subs.length > 0 && depth >= MAX_BODY_DEPTH) return true;
   if (subs.reduce((n, s) => n + s.length, 0) > MAX_BODY_SUBSTITUTION_CHARS) return true;
   return subs.some((s) => readsSecretEnv(s, false, depth + 1));
