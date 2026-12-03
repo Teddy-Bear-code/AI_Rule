@@ -20,6 +20,7 @@
 //   不加括號的 Get-Content / gc / cat / type / Get-Secret / Read-Host / Import-Clixml），因為值本身沒出現在命令列。
 //   PowerShell 的轉型（[string]'值'）照擋：值還是寫在命令列上。
 import fs from 'node:fs';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
 interface PreToolUseInput {
   tool_name?: string;
@@ -156,14 +157,24 @@ function patternFirstReadsEnv(words: string[]): boolean {
 }
 
 // 把字串變數拿去執行：eval / iex / Invoke-Expression / sh -c "$X" / 直接把 $X 當指令。這時變數裡的字串是指令，不是文字
-const EVALUATES = /\b(eval|iex|invoke-expression)\b|\b(sh|bash|zsh|dash|pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?\s+["']?\$|(?:^|[;&|\n(])\s*&?\s*\$\{?[A-Za-z_]\w*\}?(?!\s*=)(?=\s|$|[;&|])/im;
+// 直接把 $X 當指令那段：起點之後的空白不含換行（[^\S\n\r\u2028\u2029]），& 前後的空白寫成不會互相讓位的 ws*(?:&ws*)?。
+// 原本寫 \s*&?\s*：\s 會吃換行、每一行開頭又都是起點，很多空行或只有空白的行就是 O(n³)（4KB 就超過 hook 的 5 秒逾時，PR #37 審查）。
+// 結果不變：原本跨行比對到的，從最後一個換行之後的行首（m 旗標的 ^）重新比對也會成立；換行（\n \r \u2028 \u2029）之後都是行首
+const NO_LT_SPACE = String.raw`[^\S\n\r\u2028\u2029]`;
+const EVALUATES = new RegExp(
+  String.raw`\b(eval|iex|invoke-expression)\b|\b(sh|bash|zsh|dash|pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?\s+["']?\$|` +
+    String.raw`(?:^|[;&|\n(])${NO_LT_SPACE}*(?:&${NO_LT_SPACE}*)?\$\{?[A-Za-z_]\w*\}?(?!\s*=)(?=\s|$|[;&|])`,
+  'im',
+);
 
 /** 這一段指令會不會把機密環境檔的內容讀出來；textValues：含空白的字串值當成文字（整條指令沒有把變數拿去執行時） */
 function segmentReadsEnv(segment: string, textValues: boolean): boolean {
   // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
   let s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ');
   // 賦值的值是含空白的字串＝一段文字（MSG='拿掉讀 .env 的指令'、$msg = "…"，2026-11-30 實測誤擋），不是檔名；X=.env 照樣檢查
-  if (textValues) s = s.replace(/(^|\s)(\$?[A-Za-z_][\w:]*)(\s*=\s*|=)(['"])([^'"]*\s[^'"]*)\4/g, '$1$2=TEXT');
+  // 「含空白」在函式裡判斷，不寫成 [^'"]*\s[^'"]*：沒關起來的引號後面接一長串空白時那樣寫會回溯成 O(n³)（8KB 就要 0.4 秒，issue #30）。
+  // 值裡沒有空白時原樣放回：比對到的範圍內不會有別的起點（起點要空白接名稱），結果與原本的寫法相同
+  if (textValues) s = s.replace(/(^|\s)(\$?[A-Za-z_][\w:]*)(\s*=\s*|=)(['"])([^'"]*)\4/g, (m, pre: string, name: string, _eq, _q, value: string) => (/\s/.test(value) ? `${pre}${name}=TEXT` : m));
   s = s.trim();
   // gh 的 --title / --body 是要送出的文字（gh pr create --title "… .env …"，2026-12-02 實測誤擋），同 git commit -m；
   // --body-file .env、gh gist create .env 是把檔案內容上傳，照樣檢查
@@ -306,7 +317,9 @@ function splitSegments(command: string, nested: boolean): string[] {
   }
   // 沒關起來的 $(：外層那段指令也要檢查（cat .env "$( 不能因為沒有 ) 就漏掉 cat .env）；
   // 最內層那段放最後：heredocConsumer 用 pop() 取 << 前面那段指令（x=$(bash <<'EOF' 要取到 bash，PR #25 審查）
-  out.push(...outer.map((o) => o.cur), cur);
+  // 用迴圈不用 push(...陣列)：幾十萬個沒關起來的 $( 會超過呼叫參數上限而堆疊溢位（issue #30）
+  for (const o of outer) out.push(o.cur);
+  out.push(cur);
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
@@ -318,26 +331,34 @@ const INLINE_CODE = new Set(['-e', '-E', '-c', '-p', '-r', '-ne', '-pe', '--eval
 const inlinePrograms = (words: string[]) => words.filter((_, i) => i > 0 && INLINE_CODE.has(words[i - 1]));
 // 程式裡整個字串就是機密環境檔的路徑（readFileSync('.env')、open('backend/.env')）；字串裡只是提到 .env 的文字不算
 const ENV_LITERAL = new RegExp(String.raw`(['"\`])(?:[^'"\`\s]*[\\/])?${ENV_FILE}\1`, 'gi');
-/** 同一行、比對到的位置之前，有沒有沒關起來的 '…' 或 "…"（跳過 \ 跳脫的引號） */
-function insideQuotes(line: string): boolean {
-  const open = { "'": false, '"': false };
-  for (let i = 0; i < line.length; i += 1) {
-    const c = line[i];
-    if (c === '\\') i += 1;
-    else if (c === "'" && !open['"']) open["'"] = !open["'"];
-    else if (c === '"' && !open["'"]) open['"'] = !open['"'];
-  }
-  return open["'"] || open['"'];
-}
 /**
  * 程式裡有字串就是機密環境檔的路徑。反引號包住的 `.env` 在 '…' / "…" 字串裡面時是 Markdown 的行內程式碼，不是檔名
  * （2026-12-02 實測誤擋：python / node 改 README 時字串裡寫「讀 `.env` 從 0/3 變成 1/3」）；node 的 readFileSync(`.env`) 照樣擋
+ *
+ * 「在字串裡」＝同一行、比對到的位置之前，有沒有沒關起來的 '…' 或 "…"（跳過 \ 跳脫的字元）。
+ * 引號狀態沿著同一行往後累積，不每次從行首重掃：同一行幾萬個 `.env` 時重掃是 O(n²)，會拖過 hook 的 5 秒逾時（issue #30）
  */
 function readsEnvLiteral(body: string): boolean {
+  let lineStart = 0;
+  let scanned = 0; // 換行找到哪
+  let stateLine = 0; // 引號狀態屬於哪一行
+  let i = 0; // 引號狀態掃到哪（\ 跳過下一個字元時會超過上一個比對位置一格，與從行首重掃的結果相同）
+  const open = { "'": false, '"': false };
   for (const m of body.matchAll(ENV_LITERAL)) {
     if (m[1] !== '`') return true;
-    const lineStart = body.lastIndexOf('\n', m.index - 1) + 1;
-    if (!insideQuotes(body.slice(lineStart, m.index))) return true;
+    for (; scanned < m.index; scanned++) if (body[scanned] === '\n') lineStart = scanned + 1;
+    if (lineStart !== stateLine) {
+      stateLine = lineStart;
+      i = lineStart;
+      open["'"] = open['"'] = false;
+    }
+    for (; i < m.index; i++) {
+      const c = body[i];
+      if (c === '\\') i++;
+      else if (c === "'" && !open['"']) open["'"] = !open["'"];
+      else if (c === '"' && !open["'"]) open['"'] = !open['"'];
+    }
+    if (!open["'"] && !open['"']) return true;
   }
   return false;
 }
@@ -354,27 +375,142 @@ function heredocConsumer(command: string, index: number, nested: boolean) {
   return 'data';
 }
 
+// ── heredoc 與 PowerShell here-string 的比對（線性時間）──
+// 結果與下面的正規式（/g，matchAll / replace）逐一相同（[比對到的字串, 群組…]，index＝位置）：
+//   heredoc：/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g
+//   @"…"@：/@"\r?\n([\s\S]*?)\r?\n"@/g；@'…'@：同上，引號換成 '
+// 不直接用正規式：沒結尾的 <<X、@" 每一個都會用 [\s\S]*? 掃到字串尾（<<X 還會對 tag 的每個長度各掃一次），
+// 幾千個就是 O(n²)：170KB 的指令跑 5 秒以上，超過 hook 的逾時＝放行（issue #30）。這裡先記下每一行能不能當結尾，每個 << 直接查表
+type Match = string[] & { index: number };
+const match = (index: number, groups: string[]): Match => Object.assign(groups, { index });
+const isWordChar = (c: string | undefined) => c !== undefined && /\w/.test(c);
+
+function heredocMatches(text: string): Match[] {
+  // 可以當結尾的行（[ \t]*字[ \t]*，後面接 \r?\n 或字串尾）：字 → [行首前面那個 \n 的位置, 結尾比對到哪]（位置遞增）
+  const ends = new Map<string, [number, number][]>();
+  for (let p = text.indexOf('\n'); p >= 0; ) {
+    const next = text.indexOf('\n', p + 1);
+    let line = text.slice(p + 1, next < 0 ? text.length : next);
+    if (next >= 0 && line.endsWith('\r')) line = line.slice(0, -1);
+    const m = /^[ \t]*(\w+)[ \t]*$/.exec(line);
+    if (m) {
+      const list = ends.get(m[1]) ?? [];
+      list.push([p, p + 1 + line.length]);
+      ends.set(m[1], list);
+    }
+    p = next;
+  }
+  // tag 沒加引號時正規式會從長到短試 tag 的每個前綴（<<EOFX 可以用 EOF 結尾）；只需要試有結尾行的長度
+  const lengths = [...new Set([...ends.keys()].map((k) => k.length))].sort((a, b) => b - a);
+  const out: Match[] = [];
+  let nlFrom = 0;
+  let nl = text.indexOf('\n'); // nlFrom 之後第一個 \n（-1：沒有）
+  for (let i = text.indexOf('<<'); i >= 0; ) {
+    let k = i + 2;
+    if (text[k] === '-') k++;
+    while (text[k] === ' ' || text[k] === '\t') k++;
+    const q = text[k] === "'" || text[k] === '"' ? text[k] : '';
+    const w0 = k + q.length;
+    let w1 = w0;
+    while (isWordChar(text[w1])) w1++;
+    let found: Match | null = null;
+    if (w1 > w0 && (!q || text[w1] === q)) {
+      if (w0 < nlFrom || (nl >= 0 && w0 > nl)) {
+        nlFrom = w0;
+        nl = text.indexOf('\n', w0);
+      }
+      if (nl >= 0) {
+        for (const len of q ? [w1 - w0] : lengths) {
+          if (len > w1 - w0) continue;
+          const list = ends.get(text.slice(w0, w0 + len));
+          if (!list) continue;
+          // 第一個在內文開頭（nl + 1）之後的結尾行（[\s\S]*? 取最短）
+          let lo = 0;
+          let hi = list.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (list[mid][0] < nl + 1) lo = mid + 1;
+            else hi = mid;
+          }
+          if (lo === list.length) continue;
+          const [p, end] = list[lo];
+          const tagEnd = w0 + len;
+          found = match(i, [text.slice(i, end), q, text.slice(w0, tagEnd), text.slice(q ? tagEnd + 1 : tagEnd, nl), text.slice(nl + 1, p)]);
+          break;
+        }
+      }
+    }
+    if (found) {
+      out.push(found);
+      i = text.indexOf('<<', i + found[0].length);
+    } else i = text.indexOf('<<', i + 1);
+  }
+  return out;
+}
+
+function hereStringMatches(text: string, quote: string): Match[] {
+  const close = `\n${quote}@`;
+  const out: Match[] = [];
+  let closeFrom = 0;
+  let closeAt = text.indexOf(close); // closeFrom 之後第一個結尾（-1：沒有）
+  for (let i = text.indexOf(`@${quote}`); i >= 0; ) {
+    let s = i + 2;
+    if (text[s] === '\r' && text[s + 1] === '\n') s += 2;
+    else if (text[s] === '\n') s += 1;
+    else s = -1;
+    let found: Match | null = null;
+    if (s >= 0) {
+      if (s < closeFrom || (closeAt >= 0 && s > closeAt)) {
+        closeFrom = s;
+        closeAt = text.indexOf(close, s);
+      }
+      if (closeAt >= 0) {
+        // \r?\n"@ 的 \r 不算內文
+        const bodyEnd = closeAt > s && text[closeAt - 1] === '\r' ? closeAt - 1 : closeAt;
+        found = match(i, [text.slice(i, closeAt + 3), text.slice(s, bodyEnd)]);
+      }
+    }
+    if (found) {
+      out.push(found);
+      i = text.indexOf(`@${quote}`, i + found[0].length);
+    } else i = text.indexOf(`@${quote}`, i + 1);
+  }
+  return out;
+}
+
+/** text.replace(正規式, 函式) 的寫法：fn 收到 [比對到的字串, 群組…] 與位置 */
+function replaceMatches(text: string, matches: Match[], fn: (groups: string[], offset: number) => string): string {
+  let out = '';
+  let last = 0;
+  for (const m of matches) {
+    out += text.slice(last, m.index) + fn(m, m.index);
+    last = m.index + m[0].length;
+  }
+  return out + text.slice(last);
+}
+
 /**
  * heredoc 與 PowerShell here-string 的內文依用途改寫再分析（2026-11-29、2026-11-30 實測）：
  * - 資料（寫入文件、commit 訊息）：只留會執行的 $(…)；加引號的 <<'EOF'、@'…'@ 什麼都不留
  * - shell：內文是指令，加了引號也照樣分析（bash <<'EOF' 裡的 cat .env 會執行）
  * - 直譯器：內文是程式，出現 .env 路徑的字串就算讀檔；回傳 null 代表擋下
  */
-const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\r?\n|$)/g;
-const HERE_STRING = /@"\r?\n([\s\S]*?)\r?\n"@/g;
-/** executed：順便記下會執行的 heredoc 內文（位置 → 內文），給 bodySubstitutions 用，不必對整條指令再掃一次 HEREDOC */
+/** executed：順便記下會執行的 heredoc 內文（位置 → 內文），給 bodySubstitutions 用，不必對整條指令再比對一次 heredoc */
 function rewriteBodies(command: string, nested: boolean, executed: Map<number, string>): string | null {
   let readsEnv = false;
-  const out = command
-    .replace(HEREDOC, (_: string, q: string, _tag: string, rest: string, body: string, offset: number) => {
+  let out = replaceMatches(
+    command,
+    heredocMatches(command),
+    ([, q, , rest, body], offset) => {
       const kind = heredocConsumer(command, offset, nested);
       if (!q || kind === 'shell') executed.set(offset, body);
       if (kind === 'shell') return `<<HEREDOC${rest}\n${body}`;
       if (kind === 'code' && readsEnvLiteral(body)) readsEnv = true;
       return `<<HEREDOC${rest}${q ? '' : `\n${substitutions(body)}`}`;
-    })
-    .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "''")
-    .replace(HERE_STRING, (_: string, body: string) => `""\n${substitutions(body)}`);
+    },
+  );
+  out = replaceMatches(out, hereStringMatches(out, "'"), () => "''");
+  out = replaceMatches(out, hereStringMatches(out, '"'), ([, body]) => `""\n${substitutions(body)}`);
   return readsEnv ? null : out;
 }
 
@@ -385,10 +521,9 @@ function rewriteBodies(command: string, nested: boolean, executed: Map<number, s
  */
 function bodySubstitutions(command: string, executed: Map<number, string>): string[] {
   if (!/\$\(|`/.test(command)) return [];
-  // heredoc 內文由兩遍 rewriteBodies 順便記下（照位置排序）：再對整條指令跑一次 HEREDOC 正規式，對沒結尾的 <<X 是 O(n²)，
-  // 會讓長指令慢約 1.5 倍、更容易超過 hook 的 5 秒逾時（PR #29 第四次審查）。here-string 照舊掃原本的指令
+  // heredoc 內文由兩遍 rewriteBodies 順便記下（照位置排序），不必再對整條指令比對一次（PR #29 第四次審查）。here-string 照舊掃原本的指令
   const bodies = [...executed].sort((a, b) => a[0] - b[0]).map(([, body]) => body);
-  for (const m of command.matchAll(HERE_STRING)) bodies.push(m[1]);
+  for (const m of hereStringMatches(command, '"')) bodies.push(m[1]);
   const out: string[] = [];
   for (const body of bodies) {
     for (let i = 0; i < body.length; i++) {
@@ -443,7 +578,7 @@ function printOnlyCommand(command: string): boolean {
 // heredoc 內文的 $( … ) 往下拆幾層：一層包一層到這麼深只可能是刻意構造的，直接擋。
 // 不設上限時，3000 層會堆疊溢位，hook 出錯＝Claude Code 放行，連後面的命令列機密檢查也沒跑到（PR #29 審查實測）
 const MAX_BODY_DEPTH = 8;
-// 同一層抽出的 $( … ) 總長度上限，超過直接擋：沒關起來的 $( 會取到內文結尾，裡面幾千個沒結尾的 <<X 讓 HEREDOC 正規式
+// 同一層抽出的 $( … ) 總長度上限，超過直接擋：沒關起來的 $( 會取到內文結尾，裡面幾千個沒結尾的 <<X 讓當時的 HEREDOC 正規式
 // 每層重掃整段，251KB 的指令跑 5.6 秒、超過 hook 的 5 秒逾時（逾時＝放行；PR #29 審查實測）。一般指令的 $( … ) 都很短
 const MAX_BODY_SUBSTITUTION_CHARS = 10_000;
 
@@ -468,6 +603,67 @@ function readsSecretEnv(command: string, printOnlyAllowed = false, depth = 0): b
   return subs.some((s) => readsSecretEnv(s, false, depth + 1));
 }
 
+/** env：讀機密環境檔；secret：命令列上有機密；null：放行 */
+type Verdict = 'env' | 'secret' | null;
+function verdict(command: string, bashTool: boolean): Verdict {
+  if (readsSecretEnv(command, bashTool)) return 'env';
+  if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
+  return null;
+}
+
+const REASONS = {
+  env:
+    '🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。\n\n' +
+    '要確認設定：只抓非機密欄位（grep -E \'^(DB_HOST|DB_NAME)=\' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。\n' +
+    '不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。\n\n' +
+    '🚫 This command would print a secret env file (.env etc.) into the conversation. Blocked (masking too: a wrong mask printed the value in testing).\n' +
+    'To check settings: grep only non-secret keys, ask the user, or read the dev server startup log; use .env.example for the template. Do not work around this; report false positives to the user.',
+  secret:
+    '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
+    '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
+    '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。\n\n' +
+    '🚫 This command puts a secret value on the command line, where it is recorded in the conversation. Blocked.\n' +
+    'Fix: keep secrets in .env or a file and reference the file or a variable, never the value.\n' +
+    'False positive (a plain setting, not a secret) → do not rewrite the command to get around it; tell the user, who decides whether to add the name to notSecret in .claude/hooks/project-rules.json.',
+  slow:
+    '🚫 這條指令太長或結構太複雜，機密檢查（.env 與命令列機密）沒辦法在時限內判斷完，先擋下：hook 逾時的話 Claude Code 會略過檢查直接執行。\n\n' +
+    '改法：拆成幾條較短的指令；很長的內容（腳本、文件）先用寫檔工具寫進檔案再執行。不要換寫法繞過；一般的指令被擋請告訴使用者。\n\n' +
+    '🚫 This command is too long or too complex for the secret checks to finish in time, so it is blocked (a hook that times out lets the command run unchecked).\n' +
+    'Fix: split it into shorter commands, or write long content to a file with the file-writing tool first. Do not work around this; report it to the user if an ordinary command is blocked.',
+  error: (detail: string) =>
+    `🚫 機密檢查（.env 與命令列機密）判斷這條指令時出錯（${detail}），先擋下：hook 出錯的話 Claude Code 會略過檢查直接執行。\n\n` +
+    '通常是指令太長或結構異常（例：幾十萬個沒關起來的 $(）。改法：拆成幾條較短的指令，很長的內容先用寫檔工具寫進檔案再執行。不要換寫法繞過；一般的指令被擋請告訴使用者（這是 hook 的問題）。\n\n' +
+    `🚫 The secret checks failed on this command (${detail}), so it is blocked (a hook that errors lets the command run unchecked).\n` +
+    'Fix: split it into shorter commands, or write long content to a file first. Do not work around this; report it to the user if an ordinary command is blocked.',
+};
+
+function deny(reason: string): never {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
+  process.exit(0);
+}
+const errorDetail = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 200);
+/** 出錯就擋（fail closed）：hook 程序出錯結束時 Claude Code 當成沒有意見，兩種檢查都沒有結論、指令照常執行（issue #30） */
+function decideInline(command: string, bashTool: boolean): never {
+  let v: Verdict;
+  try {
+    v = verdict(command, bashTool);
+  } catch (e) {
+    deny(REASONS.error(errorDetail(e)));
+  }
+  if (v) deny(REASONS[v]);
+  process.exit(0);
+}
+
+// 長指令放到 worker 判斷，時限到了還沒判斷完就擋：hook 逾時（settings.json 的 timeout: 5）時 Claude Code 也是直接執行，
+// 而逾時沒辦法在 hook 裡面接住。上面的 heredoc / 引號掃描都是線性的，但 30 多個正規式很難逐一證明不會回溯成 O(n²)
+// （刻意構造的 100–300KB 指令實測有好幾個要 8 秒以上；EVALUATES 原本 4KB 的空行就超過 5 秒），時限是最後一道保險。
+// 短指令直接判斷，不多花啟動 worker 的時間（約 40ms）：用「前綴 × 單元重複 × 命令列機密」掃描（單元是空白、tab、換行、; & | ( 引號、
+// 反斜線等 1–3 字的組合，16 種前綴，共 46,384 條）：2,000 字最慢 8ms、8,000 字最慢 16ms（改 EVALUATES 之前 1,000 字就有
+// 514 條超過 100ms、最慢 653ms）。門檻再壓到 1,000 字，留餘裕給沒掃到的寫法
+const WORKER_MIN_CHARS = 1_000;
+// 從 hook 程序啟動算起的時限：留 2 秒給 node 啟動之外的負載與輸出，避免貼著 5 秒
+const DEADLINE_MS = 3_000;
+
 function readStdin() {
   try {
     return fs.readFileSync(0, 'utf8');
@@ -476,50 +672,30 @@ function readStdin() {
   }
 }
 
-let cmd = '';
-let bashTool = false;
-try {
-  const input: PreToolUseInput = JSON.parse(readStdin() || '{}');
-  cmd = String(input.tool_input?.command ?? '');
-  bashTool = input.tool_name === 'Bash' && !process.env.CURSOR_AGENT;
-} catch {
-  process.exit(0);
-}
-if (!cmd) process.exit(0);
+if (!isMainThread) {
+  const { command, bashTool } = workerData as { command: string; bashTool: boolean };
+  parentPort?.postMessage(verdict(command, bashTool));
+} else {
+  let cmd = '';
+  let bashTool = false;
+  try {
+    const input: PreToolUseInput = JSON.parse(readStdin() || '{}');
+    cmd = String(input.tool_input?.command ?? '');
+    bashTool = input.tool_name === 'Bash' && !process.env.CURSOR_AGENT;
+  } catch {
+    process.exit(0);
+  }
+  if (!cmd) process.exit(0);
+  if (cmd.length < WORKER_MIN_CHARS) decideInline(cmd, bashTool);
 
-if (readsSecretEnv(cmd, bashTool)) {
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason:
-          '🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。\n\n' +
-          '要確認設定：只抓非機密欄位（grep -E \'^(DB_HOST|DB_NAME)=\' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。\n' +
-          '不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。\n\n' +
-          '🚫 This command would print a secret env file (.env etc.) into the conversation. Blocked (masking too: a wrong mask printed the value in testing).\n' +
-          'To check settings: grep only non-secret keys, ask the user, or read the dev server startup log; use .env.example for the template. Do not work around this; report false positives to the user.',
-      },
-    }),
-  );
-  process.exit(0);
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL(import.meta.url), { workerData: { command: cmd, bashTool } });
+  } catch {
+    decideInline(cmd, bashTool); // 開不了 worker（資源不足）：照舊直接判斷
+  }
+  setTimeout(() => deny(REASONS.slow), Math.max(0, DEADLINE_MS - performance.now()));
+  worker.once('message', (v: Verdict) => (v ? deny(REASONS[v]) : process.exit(0)));
+  worker.once('error', (e) => deny(REASONS.error(errorDetail(e))));
+  worker.once('exit', (code) => deny(REASONS.error(`worker exit ${code}`)));
 }
-
-if (assignsSecret(cmd) || RULES.some((re) => re.test(cmd)) || projectRules('secret').some((r) => matchesRule(r, cmd))) {
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason:
-          '🚫 這條指令把機密值（password / API key / token / Authorization 標頭 / URL 內嵌帳密）寫進了命令列，命令列會被記錄進對話＝外露，禁止執行。\n\n' +
-          '改法：機密一律放在 .env 或檔案中，指令只引用檔案或變數（例：$(cat <token 檔>)、$env:X = (Get-Content <檔>)），不要把值直接寫在指令裡。\n' +
-          '誤判（只是一般設定、不是機密）→ 不要換寫法繞過，告訴使用者，由使用者決定要不要把變數名加進 .claude/hooks/project-rules.json 的 notSecret。\n\n' +
-          '🚫 This command puts a secret value on the command line, where it is recorded in the conversation. Blocked.\n' +
-          'Fix: keep secrets in .env or a file and reference the file or a variable, never the value.\n' +
-          'False positive (a plain setting, not a secret) → do not rewrite the command to get around it; tell the user, who decides whether to add the name to notSecret in .claude/hooks/project-rules.json.',
-      },
-    }),
-  );
-}
-process.exit(0);
