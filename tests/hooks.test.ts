@@ -493,6 +493,86 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     assert.ok(Date.now() - start < 3000, `花了 ${Date.now() - start}ms`);
   });
 
+  // issue #30：刻意構造的超長指令讓 hook 崩潰（exit 1）或逾時，Claude Code 都當成沒有意見而照常執行，
+  // 讀 .env 與命令列機密兩種檢查都沒有結論（claude -p 實測照原樣執行的 3 次都印出 .env）
+  describe('刻意構造的超長指令：照樣判斷、不崩潰、不逾時（issue #30）', () => {
+    const SECRET = '\nexport DB_PASSWORD=abc123';
+    const pad = (n: number) => 'echo some text here ok\n'.repeat(n);
+    const unterminated = (n: number) => Array.from({ length: n }, (_, i) => `cat <<X${i}`).join('\n');
+    const reasonOf = (r: ReturnType<typeof decide>) => r.json?.hookSpecificOutput?.permissionDecisionReason ?? '';
+
+    test('判斷得完（不是時限到才擋），沒有機密的同一條指令照常放行', () => {
+      const CASES: Record<string, string> = {
+        '頂層 20 萬個 $(（原本 push(...陣列) 堆疊溢位）': `echo ${'$('.repeat(200000)}`,
+        '5000 行沒結尾的 <<X（原本 heredoc 正規式 O(n²)）': `${unterminated(5000)}\necho $(date)\n${pad(5000)}`,
+        '很長的 tag 沒有結尾行': `cat <<${'A'.repeat(20000)}\n${pad(8000)}`,
+        '同一行幾萬個 `.env`（直譯器 heredoc）': `node <<'EOF'\n'${'`.env` '.repeat(30000)}\nEOF`,
+        '幾萬個沒關起來的 @"': '@"\n'.repeat(50000),
+        '沒關起來的引號後面一長串空白': `x="${' '.repeat(100000)}`,
+      };
+      for (const [name, command] of Object.entries(CASES)) {
+        // 命令列機密放在最後：判斷要真的跑完才擋得到
+        const start = Date.now();
+        const r = decide(command + SECRET);
+        const ms = Date.now() - start;
+        assert.equal(r.code, 0, `${name}：${r.stderr}`);
+        assert.match(reasonOf(r), /寫進了命令列/, name);
+        assert.ok(ms < 3000, `${name}：花了 ${ms}ms`);
+        assert.equal(decide(command).json, null, `${name}：不是一律擋長指令`);
+      }
+      // 讀 .env 的指令接在超長內容前面：照樣以讀機密環境檔擋下
+      const env = decide(`echo "$(awk '{print}' .env)"\necho ${'$('.repeat(200000)}`);
+      assert.equal(env.code, 0, env.stderr);
+      assert.match(reasonOf(env), /機密環境檔/);
+    });
+
+    // PR #37 審查：EVALUATES 的 \s*&?\s* 會吃換行、每一行開頭都是起點，空行或只有空白的行是 O(n³)，4KB 就超過 5 秒逾時
+    test('2–8KB 的空行或只有空白的行 + 命令列機密 → 判斷得完、擋下，不到 3 秒', () => {
+      for (const unit of ['\n', ' \n', '\t\n', '\n ', '\r\n']) {
+        for (const size of [2000, 4000, 8000]) {
+          const command = `cat .env\n${unit.repeat(size / unit.length)}${SECRET}`;
+          const start = Date.now();
+          const r = decide(command);
+          const ms = Date.now() - start;
+          const name = `${JSON.stringify(unit)} × ${size}`;
+          assert.equal(r.code, 0, `${name}：${r.stderr}`);
+          assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny', name);
+          assert.doesNotMatch(reasonOf(r), /時限/, `${name}：要判斷完，不是時限到才擋`);
+          assert.ok(ms < 3000, `${name}：花了 ${ms}ms`);
+        }
+      }
+    });
+
+    // 正規式很多，刻意構造的輸入仍可能讓某一個回溯很久（這裡用 ASSIGNMENTS：_KEY 重複 5 萬次的變數名）：長指令在 worker 判斷，時限到就擋
+    test('判斷超過時限 → 擋下並說明原因，不會拖到 hook 的 5 秒逾時', () => {
+      const start = Date.now();
+      const r = decide(`export ${'_KEY'.repeat(50000)}${SECRET}`);
+      const ms = Date.now() - start;
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
+      assert.match(reasonOf(r), /時限/);
+      assert.ok(ms < 4500, `花了 ${ms}ms`);
+    });
+
+    test('判斷時出錯 → 擋下（fail closed），短指令直接判斷與長指令（worker）都一樣', (t) => {
+      const dir = makeEmptyDir(t);
+      const src = fs.readFileSync(SECRETS_HOOK, 'utf8');
+      const entry = 'function verdict(command, bashTool) {';
+      assert.ok(src.includes(entry), '找不到判斷的進入點');
+      const hook = path.join(dir, 'block-inline-secrets.mjs');
+      fs.writeFileSync(hook, src.replace(entry, `$&\n  if (command.includes('BOOM')) throw new RangeError('Maximum call stack size exceeded');`));
+      const run = (command: string) => runHook(hook, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '' } });
+      for (const command of ['echo BOOM', `echo BOOM ${'x'.repeat(20000)}`]) {
+        const r = run(command);
+        assert.equal(r.code, 0, r.stderr);
+        assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny', command.slice(0, 20));
+        assert.match(reasonOf(r), /出錯（Maximum call stack size exceeded）/);
+      }
+      assert.equal(run('echo ok').json, null);
+      assert.equal(run(`echo ${'x'.repeat(20000)}`).json, null);
+    });
+  });
+
   test('輸入不是 JSON 或沒有 command → 安靜放行', () => {
     for (const input of ['not json', '{}', JSON.stringify({ tool_input: {} })]) {
       const r = runHook(SECRETS_HOOK, input);

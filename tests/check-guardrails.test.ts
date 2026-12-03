@@ -28,7 +28,7 @@ describe('check-guardrails：防護自我檢查', () => {
     'hook 逾時': (d) => write(d, SECRETS, 'setTimeout(() => {}, 60000);\n'),
     'hook 被清空（永遠放行）': (d) => write(d, GUARD, 'process.exit(0);\n'),
     'hook 永遠詢問（太寬）': (d) => write(d, GUARD, read(d, GUARD).replace('if (cmd) hit = checkShell(', "if (cmd) hit = { reason: 'x' } || checkShell(")),
-    '機密 hook 規則被拿掉': (d) => write(d, SECRETS, read(d, SECRETS).replace('if (assignsSecret(cmd) ||', 'if (false && assignsSecret(cmd) ||')),
+    '機密 hook 規則被拿掉': (d) => write(d, SECRETS, read(d, SECRETS).replace('if (assignsSecret(command) ||', 'if (false && assignsSecret(command) ||')),
     'settings.json 不是有效 JSON': (d) => write(d, '.claude/settings.json', '{'),
     '註冊的 hook 檔案不存在': (d) => remove(d, GUARD),
     '其他 hook 語法錯誤': (d) => write(d, '.claude/hooks/check-remote-on-start.mjs', 'this is not js('),

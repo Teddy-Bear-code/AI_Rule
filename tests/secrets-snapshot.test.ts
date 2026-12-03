@@ -48,6 +48,8 @@ const INTERPRETER_READERS = [
   `bun -e "console.log(await Bun.file('{f}').text())"`,
   "perl -ne print {f}",
   "[IO.File]::ReadAllText('{f}')",
+  // issue #30：直譯器 heredoc 裡同一行先有字串裡的 `…`，再用反引號字串讀檔（引號狀態改成沿著同一行累積）
+  "node <<'EOF'\nconsole.log('`a`', require('fs').readFileSync(`{f}`, 'utf8'))\nEOF",
 ];
 
 // 以下是 PR #22 審查找到的退步類型：檔名不是剛好等於字串、印出指令再拿去執行、.env 放在程式後面當參數
@@ -106,6 +108,14 @@ const WRAPPERS: { wrap: string; unless?: string }[] = [
   { wrap: "tee \"$(pwd)/bin/ssh\" <<EOF\necho it's $({c})\nEOF" },
   // issue #26：沒加引號的 heredoc 內文裡的 $( … )（多層括號曾經抽不出來）
   { wrap: 'cat <<EOF\n$({c})\nEOF' },
+  // issue #30：heredoc / here-string 改成線性比對、文字值的判斷改寫（tag 用前綴結尾、前面有沒結尾的 <<X、CRLF 的 @"…"@、含空白的字串值）
+  { wrap: 'cat <<EOFX\n$({c})\nEOF' },
+  { wrap: 'cat <<X1\ncat <<X2\n{c}' },
+  { wrap: '$t = @"\r\n$({c})\r\n"@' },
+  { wrap: 'MSG="a b" {c}' },
+  // PR #37 審查：EVALUATES（把 $X 當指令）改寫：空行與只有空白的行之後才出現 $X、文字值在前面
+  // （不用 tab：快照的 key 用 tab 分開工具與指令）
+  { wrap: 'MSG="a b"\n \n  \n$CMD\n{c}' },
 ];
 
 /** 外層包裝只套在這兩個路徑上，避免組合數爆量 */
