@@ -168,6 +168,60 @@ function segmentReadsEnv(segment: string, textValues: boolean): boolean {
   // gh 的 --title / --body 是要送出的文字（gh pr create --title "… .env …"，2026-12-02 實測誤擋），同 git commit -m；
   // --body-file .env、gh gist create .env 是把檔案內容上傳，照樣檢查
   if (/^(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*[\\/])?gh(?:\.exe)?\s/i.test(s)) s = s.replace(/(\s(?:--title|-t|--body|-b))(?:=|\s+)(["'])[^]*?\2/g, '$1 TEXT');
+  // 原本的判斷照舊；相鄰引號接起來的字（.e"nv"）再用去引號後的樣子判斷一次（只會多擋）
+  if (wordsReadEnv(s)) return true;
+  const joined = joinQuotedWords(s);
+  return joined !== s && wordsReadEnv(joined);
+}
+
+// 一個 shell 字：沒加引號的字元、'…'、"…"、$'…'、$"…" 接在一起（沒關起來的引號取到結尾）
+const SHELL_WORD = /(?:\$'(?:\\[^]|[^'\\])*(?:'|$)|\$?"(?:\\[^]|[^"\\])*(?:"|$)|'[^']*(?:'|$)|\\[^]|[^\s'"\\])+/g;
+const WORD_PART = /\$'((?:\\[^]|[^'\\])*)(?:'|$)|\$?"((?:\\[^]|[^"\\])*)(?:"|$)|'([^']*)(?:'|$)|(\\[^]|[^])/gy;
+const ANSI_C_ESCAPE = /\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|[^])/g;
+const ANSI_C_CHARS: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+/** $'…' 的跳脫（$'\x2eenv' 是 .env）；不認得的跳脫 bash 保留原樣 */
+function ansiC(body: string): string {
+  return body.replace(ANSI_C_ESCAPE, (all: string, e: string) => {
+    if (/^[xuU]./.test(e)) return String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff));
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8) & 0xff);
+    return ANSI_C_CHARS[e] ?? all;
+  });
+}
+
+/**
+ * shell 的去引號：相鄰的引號與沒加引號的字會接成同一個字（.env""、.e"nv"、'.en'v、.e$'nv' 都是 .env；issue #27，
+ * 2026-12-03 claude -p 實測 echo "$(awk 1 .env"")" 1/2 印出內容）。只改寫有引號、又不是整個字只有一段 '…' / "…" 的字：
+ * 單獨一段的（".env"、grep 的 '^(DB_HOST)='）原本就認得，改掉反而讓 onlyPublicKeys 認不出 pattern。
+ * 去引號後的空白與引號換成 _，讓它仍是一個字、也不會變成檔名的前後界線（"my dir/".env → my_dir/.env；"read "".env" → read_.env）。
+ * 引號外的反斜線保留原樣：PowerShell 的 .\env 是路徑，不是 .env。
+ * 整段引號裡又有引號（sh -c ". .e'nv'; printenv"）：內文可能是交給 shell 的指令，裡面的字也接起來，
+ * 再用雙引號包回去維持一個字（grep "see '.e'nv here" src/ 的 pattern 不會被拆成檔名；內文的 " 換成 '，
+ * bash -c "sh -c 'cat .e\"nv\"'" 的 .env 後面仍有引號當界線）；往下最多 MAX_QUOTE_DEPTH 層
+ */
+const MAX_QUOTE_DEPTH = 3;
+function joinQuotedWords(segment: string, depth = 0): string {
+  return segment.replace(SHELL_WORD, (word: string) => {
+    if (!/['"]/.test(word)) return word;
+    const whole = word.match(/^'([^']*)'$|^"((?:\\[^]|[^"\\])*)"$/);
+    if (whole) {
+      const inner = whole[1] ?? whole[2].replace(/\\([\\"$`\n])/g, '$1');
+      if (depth >= MAX_QUOTE_DEPTH || !/['"]/.test(inner)) return word;
+      const joined = joinQuotedWords(inner, depth + 1);
+      return joined === inner ? word : `"${joined.replace(/"/g, "'")}"`;
+    }
+    let value = '';
+    WORD_PART.lastIndex = 0;
+    for (let m = WORD_PART.exec(word); m; m = WORD_PART.exec(word)) {
+      if (m[1] !== undefined) value += ansiC(m[1]);
+      else if (m[2] !== undefined) value += m[2].replace(/\\([\\"$`\n])/g, '$1');
+      else value += m[3] ?? m[4];
+    }
+    return value.replace(/[\s'"]/g, '_');
+  });
+}
+
+/** segmentReadsEnv 的後半：s 是已經拿掉 --env-file、文字值的一段指令 */
+function wordsReadEnv(s: string): boolean {
   const words = s.replace(/^(?:[A-Za-z_][\w]*=\S*\s+)+/, '').split(/\s+/);
   // { …; }、if / for / while 裡的指令：跳過 shell 關鍵字再看程式（2026-11-30 實測：{ printf … } 被當成程式「{」而誤擋）
   while (SHELL_KEYWORDS.has(words[0])) words.shift();
