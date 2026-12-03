@@ -264,6 +264,38 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "bash -c \"sh -c 'cat .e\\\"nv\\\"'\"",
     "ssh host \"cat .e'nv'\"",
     "eval \"cat '.en'v\"",
+    // issue #28：放行「用 case 選環境檔名交給 docker compose」時，不符合整條指令格式的照擋。
+    // 下面前 8 條用 bash 對假 .env 實測會印出內容（hook 追蹤不到變數之後怎麼用）；其餘是格式外的變形
+    'F=$(case x in x) echo .env;; esac); cat "$F"',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); cat "$F"',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); sed -n 1p "$F"',
+    '$(case x in x) echo "cat .env";; esac)',
+    'eval $(case x in x) echo "cat .env";; esac)',
+    'timeout 5 $(case x in x) echo "cat .env";; esac)',
+    'F=$(case x in x) echo "cat .env";; esac); eval "$F"',
+    'F=$(case x in x) echo "cat .env";; esac); echo "$F" | sh',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d; cat "$F"',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d && cat .env',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac)\ndocker compose --env-file "$F" up -d\ncat .env',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d $(cat .env)',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" config',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" run --rm app env',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --build',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose -f "$F" up -d',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); export F; docker compose --env-file "$F" up -d',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) cat .env;; esac); docker compose --env-file "$F" up -d',
+    'F=$(case "$(cat .env)" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d',
+    // PR #36 審查：= 形式繞過「up 一定要 -d、不能 --build」；--env-file 後面的 $F 沒加引號又是空的時，參數往前移（-p run pull 實際執行 run）
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --detach=false',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --progress=plain --build=1',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d -d=false',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --attach=web',
+    'F=$(case $X in nomatch) echo .env.production;; esac); docker compose --env-file $F -p run pull',
+    'F=$(case $X in nomatch) echo .env.production;; esac); docker compose --env-file ${F} -p run pull',
+    'F=$(case $X in nomatch) echo .env.production;; esac); docker compose --env-file=$F up -d',
+    // 1,000 字以上走 worker 判斷（issue #30）：格式外的照擋
+    `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}; cat "$F"`,
     // 字串變數拿去執行時不是文字
     "CMD='cat .env'; eval \"$CMD\"",
     "CMD='sed -n 1p .env'\n$CMD",
@@ -425,6 +457,13 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'grep -rn "AKIA" .',
     'npx sk-scaffold',
     'git log --grep "BEGIN"',
+    // issue #28：$( … ) 裡用 case 選環境檔名再交給 docker compose（只印出檔名、交給 docker 載入），PR #25 之後誤擋
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d',
+    'ENV_FILE=$(case "${APP_ENV}" in prod|production) echo .env.production ;; staging) echo .env.staging ;; *) echo .env ;; esac) && docker-compose --env-file="$ENV_FILE" up --detach --remove-orphans',
+    'F=$(case $NODE_ENV in production) echo backend/.env.production;; *) echo backend/.env;; esac); docker compose -f compose.yml -p app --env-file "$F" down',
+    'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "${F}" restart api',
+    // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
+    `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];
 
   for (const command of DENY) {
@@ -721,6 +760,14 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     const r = runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } });
     assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
     assert.ok(Date.now() - started < 3000, `花了 ${Date.now() - started}ms`);
+  });
+
+  // issue #28：用 case 選環境檔名交給 docker compose 是 bash 語法，只在 Claude Code 的 Bash 工具放行
+  test('case 選環境檔名交給 docker compose 只在 Claude Code 的 Bash 工具放行；PowerShell 工具、Cursor 照擋', () => {
+    const command = 'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d';
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json, null);
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '1' } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
   });
 
   test('PowerShell 工具的輸入格式相同 → 一樣擋', () => {

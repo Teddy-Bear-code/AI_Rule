@@ -725,6 +725,60 @@ function printOnlyCommand(command: string): boolean {
   return !!m && PRINT_ONLY.test((m[1] ?? m[2]).replace(STRING_LITERAL, '\n'));
 }
 
+// ── 用 case 選環境檔名再交給 docker compose 的單一指令（白名單，issue #28）──
+// F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d
+// 只印出檔名、交給 docker compose 載入，但 nested 切法把 case 模式的 ) 當成 $( … ) 的結尾而誤擋。hook 追蹤不到變數之後怎麼用
+// （同樣的 case 接 cat "$F"、eval "$F" 會印出內容，2026-12-03 用 bash 對假 .env 實測），所以整條指令必須完全符合下面的格式：
+// - 只限 Claude Code 的 Bash 工具、單行
+// - NAME=$(case <$變數> in <模式>) echo <檔名>;; … esac) 接 ; 或 &&：每個分支只有 echo 一個字面檔名（沒有引號、$、空白）
+// - 後面只有一個 docker compose / docker-compose：全域選項只認 -f / -p / --profile / --project-directory（值不能提到 .env），
+//   --env-file "$NAME" 剛好一次（一定要加雙引號：沒加引號時 NAME 是空的，後面的參數會往前移，-p run pull 實際執行 run，PR #36 審查）、
+//   NAME 不出現在別處
+// - 安全保證來自等價檢查：把每個分支的檔名（以及沒有分支符合時的空字串）直接寫進 --env-file，一般的判斷也要放行，
+//   所以放行的範圍不超過 main 對字面寫法 docker compose --env-file .env.production … 本來就放行的
+// - 另外再保守限制子指令：只限 up -d / down / start / stop / restart / pull，參數不能有 = 形式（--detach=false、--build=1 會繞過
+//   -d / --build 的限制，PR #36 審查）；up 一定要 -d、不能 --build / --attach 等（config 印出展開後的設定、run / exec 執行任意指令、
+//   logs 與沒加 -d 的 up 印出容器輸出、ps 印出容器的指令、build 與 up --build 印出建置輸出）
+const CASE_VAR = String.raw`[A-Za-z_][A-Za-z0-9_]*`;
+const CASE_ENV_FILE = new RegExp(
+  String.raw`^[ \t]*(${CASE_VAR})=\$\(case[ \t]+(?:"\$${CASE_VAR}"|\$${CASE_VAR}|"\$\{${CASE_VAR}\}"|\$\{${CASE_VAR}\})[ \t]+in` +
+    String.raw`(?:[ \t]+\(?[A-Za-z0-9_.*-]+(?:\|[A-Za-z0-9_.*-]+)*\)[ \t]*echo[ \t]+[A-Za-z0-9_./][A-Za-z0-9_./-]*[ \t]*;;)+[ \t]+esac\)[ \t]*(?:;|&&)[ \t]*(.*)$`,
+);
+const COMPOSE_SUBCOMMANDS = new Set(['up', 'down', 'start', 'stop', 'restart', 'pull']);
+const COMPOSE_VALUE_OPTIONS = new Set(['-f', '--file', '-p', '--project-name', '--profile', '--project-directory']);
+const PLAIN_WORD = /^[A-Za-z0-9_.\/:=@,+%-]+$/;
+const UP_ATTACHED = /^(?:--attach|--abort-on-container|--exit-code-from|--watch|-w$|--menu|--build$)/;
+function caseEnvFileCommand(command: string): boolean {
+  if (/[\r\n]/.test(command)) return false;
+  const m = command.match(CASE_ENV_FILE);
+  if (!m) return false;
+  const [, name, rest] = m;
+  const ref = new Set([`"$${name}"`, `"\${${name}}"`]);
+  const plain = (w: string | undefined) => !!w && PLAIN_WORD.test(w) && !/\.env/i.test(w);
+  const words = rest.trim().split(/[ \t]+/);
+  let i = words[0] === 'docker' && words[1] === 'compose' ? 2 : words[0] === 'docker-compose' ? 1 : -1;
+  if (i < 0) return false;
+  let envFiles = 0;
+  for (; i < words.length; i++) {
+    const w = words[i];
+    if (w === '--env-file' && ref.has(words[i + 1] ?? '')) {
+      envFiles++;
+      i++;
+    } else if (w.startsWith('--env-file=') && ref.has(w.slice(11))) envFiles++;
+    else if (!plain(w)) return false;
+    else if (COMPOSE_VALUE_OPTIONS.has(w)) {
+      if (!plain(words[++i])) return false;
+    } else if (!(w.startsWith('--') && COMPOSE_VALUE_OPTIONS.has(w.split('=')[0]))) break;
+  }
+  const sub = words[i];
+  const args = words.slice(i + 1);
+  if (envFiles !== 1 || !COMPOSE_SUBCOMMANDS.has(sub) || !args.every((w) => plain(w) && !w.includes('='))) return false;
+  if (sub === 'up' && (!args.some((w) => w === '-d' || w === '--detach') || args.some((w) => UP_ATTACHED.test(w)))) return false;
+  const files = [...m[0].matchAll(/echo[ \t]+(\S+?)[ \t]*;;/g)].map((x) => x[1]);
+  const literal = (f: string) => words.map((w) => (ref.has(w) ? f : w.startsWith('--env-file=') && ref.has(w.slice(11)) ? `--env-file=${f}` : w)).join(' ');
+  return [...files, '""'].every((f) => !readsSecretEnv(literal(f)));
+}
+
 // heredoc 內文的 $( … ) 往下拆幾層：一層包一層到這麼深只可能是刻意構造的，直接擋。
 // 不設上限時，3000 層會堆疊溢位，hook 出錯＝Claude Code 放行，連後面的命令列機密檢查也沒跑到（PR #29 審查實測）
 const MAX_BODY_DEPTH = 8;
@@ -732,9 +786,12 @@ const MAX_BODY_DEPTH = 8;
 // 每層重掃整段，251KB 的指令跑 5.6 秒、超過 hook 的 5 秒逾時（逾時＝放行；PR #29 審查實測）。一般指令的 $( … ) 都很短
 const MAX_BODY_SUBSTITUTION_CHARS = 10_000;
 
-/** printOnlyAllowed：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND）；depth：見 MAX_BODY_DEPTH */
-function readsSecretEnv(command: string, printOnlyAllowed = false, depth = 0): boolean {
-  if (printOnlyAllowed && printOnlyCommand(command)) return false;
+/**
+ * bashTool：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND）與「用 case 選環境檔名交給 docker compose」
+ * （見上面 CASE_ENV_FILE）；depth：見 MAX_BODY_DEPTH
+ */
+function readsSecretEnv(command: string, bashTool = false, depth = 0): boolean {
+  if (bashTool && (printOnlyCommand(command) || caseEnvFileCommand(command))) return false;
   // 兩種切法各自完整跑一遍（heredoc 判斷、切段、檢查），任一遍讀到就擋。nested=false 那一遍與修 $( … ) 之前的判斷逐步相同，
   // 所以原本擋的一定還擋；只在局部混用兩種切法時，兩次獨立審查都找到原本擋、改完放行的寫法（PR #25）
   const executed = new Map<number, string>();
