@@ -14,7 +14,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Added
 
-- **前端規則（`frontend.md`）的 i18n 補一條：locale 檔依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`），共用的字放 `common.json`，不要每個語系只有一個大檔。多人同時開發不會在同一個大檔衝突，字串能跟著功能一起刪、按頁面載入
+- **前端規則（`frontend.md`）的 i18n 補一條：locale 檔依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`），共用的字放 `common.json`，不要每個語系只有一個大檔。多人同時開發不會在同一個大檔衝突，字串能跟著功能一起刪、按頁面載入。新檔要在 i18n 設定（namespace、loader）註冊，取字照專案既有的寫法（例 i18next 的 `t('order:title')`）；既有專案已是單一大檔就沿用，要改先問使用者（不要求一次重構）
 
 ### Fixed
 

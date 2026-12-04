@@ -3,7 +3,7 @@ description: "前端共用規則（桌機 frontend 與手機 mobile 都適用）
 globs: frontend/**,mobile/**,packages/*/src/**
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/frontend.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:6427b29bc16e -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/frontend.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:aa0b8f6be093 -->
 
 # Frontend Core Rules
 
@@ -126,7 +126,7 @@ alwaysApply: false
 
 - 使用者可見文字一律走 `t()`；key 用字面值，各語系 key 一致
 - 標點與插值放進 locale 字串（`t('key', { email })`），不要在元件裡把標點寫在 `t()` 旁邊
-- locale 檔**依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`），共用的字放 `common.json`；❌ 每個語系只有一個大檔。新功能新增自己的檔，各語系的檔名與 key 一致（多人同時開發不會在同一個大檔衝突，也能跟著功能一起刪、按頁面載入）
+- locale 檔**依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`；取字照專案既有的寫法，例 i18next 是 `t('order:title')`），共用的字放 `common.json`；❌ 每個語系只有一個大檔。新功能新增自己的檔並在 i18n 設定（namespace、loader）註冊，各語系的檔名與 key 一致（多人同時開發不會在同一個大檔衝突，也能跟著功能一起刪、按頁面載入）。既有專案已是單一大檔就沿用，要改先問使用者
 
 ## File Size
 

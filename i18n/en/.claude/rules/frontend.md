@@ -127,7 +127,7 @@ paths:
 
 - All user-visible text goes through `t()`; keys are literal strings and identical across locales
 - Put punctuation and interpolation in the locale string (`t('key', { email })`); do not write punctuation next to `t()` in the component
-- **Split locale files by feature**: one file per feature (e.g. `locales/zh-TW/order.json`), with shared words in `common.json`; ❌ one big file per language. A new feature adds its own file; file names and keys match across languages (people working in parallel don't conflict in one big file, and the strings can be deleted with the feature and loaded per page)
+- **Split locale files by feature**: one file per feature (e.g. `locales/zh-TW/order.json`; read keys the way the project already does, e.g. `t('order:title')` in i18next), with shared strings in `common.json`; ❌ one big file per language. A new feature adds its own file and registers it in the i18n setup (namespace, loader); file names and keys match across languages (parallel work doesn't collide in one big file, and the strings can be deleted with the feature and loaded per page). If an existing project already uses one big file, keep it, and ask the user before changing it
 
 ## File Size
 
