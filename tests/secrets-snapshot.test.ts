@@ -116,6 +116,9 @@ const WRAPPERS: { wrap: string; unless?: string }[] = [
   // PR #37 審查：EVALUATES（把 $X 當指令）改寫：空行與只有空白的行之後才出現 $X、文字值在前面
   // （不用 tab：快照的 key 用 tab 分開工具與指令）
   { wrap: 'MSG="a b"\n \n  \n$CMD\n{c}' },
+  // issue #28：放行「用 case 選環境檔名交給 docker compose」的整條指令白名單，讀檔指令放在 case 分支裡或接在後面都要照擋
+  { wrap: 'F=$(case "$NODE_ENV" in production) echo .env.production;; *) {c};; esac); docker compose --env-file "$F" up -d' },
+  { wrap: 'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d; {c}' },
 ];
 
 /** 外層包裝只套在這兩個路徑上，避免組合數爆量 */
