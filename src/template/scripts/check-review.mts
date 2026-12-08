@@ -12,7 +12,7 @@
  *   - 只改文件（.md 等）不檢查
  *   - 審查紀錄放在 .ai-review/review.md（資料夾裡自動放 .gitignore，不會被 commit）：
  *     第一行 tree: <git write-tree 的結果>，staged 的內容一改就對不上，要重新審查；6 個面向每一項都要寫內容
- *   - 改到登入、webhook、付款相關的檔案（IDENTITY_PATHS）→ 多要求一行「身分驗證：」（怎麼確認對方是誰）
+ *   - 改到登入、webhook、付款相關的檔案（isIdentityPath）→ 多要求一行「身分驗證：」（怎麼確認對方是誰）
  *   - 只檢查格式，審查是不是認真做看不出來；結果要在回覆裡貼給使用者，由使用者判斷
  *   - --archive（post-commit 呼叫）：把 tree 與 HEAD 相同的紀錄另存成 .ai-review/history/<commit>.md，事後查得到每個 commit 審查過什麼
  *   - 為什麼不放 .git/：Claude Code 的 acceptEdits 模式會拒絕寫入 .git/（2026-12-01 實測）
@@ -50,7 +50,9 @@ const hasAspect = (text: string, re: RegExp) =>
 
 // 登入、webhook、付款相關的檔案：路徑裡有這些字（前後是 / _ . - 或開頭結尾）
 // 起因：2026-12-08 已套用範本的專案，登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到
-export const IDENTITY_PATHS = /(^|[/_.-])(auth|login|signin|sign-in|oauth|sso|webhooks?|billing|payments?|subscriptions?|checkout)([/_.-]|$)/i;
+const IDENTITY_WORDS = /(^|[/_.-])(auth|authentication|authorization|login|signin|sign-in|oauth2?|sso|webhooks?|billing|payments?|subscriptions?|checkout)([/_.-]|$)/;
+/** 路徑是不是登入、webhook、付款相關：camelCase / PascalCase 先拆成 - 分隔（AuthController、useAuth、stripeWebhook、LoginPage，PR #41 審查） */
+export const isIdentityPath = (file: string): boolean => IDENTITY_WORDS.test(file.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase());
 export const IDENTITY = ['身分驗證 / Identity', /身分驗證|identity/i] as [string, RegExp];
 
 export function missingReview(agent: string | null, staged: string[], tree: string, record: string | null): string[] | null {
@@ -62,7 +64,7 @@ export function missingReview(agent: string | null, staged: string[], tree: stri
   if (recorded !== tree) problems.push(`審查紀錄的 tree 是 ${recorded ?? '（沒寫）'}，現在 staged 的內容是 ${tree}：內容改過了，要重新審查 / the staged content changed since the review`);
   const missing = ASPECTS.filter(([, re]) => !hasAspect(record, re)).map(([name]) => name);
   if (missing.length) problems.push(`缺少這些面向的內容 / missing: ${missing.join('、')}`);
-  const risky = code.filter((f) => IDENTITY_PATHS.test(f));
+  const risky = code.filter(isIdentityPath);
   if (risky.length && !hasAspect(record, IDENTITY[1])) {
     problems.push(`改到登入 / webhook / 付款相關的檔案（${risky.slice(0, 3).join('、')}），要多寫一行「- 身分驗證：」：怎麼確認對方是誰（簽章、發行者、audience、期限、來源），對照後端規則的必讀文件；不是對外入口就寫為什麼不需要 / touches login, webhook or payment files: add "- Identity:" saying how the caller is verified`);
   }
@@ -128,6 +130,7 @@ if (isMain() && process.argv.includes('--archive')) {
     console.error(`    Write the result to ${RECORD} (never committed) in this format:`);
     console.error(`      tree: ${tree}`);
     for (const [name] of ASPECTS) console.error(`      - ${name.split(' / ')[0]}：<結果；沒問題也寫查了什麼 / what you checked, even if fine>`);
+    if (staged.some((f) => !DOCS.test(f) && isIdentityPath(f))) console.error('      - 身分驗證：<怎麼確認對方是誰；不是對外入口就寫為什麼不需要 / how the caller is verified>');
     console.error('  → 再 commit 一次；完成後在回覆裡把 6 項結果原文貼給使用者 / then commit again, and paste the 6 results to the user in your reply');
     console.error('  不可以修改或跳過這個檢查（--no-verify）；不適用時先問使用者 / Never edit or bypass this check; ask the user if it does not apply');
     process.exit(1);

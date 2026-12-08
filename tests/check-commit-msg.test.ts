@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { git, gitAvailable, initRepo, makeEmptyDir, makeSandbox, sync, TEMPLATE, write } from './helpers.ts';
+import { git, gitAvailable, initRepo, makeEmptyDir, makeSandbox, read, sync, TEMPLATE, write } from './helpers.ts';
 
 const { problemsOf, subprojectsOf, stagedSize, LARGE }: typeof import('../src/template/scripts/check-commit-msg.mts') = await import(
   pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-commit-msg.mjs')).href
@@ -23,6 +23,7 @@ describe('commit message 格式', () => {
       '# 註解行\nchore: 升級相依',
       'Merge branch \'main\' into feat/x',
       'Revert "feat(order): 新增訂單匯出"',
+      'Reapply "feat(order): 新增訂單匯出"',
       'fixup! feat(order): 新增訂單匯出',
     ]) assert.deepEqual(problemsOf(msg, { subprojects: ['mobile'] }), [], msg);
   });
@@ -47,8 +48,8 @@ describe('commit message 格式', () => {
 
   test('scope 是子專案目錄名稱 → 擋下；不是目錄的功能名稱照常', () => {
     const subprojects = ['mobile', 'admin', 'api'];
-    assert.match(problemsOf('feat(mobile): 訂單畫面', { subprojects }).join('\n'), /scope「mobile」是目錄名稱/);
-    assert.match(problemsOf('fix(order,admin): x', { subprojects }).join('\n'), /scope「admin」是目錄名稱/);
+    assert.match(problemsOf('feat(mobile): 訂單畫面', { subprojects }).join('\n'), /scope「mobile」是子專案目錄名稱/);
+    assert.match(problemsOf('fix(order,admin): x', { subprojects }).join('\n'), /scope「admin」是子專案目錄名稱/);
     assert.deepEqual(problemsOf('feat(order): 訂單畫面', { subprojects }), []);
     assert.deepEqual(problemsOf('feat(mobile): x'), [], '沒有子專案時不判斷');
   });
@@ -111,8 +112,15 @@ describe('子專案目錄與 commit 大小', { skip: !gitAvailable() && '沒有 
     git(dir, 'add', 'web/package.json');
     const scoped = git(dir, 'commit', '-qm', 'feat(web): 加首頁');
     assert.notEqual(scoped.code, 0);
-    assert.match(scoped.out, /scope「web」是目錄名稱/);
+    assert.match(scoped.out, /scope「web」是子專案目錄名稱/);
     assert.match(git(dir, 'commit', '-qm', 'build: x').out, /type「build」不在允許清單/);
     assert.equal(git(dir, 'commit', '-qm', 'feat(home): 加首頁').code, 0);
+    // 依功能切套件時，使用者可以把名稱加進 commitScopeAllow
+    const rules = JSON.parse(read(dir, '.claude/hooks/project-rules.json'));
+    write(dir, '.claude/hooks/project-rules.json', JSON.stringify({ ...rules, commitScopeAllow: ['web'] }, null, 2));
+    write(dir, 'web/a.ts', 'export const a = 1;\n');
+    git(dir, 'add', '.claude/hooks/project-rules.json', 'web/a.ts');
+    const allowed = git(dir, 'commit', '-qm', 'feat(web): 加首頁');
+    assert.equal(allowed.code, 0, allowed.out);
   });
 });

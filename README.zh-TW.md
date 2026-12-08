@@ -127,7 +127,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   這是每個 clone 各自的設定，換一台電腦就要再設一次。用 npm / pnpm 的專案可以在 `package.json` 加 `"prepare": "git config core.hooksPath scripts/git-hooks"`，裝相依時自動設定（改防護設定，由使用者決定）
+   這是每個 clone 各自的設定，換一台電腦就要再設一次。用 npm / pnpm 的專案可以在 `package.json` 加 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"`，裝相依時自動設定（沒有 `.git` 的地方，例如 Docker 建置、tarball 部署，會略過而不是讓安裝失敗）（改防護設定，由使用者決定）
    <details>
    <summary>已經用 husky、團隊有人用 macOS / Linux、換行符</summary>
 

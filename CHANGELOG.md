@@ -14,18 +14,20 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 起因（下面標「實地回報」的項目）：2026-12-08 一個從第一個 commit 就套用範本（v1.29.0、信任模式 auto）的專案，對照「規則寫了什麼」與「版控實際留下什麼」：有機器檢查的規則全部守住，只寫在文件的規則大多沒守住（兩種 AI 工具都一樣）。這版把能機器判斷的改成檢查，其餘補進規則。
 
+⚠ 發版注意：commit 格式檢查與「L2 以上沒設 checkCommand 就擋」會讓已套用的專案開始被擋（用 `build:`、`ci:` 這類 type、沒設 checkCommand 的信任模式），升版號時考慮是否算 MAJOR。
+
 ### Added
 
 - **checkCommand 沒設定時講明、信任模式直接擋**（實地回報：auto 模式 `checkCommand` 是空字串，CI 一直是綠燈，實際沒跑任何測試）：`trust.mjs check` 在 L2 以上 / 全自動直接失敗（commit 與 CI 都擋）；strict / L1 照常通過，但輸出「沒有跑專案自己的測試」與建議值，GitHub Actions 另外加 warning annotation
-- **套用範本的驗收：`sync-cursor-rules.mjs --check --strict`**（實地回報：「填【填寫】、設 checkCommand」被標成完成，實際還有【填寫】沒填）：逐行列出還沒填的【填寫】、`checkCommand` 沒設、git hooks 沒啟用，任一項就失敗；安裝步驟（`install.mjs` 的下一步、README 快速開始）最後一步改成跑它。不放 pre-commit（專案可以先用、之後再填）
+- **套用範本的驗收：`sync-cursor-rules.mjs --check --strict`**（實地回報：「填【填寫】、設 checkCommand」被標成完成，實際還有【填寫】沒填）：逐行列出規則檔與 CI 設定（`.github/`、`.gitlab/`）還沒填的【填寫】、`checkCommand` 沒設、git hooks 沒啟用（husky v9 的 `.husky/_` 也認得，`trust.mjs` 的提醒同步修正），任一項就失敗；安裝步驟（`install.mjs` 的下一步、README 快速開始）最後一步改成跑它。不放 pre-commit（專案可以先用、之後再填）
   - 決定不採用的【填寫】改寫成「不採用：<原因>」（`rules-maintenance.md` 新增「不適用的規則與待填寫的佔位文字」），之後分得出「忘了做」與「決定不做」
 - **commit message 的格式檢查（commit-msg hook）**（實地回報：不少 commit 用目錄當 scope、有主旨開頭帶 BOM、上百個檔案的 commit 混了拆分與功能，之後好幾個修正都指向它）：
   - type 只能是規則列出的 7 種、冒號後要空格；專案要加 type 寫在 `project-rules.json` 的 `commitTypes`（`check-guardrails` 驗證格式）
   - 主旨有 BOM 或零寬字元就擋（PowerShell 5.1 寫檔預設帶 BOM）
-  - scope 是子專案目錄名稱就擋：有自己 `package.json` / `pyproject.toml` 等的頂層目錄、`package.json` / `pnpm-workspace.yaml` 的 workspace 套件。一般資料夾不算（`evals`、`docs` 這類也可能是功能名稱）
-  - 程式超過 40 個檔案或 5000 行（lockfile、文件、`.claude/`、`.cursor/` 不算；套用範本的第一個 commit 約 17 個檔案、2600 行）要在內文寫一行「不拆：<原因>」
-  - git 自己產生的 message（Merge、Revert、fixup!）只檢查 AI 署名與 BOM
-- **改到登入、webhook、付款的檔案，審查紀錄要多寫「身分驗證」**（實地回報：登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到）：agent commit 時路徑含 `auth`、`login`、`oauth`、`webhook`、`billing`、`payment`、`subscription`、`checkout` 等，`.ai-review/review.md` 要有「身分驗證：」一行（`pre-commit-review.md` 的加查表同步補上）
+  - scope 是子專案目錄名稱就擋：有自己 `package.json` / `pyproject.toml` 等的頂層目錄、`package.json` / `pnpm-workspace.yaml` 的 workspace 套件。一般資料夾不算（`evals`、`docs` 這類也可能是功能名稱）；套件本來就依功能切的 monorepo，由使用者把名稱加進 `project-rules.json` 的 `commitScopeAllow`
+  - 程式超過 40 個檔案或 5000 行（lockfile、文件、`.claude/`、`.cursor/` 不算；套用範本的第一個 commit 約 17 個檔案、2600 行）要在內文寫一行「不拆：<原因>」。已知限制：`git commit --amend` 只算得到新加的變更
+  - git 自己產生的 message（Merge、Revert、Reapply、fixup!）只檢查 AI 署名與 BOM
+- **改到登入、webhook、付款的檔案，審查紀錄要多寫「身分驗證」**（實地回報：登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到）：agent commit 時路徑含 `auth`、`authentication`、`login`、`oauth`、`webhook`、`billing`、`payment`、`subscription`、`checkout` 等（camelCase / PascalCase 的 `AuthController`、`useAuth`、`stripeWebhook` 也算），`.ai-review/review.md` 要有「身分驗證：」一行（`pre-commit-review.md` 的加查表同步補上）
 - **每個 commit 的審查紀錄留下來**：post-commit 把 tree 相同的 `.ai-review/review.md` 另存成 `.ai-review/history/<commit>.md`（原本下一次就被覆蓋，事後查不到）。一樣不進版控
 - **規則補充**（實地回報）：
   - `pre-commit-review.md`：收緊驗證、修 bug 要測「原本合法、改完會被擋」的輸入與既有資料（修正本身帶進新問題：只驗證了原本的 bug 不見了）
@@ -33,7 +35,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - `ui-mockups.md`、`plan-docs.md`：計畫文件記下做了幾種 mockup、選了哪個、日期（mockup 不進版控，事後查不到有沒有給使用者選過）
   - `shared.md`：金額、時間點的 DB 型別補上 SQLite / D1 的對應（原本只寫 PostgreSQL 的 `numeric`、`timestamptz`）
   - `CLAUDE.md` 的 Project Overview：目前的階段與進度只放計畫文件的連結（寫在 CLAUDE.md 的階段過期了，AI 每次都讀到舊的）
-  - README：`core.hooksPath` 每個 clone 各自設定，可以用 `package.json` 的 `prepare` 在裝相依時設定（由使用者決定）
+  - README：`core.hooksPath` 每個 clone 各自設定，可以用 `package.json` 的 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"` 在裝相依時設定（沒有 `.git` 的 Docker 建置會略過；由使用者決定）
   - 踩坑紀錄：`.gitignore` 的資料夾規則沒有開頭斜線會忽略深層的同名資料夾（原生模組的原始碼沒進版控）；PowerShell 5.1 寫的 commit message 帶 BOM
 
 - **前端規則（`frontend.md`）的 i18n 補一條：locale 檔依功能拆**：每個功能一個檔（例 `locales/zh-TW/order.json`），共用的字放 `common.json`，不要每個語系只有一個大檔。多人同時開發不會在同一個大檔衝突，字串能跟著功能一起刪、按頁面載入。新檔要在 i18n 設定（namespace、loader）註冊，取字照專案既有的寫法（例 i18next 的 `t('order:title')`）；既有專案已是單一大檔就沿用，要改先問使用者（不要求一次重構）

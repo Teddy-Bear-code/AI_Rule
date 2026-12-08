@@ -1,5 +1,5 @@
 # GitLab CI: runs the template's checks on every MR. Auto-merge at trust ladder L3 / full auto waits for the pipeline to pass (see .claude/docs/shared/trust-ladder.md).
-# It runs the same checks as pre-commit; if checkCommand is set in .claude/trust.json, that runs too; when it is not set, a passing run adds a warning that the project's own tests did not run, and trust ladder L2+ / full auto fail.
+# It runs the same checks as pre-commit; if checkCommand is set in .claude/trust.json, that runs too; when it is not set, the output says the project's own tests did not run (GitLab does not show it as a warning; check the job log), and trust ladder L2+ / full auto fail.
 # To enable: add these two lines to the project's .gitlab-ci.yml (inside your existing include, if there is one):
 #   include:
 #     - local: .gitlab/ci/trust-checks.yml

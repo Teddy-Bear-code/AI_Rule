@@ -128,9 +128,11 @@ export function gitHooksActive(root = ROOT) {
   const dir = git(root, ['rev-parse', '--git-path', 'hooks']);
   if (dir === null) return null;
   const hooksPath = git(root, ['config', '--get', 'core.hooksPath']);
-  const preCommit = path.join(path.resolve(root, hooksPath || dir), 'pre-commit');
-  // 用 husky 等工具、把檢查加進既有 pre-commit 的也算（看內容有沒有呼叫範本的檢查）
-  return fs.existsSync(preCommit) && /check-staged-secrets/.test(readText(preCommit));
+  const hooks = path.resolve(root, hooksPath || dir);
+  // 用 husky 等工具、把檢查加進既有 pre-commit 的也算（看內容有沒有呼叫範本的檢查）；
+  // husky v9 的 core.hooksPath 是 .husky/_，裡面的 pre-commit 只是轉呼叫 .husky/pre-commit（PR #41 審查）
+  const candidates = [path.join(hooks, 'pre-commit'), ...(path.basename(hooks) === '_' ? [path.join(hooks, '..', 'pre-commit')] : [])];
+  return candidates.some((f) => fs.existsSync(f) && /check-staged-secrets/.test(readText(f)));
 }
 
 /**

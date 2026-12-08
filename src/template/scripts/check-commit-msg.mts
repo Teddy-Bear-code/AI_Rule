@@ -10,7 +10,9 @@
  *   - 格式（.claude/rules/shared.md 的 Git 節）：type(scope): 主旨；type 只能是規則列出的 7 種（project-rules.json 的 commitTypes 可以加），
  *     冒號後要空格；scope 不可以是子專案的目錄名稱（有自己 package.json 等的頂層目錄、workspace 的套件目錄）
  *   - 過大的 commit：程式超過 40 個檔案或 5000 行（lockfile、文件、.claude/、.cursor/ 不算）→ 內文要有一行「不拆：<原因>」
- *   git 自己產生的 message（Merge、Revert、fixup! / squash!）只檢查 AI 署名與看不見的字元
+ *     已知限制：git commit --amend 時 git diff --cached 只比對被 amend 的 commit，分次 amend 可以累積超過上限（不擋）
+ *   git 自己產生的 message（Merge、Revert、Reapply、fixup! / squash!）只檢查 AI 署名與看不見的字元
+ *   scope 例外：依功能切套件的 monorepo，由使用者把名稱加進 project-rules.json 的 commitScopeAllow
  * 起因（格式與過大的 commit）：2026-12-08 已套用範本的專案，不少 commit 用目錄當 scope、有主旨開頭帶 BOM、
  *   上百個檔案的 commit 混了拆分與功能，之後好幾個修正都指向它；這些只寫在文件的規則兩種 AI 工具都沒守住
  */
@@ -26,7 +28,8 @@ const ATTRIBUTION = [
 ];
 export const TYPES = ['feat', 'fix', 'refactor', 'docs', 'chore', 'test', 'perf'];
 const INVISIBLE = /[\uFEFF\u200B-\u200D\u2060\u00AD]/;
-const GENERATED = /^(Merge |Revert "|fixup! |squash! |amend! )/;
+// Reapply "…"：git 2.43 起 revert 一個 Revert 時產生的主旨（有衝突、revert --continue 時會跑 commit-msg，PR #41 審查）
+const GENERATED = /^(Merge |Revert "|Reapply "|fixup! |squash! |amend! )/;
 const SUBJECT = /^([A-Za-z]+)(?:\(([^()]*)\))?(!)?(:)(.*)$/;
 export const LARGE = { files: 40, lines: 5000 };
 // 不算進「過大」的檔案：lockfile、文件、AI 規則（.claude/、同步產生的 .cursor/）。只算程式：套用範本的第一個 commit 是 17 個檔案、約 2600 行，不會被擋
@@ -59,7 +62,7 @@ export function problemsOf(raw: string, { types = TYPES, subprojects = [], stage
     if (!types.includes(type)) problems.push(`type「${type}」不在允許清單；${format}。純文件用 docs，建置 / CI 設定用 chore 或 fix 加 scope（例 fix(ci):）；專案真的需要別的 type，由使用者加進 project-rules.json 的 commitTypes / type "${type}" is not allowed`);
     if (!/^ \S/.test(rest)) problems.push(`冒號後面要一個空格再接主旨：${subject.trim().slice(0, 60)} / put one space after the colon, then the subject`);
     const dirs = (scope ?? '').split(/[,/]/).map((s) => s.trim()).filter((s) => subprojects.includes(s));
-    if (dirs.length) problems.push(`scope「${dirs.join('、')}」是目錄名稱：scope 寫「功能」不寫「目錄」，例 feat(order):、fix(auth):（.claude/rules/shared.md 的 Git 節） / the scope is a directory name; name the feature instead`);
+    if (dirs.length) problems.push(`scope「${dirs.join('、')}」是子專案目錄名稱：scope 寫「功能」不寫「目錄」，例 feat(order):、fix(auth):（.claude/rules/shared.md 的 Git 節）；套件本來就依功能切（packages/order 就是 order 功能）→ 由使用者把名稱加進 project-rules.json 的 commitScopeAllow / the scope is a directory name; name the feature instead (if packages are split by feature, the user can list the name in commitScopeAllow)`);
   }
   if (staged && (staged.files > LARGE.files || staged.lines > LARGE.lines) && !NOT_SPLIT.test(lines.slice(first + 1).join('\n'))) {
     problems.push(`這個 commit 有 ${staged.files} 個檔案、${staged.lines} 行（上限 ${LARGE.files} 個檔案或 ${LARGE.lines} 行，lockfile、文件、.claude/、.cursor/ 不算）：先照 .claude/docs/shared/commit-split.md 拆開（拆分、改名與功能改動分開）；確定不能拆，就在內文加一行「不拆：<原因>」 / this commit is large; split it, or add a line "Not split: <reason>" to the body`);
@@ -158,8 +161,10 @@ if (isMain()) {
   // git hook 在 repo 最上層執行（範本 repo 自己是從 template/scripts/ 呼叫）
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).stdout?.trim() || process.cwd();
   const rules = readJson(path.join(root, '.claude', 'hooks', 'project-rules.json'));
-  const extra: string[] = Array.isArray(rules?.commitTypes) ? rules.commitTypes.filter((t: unknown) => typeof t === 'string') : [];
-  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...extra], subprojects: subprojectsOf(root), staged: stagedSize(root) });
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []);
+  const allowed = strings(rules?.commitScopeAllow);
+  const subprojects = subprojectsOf(root).filter((s) => !allowed.includes(s));
+  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: stagedSize(root) });
   if (problems.length) {
     console.error('✗ commit message 不符合規則，commit 已取消 / The commit message breaks the rules. Commit cancelled:');
     problems.forEach((p) => console.error(`  - ${p}`));

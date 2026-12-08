@@ -318,7 +318,9 @@ function remindUnfilled() {
  */
 function strictProblems() {
   const problems = [];
-  for (const f of ruleFiles()) {
+  // CI 設定的【填寫】也算（CI 的安裝步驟沒填，checkCommand 在 CI 會因為沒裝相依被略過，PR #41 審查）
+  const ciFiles = [...walk(path.join(ROOT, '.github'), () => true), ...walk(path.join(ROOT, '.gitlab'), () => true), path.join(ROOT, '.gitlab-ci.yml')];
+  for (const f of [...ruleFiles(), ...ciFiles]) {
     (readIfExists(f) ?? '').split('\n').forEach((line, i) => {
       if (isUnfilled(line)) problems.push(`${toPosix(path.relative(ROOT, f))}:${i + 1} 還沒填寫（填好，或不採用就改寫成「不採用：原因」） / not filled in：${line.trim().slice(0, 80)}`);
     });
@@ -337,7 +339,10 @@ function strictProblems() {
   if (fs.existsSync(path.join(ROOT, 'scripts', 'git-hooks', 'pre-commit'))) {
     const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true }).stdout?.trim() ?? '';
     const dir = git(['config', '--get', 'core.hooksPath']) || git(['rev-parse', '--git-path', 'hooks']);
-    if (!dir || !/check-staged-secrets/.test(readIfExists(path.join(path.resolve(ROOT, dir), 'pre-commit')) ?? '')) {
+    const hooks = dir ? path.resolve(ROOT, dir) : '';
+    // husky v9：core.hooksPath 是 .husky/_，裡面的 pre-commit 只是轉呼叫 .husky/pre-commit
+    const text = hooks ? `${readIfExists(path.join(hooks, 'pre-commit')) ?? ''}${path.basename(hooks) === '_' ? (readIfExists(path.join(hooks, '..', 'pre-commit')) ?? '') : ''}` : '';
+    if (!/check-staged-secrets/.test(text)) {
       problems.push('git hooks 沒有啟用：git config core.hooksPath scripts/git-hooks（改防護設定，使用者同意才執行） / git hooks are not enabled');
     }
   }
@@ -392,7 +397,7 @@ if (CHECK_ONLY) {
     if (unfinished.length) {
       console.error(`✗ 範本還沒套用完成（${unfinished.length} 項） / The template is not fully set up:`);
       unfinished.forEach((p) => console.error(`  - ${p}`));
-    } else if (STRICT) console.log('✓ 套用完成：【填寫】都填完、checkCommand 已設定、git hooks 已啟用 / setup complete');
+    } else if (STRICT) console.log('✓ 套用完成：規則檔與 CI 設定的【填寫】都填完、checkCommand 已設定、git hooks 已啟用 / setup complete');
     process.exit(problems.length || unfinished.length ? 1 : 0);
   }
   changed.forEach((f) => console.error(`✗ 需要更新 / needs update：${rel(f)}`));

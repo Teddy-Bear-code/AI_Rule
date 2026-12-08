@@ -289,6 +289,10 @@ function checkProjectRules() {
   if (rules.commitTypes !== undefined && !(Array.isArray(rules.commitTypes) && rules.commitTypes.every((x) => typeof x === 'string' && /^[a-z]+$/.test(x)))) {
     problems.push(`project-rules.json 的 commitTypes 必須是小寫英文的字串陣列，例：["build", "ci"]，目前是 ${JSON.stringify(rules.commitTypes)}`);
   }
+  // scope 可以是這些子專案目錄名稱（依功能切套件的 monorepo）
+  if (rules.commitScopeAllow !== undefined && !(Array.isArray(rules.commitScopeAllow) && rules.commitScopeAllow.every((x) => typeof x === 'string' && x.trim()))) {
+    problems.push(`project-rules.json 的 commitScopeAllow 必須是字串陣列，例：["order", "invoice"]，目前是 ${JSON.stringify(rules.commitScopeAllow)}`);
+  }
   (rules.notSecret ?? []).forEach((rule, i) => {
     const label = `project-rules.json 的 notSecret[${i}]`;
     if (typeof rule?.name !== 'string' || !/^[A-Z0-9_]+$/i.test(rule.name) || !rule.reason) problems.push(`${label} 要有 name（完整的變數名）與 reason，例：{ "name": "MY_FEATURE_KEY", "reason": "原因" }`);

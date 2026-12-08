@@ -127,7 +127,7 @@ Then, inside your project (the "Next steps" printed after installing are a short
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   This is a per-clone setting, so every new machine needs it again. npm / pnpm projects can add `"prepare": "git config core.hooksPath scripts/git-hooks"` to `package.json` so installing dependencies sets it (it changes a guardrail setting, so the user decides)
+   This is a per-clone setting, so every new machine needs it again. npm / pnpm projects can add `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"` to `package.json` so installing dependencies sets it (where there is no `.git`, such as a Docker build or a tarball deploy, it is skipped instead of failing the install) (it changes a guardrail setting, so the user decides)
    <details>
    <summary>Already using husky, team members on macOS / Linux, line endings</summary>
 
