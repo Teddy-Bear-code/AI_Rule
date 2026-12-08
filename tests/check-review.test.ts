@@ -6,7 +6,7 @@ import { describe, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { cleanEnv, git, gitAvailable, makeSandbox, read, run, runHook, sync, TEMPLATE, write } from './helpers.ts';
 
-const { missingReview }: typeof import('../src/template/scripts/check-review.mts') = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-review.mjs')).href);
+const { missingReview, isIdentityPath }: typeof import('../src/template/scripts/check-review.mts') = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-review.mjs')).href);
 
 const TREE = 'a'.repeat(40);
 const review = (tree = TREE, aspects = ['耦合', '冪等', '孤兒', '重造輪子', 'BUG', '風險']) => [`tree: ${tree}`, ...aspects.map((a) => `- ${a}：查過呼叫端，沒有問題`)].join('\n');
@@ -45,6 +45,16 @@ describe('判斷', () => {
     assert.equal(missingReview('Cursor', ['src/a.ts', 'src/routes/auth.ts'], TREE, `${review()}
 - Identity: verifies the webhook signature`), null);
     for (const f of ['src/author.ts', 'src/oauthish/x.ts', 'docs/auth.md', 'src/tokenizer.ts', 'src/Authorship.ts', 'src/loginHistory.md']) assert.equal(missingReview('Cursor', [f, 'src/a.ts'], TREE, review()), null, f);
+  });
+
+  // PR #41 第三輪審查：authz / authn、sign_in、NextAuth、JWT、Passport、OIDC、session 原本沒認得
+  test('身分驗證的關鍵字：authz、authn、sign_in、nextauth、jwt、passport、oidc、session；只是含有這些字母的不算', () => {
+    for (const f of ['src/authz/policy.ts', 'src/authn.ts', 'src/AuthZGuard.ts', 'app/controllers/sign_in_controller.rb', 'src/signIn.tsx', 'app/api/auth/[...nextauth]/route.ts', 'pages/api/[...nextauth].ts', 'src/nextauth.config.ts', 'app/(auth)/page.tsx', 'src/jwt.ts', 'src/utils/jwtDecode.ts', 'src/JwtStrategy.ts', 'src/passport.ts', 'config/passport-google.js', 'src/oidc/callback.ts', 'src/OIDCProvider.tsx', 'src/session.ts', 'src/hooks/useSession.ts', 'src/SessionProvider.tsx', 'server/sessions/store.go']) {
+      assert.ok(isIdentityPath(f), f);
+    }
+    for (const f of ['src/author.ts', 'src/authority.ts', 'src/Authorized.tsx', 'src/AuthorizedUsers.ts', 'src/signing.ts', 'src/signInvoice.ts', 'src/assignIn.ts', 'src/possession.ts', 'src/jwtish.ts', 'src/passports-list/x.ts', 'src/design/(marketing)/page.tsx']) {
+      assert.equal(isIdentityPath(f), false, f);
+    }
   });
 
   test('只列面向名稱、沒寫內容 → 不通過', () => {

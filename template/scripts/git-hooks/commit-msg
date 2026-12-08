@@ -1,6 +1,7 @@
 #!/bin/sh
 # git commit-msg hook：Claude Code、Cursor、手動 commit 都會執行。
-# 擋下 commit message 裡的 AI 署名（CLAUDE.md FORBIDDEN #2），邏輯在 scripts/check-commit-msg.mjs。
+# 檢查 commit message，邏輯在 scripts/check-commit-msg.mjs：AI 署名（CLAUDE.md FORBIDDEN #2）、看不見的字元、
+# type(scope): 主旨的格式、過大的 commit（超過上限要在內文寫「不拆：<原因>」）。
 #
 # 啟用（每個 clone 設一次）：git config core.hooksPath scripts/git-hooks
 # 專案已經用 husky 等工具時，改成把下面的 node 指令加進既有的 commit-msg。

@@ -9,7 +9,8 @@
  *   - 看不見的字元：BOM、零寬字元（PowerShell 5.1 寫檔預設帶 BOM，git 原樣存進主旨）
  *   - 格式（.claude/rules/shared.md 的 Git 節）：type(scope): 主旨；type 只能是規則列出的 7 種（project-rules.json 的 commitTypes 可以加），
  *     冒號後要空格；scope 不可以是子專案的目錄名稱（有自己 package.json 等的頂層目錄、workspace 的套件目錄）
- *   - 過大的 commit：程式超過 40 個檔案或 5000 行（lockfile、文件、.claude/、.cursor/ 不算）→ 內文要有一行「不拆：<原因>」
+ *   - 過大的 commit：程式超過 40 個檔案或 5000 行（lockfile、文件、.claude/、.cursor/、內容沒變的改名不算）→ 內文要有一行「不拆：<原因>」
+ *     merge / cherry-pick / revert 進行中、merge --squash 之後不檢查大小（拆不了）
  *     已知限制：git commit --amend 時 git diff --cached 只比對被 amend 的 commit，分次 amend 可以累積超過上限（不擋）
  *   git 自己產生的 message（Merge、Revert、Reapply、fixup! / squash!）只檢查 AI 署名與看不見的字元
  *   scope 例外：依功能切套件的 monorepo，由使用者把名稱加進 project-rules.json 的 commitScopeAllow
@@ -35,6 +36,9 @@ export const LARGE = { files: 40, lines: 5000 };
 // 不算進「過大」的檔案：lockfile、文件、AI 規則（.claude/、同步產生的 .cursor/）。只算程式：套用範本的第一個 commit 是 17 個檔案、約 2600 行，不會被擋
 const NOT_COUNTED = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|^\.(claude|cursor)\/|\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 const NOT_SPLIT = /^\s*(不拆|not split)\s*[:：]\s*\S/im;
+const SCISSORS = /^# -+ >8 -+$/;
+// git commit -v 在 scissors 線下面放的 diff 的各種行
+const DIFF_LINE = /^($|[+\- ]|@@ |diff --git |index |(new|deleted) file mode |(old|new) mode |(dis)?similarity index |rename (from|to) |copy (from|to) |Binary files |\\ No newline)/;
 
 export interface Staged {
   files: number;
@@ -43,12 +47,23 @@ export interface Staged {
 
 /** 檢查 message，回傳問題清單（空的＝通過）。staged：這次 commit 的檔案數與行數；subprojects：子專案目錄名稱 */
 export function problemsOf(raw: string, { types = TYPES, subprojects = [], staged = null }: { types?: string[]; subprojects?: string[]; staged?: Staged | null } = {}): string[] {
-  // git 會在 commit-msg 之後才去掉 # 註解行（verbose 模式的 diff 也在註解裡），先排除避免誤判
-  const message = raw.replace(/\r\n/g, '\n').split('\n').filter((line) => !line.startsWith('#')).join('\n');
+  // git 會在 commit-msg 之後才去掉 # 註解行，先排除避免誤判。
+  // git commit -v 的 diff 不是 # 開頭，放在 scissors 線（# ------------------------ >8 ------------------------）下面，
+  // 用編輯器寫 message 時 git 會把這條線以下全部去掉；但 -m / -F 不經編輯器時 git 只整理空白，線與下面的內容會原樣存進 commit。
+  // 所以主旨與「不拆：原因」只認線以上的；AI 署名線以下也看（否則把署名藏在自己寫的 scissors 線下面就能 commit 進去），
+  // 只略過 -v 產生的 diff 行（+ - 空白開頭、diff --git、@@ 等）：staged 的程式裡有署名的字樣不算 message。
+  // 已知限制：-m 自己寫 scissors 線與 diff --git，再把署名寫成 + 開頭的行，不擋（git 不會把它當成 trailer）（PR #41 審查）
+  const all = raw.replace(/\r\n/g, '\n').split('\n');
+  const cut = all.findIndex((line) => SCISSORS.test(line));
+  const above = cut >= 0 ? all.slice(0, cut) : all;
+  const below = cut >= 0 ? all.slice(cut) : [];
+  const verboseDiff = below.some((line) => line.startsWith('diff --git '));
+  const message = [...above, ...below.filter((line) => !(verboseDiff && DIFF_LINE.test(line)))].filter((line) => !line.startsWith('#')).join('\n');
+  const aboveScissors = above.filter((line) => !line.startsWith('#')).join('\n');
   const problems: string[] = [];
   const ai = ATTRIBUTION.filter((r) => r.re.test(message));
   if (ai.length) problems.push(`commit message 含有 AI 署名（${ai.map((h) => h.label).join('、')}）：專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除 / contains AI attribution; remove it`);
-  const lines = message.split('\n');
+  const lines = aboveScissors.split('\n');
   const first = lines.findIndex((l) => l.trim());
   const subject = first >= 0 ? lines[first] : '';
   if (INVISIBLE.test(subject)) problems.push('主旨有看不見的字元（BOM 或零寬字元）：PowerShell 5.1 的 Set-Content / Out-File 寫檔預設帶 BOM，改用 git commit -F 讀不帶 BOM 的檔案，或直接用 -m / the subject has an invisible character (BOM or zero-width); PowerShell 5.1 writes a BOM by default');
@@ -135,12 +150,28 @@ export function stagedSize(root: string): Staged | null {
     if (!file) {
       file = parts[i + 2] ?? '';
       i += 2;
+      // 內容完全相同（0 行增刪）的改名不算檔案數：純改名本來就該跟功能分開 commit，不要因此被當成過大（PR #41 審查）
+      if (m[1] === '0' && m[2] === '0') continue;
     }
     if (NOT_COUNTED.test(file)) continue;
     files++;
     if (m[1] !== '-') lines += Number(m[1]) + Number(m[2]);
   }
   return { files, lines };
+}
+
+/**
+ * 這次 commit 拆不了 → 不檢查大小，回傳原因；一般 commit → null。
+ * merge / cherry-pick / revert 進行中（MERGE_HEAD、CHERRY_PICK_HEAD、REVERT_HEAD）、merge --squash 之後（SQUASH_MSG）：
+ * git diff --cached 是對方分支或原本 commit 帶進來的全部檔案，拆不了（PR #41 審查）。
+ * squash 的預設 message「Squashed commit of the following:」不算 git 產生的格式，照樣要改成 type(scope): 主旨
+ */
+export function unsplittable(root: string): string | null {
+  for (const ref of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) if (git(root, ['rev-parse', '-q', '--verify', ref]).status === 0) return ref;
+  // --git-path 回傳相對於 cwd（root）的路徑；worktree 也找得到正確的 .git 目錄
+  const squash = git(root, ['rev-parse', '--git-path', 'SQUASH_MSG']).stdout?.trim();
+  if (squash && fs.existsSync(path.resolve(root, squash))) return 'SQUASH_MSG';
+  return null;
 }
 
 function isMain(): boolean {
@@ -164,9 +195,7 @@ if (isMain()) {
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []);
   const allowed = strings(rules?.commitScopeAllow);
   const subprojects = subprojectsOf(root).filter((s) => !allowed.includes(s));
-  // merge 進行中（有 MERGE_HEAD）不檢查大小：git diff --cached 會把對方分支帶進來的檔案都算進來，merge 也拆不了（PR #41 審查）
-  const merging = git(root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0;
-  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: merging ? null : stagedSize(root) });
+  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: unsplittable(root) ? null : stagedSize(root) });
   if (problems.length) {
     console.error('✗ commit message 不符合規則，commit 已取消 / The commit message breaks the rules. Commit cancelled:');
     problems.forEach((p) => console.error(`  - ${p}`));

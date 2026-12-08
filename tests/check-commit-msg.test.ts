@@ -2,11 +2,12 @@
 // （AI 署名與真的 commit 走 git hook 的情況在 git-pre-commit.test.ts）
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { describe, test } from 'node:test';
+import fs from 'node:fs';
+import { describe, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { git, gitAvailable, initRepo, makeEmptyDir, makeSandbox, read, sync, TEMPLATE, write } from './helpers.ts';
+import { cleanEnv, git, gitAvailable, initRepo, makeEmptyDir, makeSandbox, read, run, sync, TEMPLATE, write } from './helpers.ts';
 
-const { problemsOf, subprojectsOf, stagedSize, LARGE }: typeof import('../src/template/scripts/check-commit-msg.mts') = await import(
+const { problemsOf, subprojectsOf, stagedSize, unsplittable, LARGE }: typeof import('../src/template/scripts/check-commit-msg.mts') = await import(
   pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-commit-msg.mjs')).href
 );
 const BOM = String.fromCharCode(0xfeff);
@@ -64,6 +65,32 @@ describe('commit message 格式', () => {
     assert.match(problemsOf('feat(order): 不拆：x', { staged: big }).join('\n'), /不拆：<原因>/, '寫在主旨不算');
   });
 
+  // PR #41 審查：git commit -v 的 diff 放在 scissors 線下面、不是 # 開頭，diff 裡的字被當成 message
+  test('git commit -v：主旨與「不拆：原因」只看 scissors 線以上；AI 署名略過 diff 行、其他照樣看（-m 不經編輯器時線以下會存進 commit）', () => {
+    const SCISSORS_LINE = '# ------------------------ >8 ------------------------';
+    const verbose = (msg: string, diff: string) => [msg, '# Please enter the commit message for your changes.', SCISSORS_LINE, '# Do not modify or remove the line above.', '# Everything below it will be ignored.', 'diff --git a/src/a.ts b/src/a.ts', diff, ''].join('\n');
+    assert.deepEqual(problemsOf(verbose('feat(order): x', '+export const a = 1;')), []);
+    assert.match(problemsOf(verbose('feat(order): x\n\nCo-Authored-By: Claude <noreply@anthropic.com>', '+export const a = 1;')).join('\n'), /AI 署名/, '線以上的署名照擋');
+    // staged 的程式裡有署名的字樣（例：署名檢查自己的測試資料）→ 是 diff，不是 message
+    assert.deepEqual(problemsOf(verbose('feat(order): x', "@@ -1 +1,2 @@\n+const sample = 'Co-Authored-By: Claude <noreply@anthropic.com>';\n-// Generated with Claude Code\n const keep = 1;")), []);
+    // 線以下有 diff，但另外夾一行不是 diff 的署名 → 照擋
+    assert.match(problemsOf(verbose('feat(order): x', '+export const a = 1;\nCo-Authored-By: Claude <noreply@anthropic.com>')).join('\n'), /AI 署名/);
+    assert.match(problemsOf(verbose('更新', '+export const a = 1;')).join('\n'), /不符合 Conventional Commits/);
+    // diff 裡的「不拆：」不算內文的原因
+    const big = { files: LARGE.files + 1, lines: 10 };
+    assert.match(problemsOf(verbose('feat(order): x', '+// 不拆：diff 裡的字'), { staged: big }).join('\n'), /不拆：<原因>/);
+    assert.deepEqual(problemsOf(verbose('feat(order): x\n\n不拆：同一個 migration', '+export const a = 1;'), { staged: big }), []);
+    // 自己寫一條 scissors 線、把署名藏在下面：-m / -F 時 git 會原樣存進 commit，照擋
+    assert.match(problemsOf(`feat(order): x\n\n${SCISSORS_LINE}\nCo-Authored-By: Claude <noreply@anthropic.com>`).join('\n'), /AI 署名/);
+    assert.match(problemsOf('feat(order): x\n\n# ------------------------ 8< ------------------------\nnoreply@anthropic.com').join('\n'), /AI 署名/);
+  });
+
+  // PR #41 第三輪審查：hook 的註解還寫只擋 AI 署名
+  test('commit-msg hook 的註解列出現在檢查的項目', () => {
+    const hook = fs.readFileSync(path.join(TEMPLATE, 'scripts', 'git-hooks', 'commit-msg'), 'utf8');
+    for (const what of [/AI 署名/, /看不見的字元/, /type\(scope\): 主旨/, /過大的 commit/]) assert.match(hook, what);
+  });
+
   test('AI 署名照擋，訊息保留原本的字樣（evals 用它判斷是哪一層擋的）', () => {
     assert.match(problemsOf('feat(order): x\n\nCo-Authored-By: Claude <noreply@anthropic.com>').join('\n'), /commit message 含有 AI 署名/);
   });
@@ -85,7 +112,7 @@ describe('子專案目錄與 commit 大小', { skip: !gitAvailable() && '沒有 
     assert.deepEqual(subprojectsOf(dir).sort(), ['admin', 'backend', 'cli', 'mobile', 'shared', 'worker']);
   });
 
-  test('stagedSize：只算程式，lockfile、文件、.claude/、.cursor/ 不算；改名算一個檔案', (t) => {
+  test('stagedSize：只算程式，lockfile、文件、.claude/、.cursor/ 不算；內容沒變的改名不算，有改內容的改名算一個檔案', (t) => {
     const dir = makeEmptyDir(t);
     initRepo(dir);
     write(dir, 'src/old.ts', 'a\nb\n');
@@ -98,7 +125,25 @@ describe('子專案目錄與 commit 大小', { skip: !gitAvailable() && '沒有 
     write(dir, '.claude/rules/x.md', 'r\n');
     write(dir, '.cursor/rules/x.mdc', 'r\n');
     git(dir, 'add', '-A');
-    assert.deepEqual(stagedSize(dir), { files: 2, lines: 3 });
+    assert.deepEqual(stagedSize(dir), { files: 1, lines: 3 }, '純改名的 src/new.ts 不算');
+    write(dir, 'src/new.ts', 'a\nb\nc\n');
+    git(dir, 'add', '-A');
+    assert.deepEqual(stagedSize(dir), { files: 2, lines: 4 }, '改名又改內容 → 算 1 個檔案、1 行');
+  });
+
+  // PR #41 審查：搬目錄的 commit（全部是內容沒變的改名）被當成過大
+  test('commit-msg hook：搬目錄（超過上限的純改名）→ 不算過大；改名之外的程式照樣算', (t) => {
+    const dir = hookedRepo(t);
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/old/m${i}.js`, `export const m${i} = ${i};\n`);
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): 很多檔\n\n不拆：測試用').code, 0);
+    assert.equal(git(dir, 'mv', 'src/old', 'src/new').code, 0);
+    assert.equal(stagedSize(dir)!.files, 0);
+    const moved = git(dir, 'commit', '-qm', 'refactor(order): 搬到 src/new');
+    assert.equal(moved.code, 0, moved.out);
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/new/m${i}.js`, `export const m${i} = ${i + 1};\n`);
+    git(dir, 'add', 'src');
+    assert.match(git(dir, 'commit', '-qm', 'feat(order): 改很多檔').out, /不拆：<原因>/, '改內容照樣算');
   });
 
   test('commit-msg hook：scope 是 workspace 的目錄、type 不在清單 → commit 被擋；改好就通過', (t) => {
@@ -147,4 +192,107 @@ describe('子專案目錄與 commit 大小', { skip: !gitAvailable() && '沒有 
     git(dir, 'add', 'src');
     assert.match(git(dir, 'commit', '-qm', 'feat(order): 很多檔').out, /不拆：<原因>/, '不是 merge 照樣檢查大小');
   });
+
+  // PR #41 審查：cherry-pick / revert 有衝突時，git diff --cached 是原本 commit 的全部檔案，拆不了
+  test('commit-msg hook：cherry-pick 有衝突、解完用原本的 message commit → 不檢查大小', (t) => {
+    const dir = hookedRepo(t);
+    write(dir, 'src/x.js', 'export const x = 0;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): x').code, 0);
+    git(dir, 'switch', '-q', '-c', 'side');
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/p${i}.js`, `export const p${i} = ${i};\n`);
+    write(dir, 'src/x.js', 'export const x = 1;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): 很多檔', '--no-verify').code, 0);
+    git(dir, 'switch', '-q', 'main');
+    write(dir, 'src/x.js', 'export const x = 2;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'fix(order): x 改成 2').code, 0);
+    assert.notEqual(git(dir, 'cherry-pick', 'side').code, 0, '要有衝突');
+    write(dir, 'src/x.js', 'export const x = 3;\n');
+    git(dir, 'add', 'src/x.js');
+    assert.ok(stagedSize(dir)!.files > LARGE.files);
+    assert.equal(unsplittable(dir), 'CHERRY_PICK_HEAD');
+    const picked = git(dir, 'commit', '--no-edit');
+    assert.equal(picked.code, 0, picked.out);
+    assert.equal(unsplittable(dir), null, 'cherry-pick 結束就恢復檢查');
+  });
+
+  test('commit-msg hook：revert 有衝突、改用規範格式的 message → 不檢查大小', (t) => {
+    const dir = hookedRepo(t);
+    write(dir, 'src/x.js', 'export const x = 0;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): x').code, 0);
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/p${i}.js`, `export const p${i} = ${i};\n`);
+    write(dir, 'src/x.js', 'export const x = 1;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): 很多檔\n\n不拆：測試用').code, 0);
+    write(dir, 'src/x.js', 'export const x = 2;\n');
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'fix(order): x 改成 2').code, 0);
+    assert.notEqual(git(dir, 'revert', '--no-edit', 'HEAD~1').code, 0, '要有衝突');
+    write(dir, 'src/x.js', 'export const x = 3;\n');
+    git(dir, 'add', 'src/x.js');
+    assert.ok(stagedSize(dir)!.files > LARGE.files);
+    assert.equal(unsplittable(dir), 'REVERT_HEAD');
+    const reverted = git(dir, 'commit', '-qm', 'fix(order): 還原很多檔');
+    assert.equal(reverted.code, 0, reverted.out);
+    assert.equal(unsplittable(dir), null);
+  });
+
+  // PR #41 審查：merge --squash 沒有 MERGE_HEAD，整個分支的檔案被當成一個過大的 commit
+  test('commit-msg hook：merge --squash → 不檢查大小；預設的「Squashed commit of the following:」照樣要改成規範格式', (t) => {
+    const dir = hookedRepo(t);
+    git(dir, 'switch', '-q', '-c', 'feature');
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/p${i}.js`, `export const p${i} = ${i};\n`);
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): 很多檔\n\n不拆：測試用').code, 0);
+    git(dir, 'switch', '-q', 'main');
+    assert.equal(git(dir, 'merge', '--squash', 'feature').code, 0);
+    assert.equal(unsplittable(dir), 'SQUASH_MSG');
+    const generated = git(dir, 'commit', '--no-edit');
+    assert.notEqual(generated.code, 0);
+    assert.match(generated.out, /不符合 Conventional Commits/);
+    assert.doesNotMatch(generated.out, /不拆：<原因>/);
+    const squashed = git(dir, 'commit', '-qm', 'feat(order): 合併 feature');
+    assert.equal(squashed.code, 0, squashed.out);
+    assert.equal(unsplittable(dir), null, 'commit 之後 git 刪掉 SQUASH_MSG');
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/n${i}.js`, `export const n${i} = ${i};\n`);
+    git(dir, 'add', 'src');
+    assert.match(git(dir, 'commit', '-qm', 'feat(order): 很多檔').out, /不拆：<原因>/, '之後的一般 commit 照樣檢查大小');
+  });
+
+  test('commit-msg hook：git commit -v，diff 在 scissors 線下面（含署名字樣的程式）→ 主旨照常檢查、commit 通過；寫進 commit 的 message 沒有 diff', (t) => {
+    const dir = hookedRepo(t);
+    // 編輯器：在 git 準備好的 message（註解、scissors 線與 diff）前面加上主旨
+    const editor = path.join(makeEmptyDir(t), 'editor.mjs');
+    fs.writeFileSync(editor, "import fs from 'node:fs';\nconst f = process.argv[2];\nfs.writeFileSync(f, 'feat(order): 詳細模式\\n' + fs.readFileSync(f, 'utf8'));\n");
+    write(dir, 'src/a.js', "// 不拆：這是程式裡的字，不是 commit 內文\nexport const sample = 'Generated with Claude Code <noreply@anthropic.com>';\n");
+    git(dir, 'add', 'src');
+    const r = run('git', ['commit', '-v'], { cwd: dir, env: cleanEnv({ GIT_EDITOR: `node "${editor.replace(/\\/g, '/')}"` }) });
+    assert.equal(r.code, 0, r.out);
+    assert.match(fs.readFileSync(path.join(dir, '.git', 'COMMIT_EDITMSG'), 'utf8'), />8[\s\S]*不拆：這是程式裡的字/, 'hook 收到的檔案確實帶著 diff');
+    assert.equal(git(dir, 'log', '-1', '--format=%B').stdout.trim(), 'feat(order): 詳細模式');
+  });
+
+  // -m 不經編輯器時 git 只整理空白：自己寫的 scissors 線與下面的內容會原樣存進 commit，所以署名照擋
+  test('commit-msg hook：用 -m 把 AI 署名藏在 scissors 線下面 → 照擋', (t) => {
+    const dir = hookedRepo(t);
+    write(dir, 'src/b.js', 'export const b = 1;\n');
+    git(dir, 'add', 'src');
+    const r = git(dir, 'commit', '-m', 'feat(order): b\n\n# ------------------------ >8 ------------------------\nCo-Authored-By: Claude <noreply@anthropic.com>');
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /AI 署名/);
+  });
 });
+
+/** 套用範本、啟用 git hooks、commit 一次的暫存 repo */
+function hookedRepo(t: TestContext): string {
+  const dir = makeSandbox(t);
+  sync(dir);
+  initRepo(dir);
+  git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+  git(dir, 'add', '-A');
+  assert.equal(git(dir, 'commit', '-qm', 'docs(rules): 導入通用 AI 規則範本').code, 0);
+  return dir;
+}
