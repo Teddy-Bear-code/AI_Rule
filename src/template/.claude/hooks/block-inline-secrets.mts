@@ -136,6 +136,89 @@ const VALUE_FLAGS = new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '--max-co
 const SCRIPT_FLAGS = new Set(['-e', '-f', '--regexp', '--file', '--expression']);
 const ENV_FILE_ARG = new RegExp(String.raw`(?:^|[\\/])${ENV_FILE}\*?$`, 'i');
 
+// ── PowerShell 的 Select-String：搜尋字串提到 .env 不算讀檔 ──
+// 起因：Select-String -Path src\*.ts -Pattern 'process\.env'（找程式碼哪裡讀環境變數）被擋（2026-12-08 已套用範本的專案回報、claude -p 重現）。
+// 'process\.env' 在 PowerShell 也是合法路徑（process 資料夾裡的 .env），不看參數就分不出來。
+// 範圍刻意很窄（PR #40 五輪獨立審查，每輪都找到「與 PowerShell 斷詞或語意不同」的退步）：
+//   - 只限 Claude Code 的 PowerShell 工具（Bash 工具沒有 Select-String，只有被重新定義過才會執行；Cursor 的終端機會保留 function / alias）
+//   - 整條指令就是一個單純的 Select-String：一行、只有下面這些 ASCII 字元（沒有 # $ 反引號 @ ( ) { } < > , ; | & tab 換行），
+//     所以前面不可能有重新定義、管線、行尾逗號接續；彎引號、– —、U+0085 這類 PowerShell 另有解讀的字元也不會出現
+//   - 不是單純的寫法一律照原本的判斷（與修改前完全相同）
+const SLS_SIMPLE = /^[A-Za-z0-9 _\-.:\\/*?'"[\]^=+!~%]+$/;
+const SLS_VALUE = new Set(['-pattern', '-path', '-literalpath', '-lp', '-pspath', '-inputobject', '-include', '-exclude', '-encoding', '-context', '-culture']);
+const SLS_SWITCH = new Set(['-simplematch', '-casesensitive', '-quiet', '-list', '-notmatch', '-allmatches', '-noemphasis', '-raw']);
+// 機密環境檔可能用到的副檔名：萬用字元路徑只有結尾是固定的其他副檔名（*.ts、src\*.tsx）才確定比對不到機密環境檔
+const ENV_SUFFIXES = new Set(['env', 'local', 'development', 'dev', 'test', 'staging', 'stage', 'production', 'prod']);
+
+/** 照引號分開並記下有沒有加引號；兩段黏在一起（'-Pat'tern、x".env"）或字裡有引號 → null（看不懂） */
+function slsWords(command: string): { text: string; quoted: boolean }[] | null {
+  const out: { text: string; quoted: boolean }[] = [];
+  let end = -1;
+  for (const m of command.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    if (m.index === end || (m[3] !== undefined && /['"]/.test(m[3]))) return null;
+    out.push({ text: m[1] ?? m[2] ?? m[3], quoted: m[3] === undefined });
+    end = m.index + m[0].length;
+  }
+  return out;
+}
+
+/**
+ * 檔案參數會不會是機密環境檔（寧可多擋）：
+ *   - 原本整段判斷的 ENV_REF（C:.env、FileSystem::.env、.env\）與 ENV_FILE_ARG
+ *   - Windows 會去掉結尾的點、空白與 /.（.env.、'.env '、.env/.）；路徑有 ..（.env/x/..）、8.3 短檔名（ENV~1）看不出最後是哪個檔
+ *   - 萬用字元（* ? [ ]）：只有結尾是固定的其他副檔名才放行（*.ts）；.env.d*.local、*.production.local、.en? 都算
+ */
+function fileArgMayBeEnv(arg: string): boolean {
+  let trimmed = arg;
+  for (let prev = ''; prev !== trimmed; ) {
+    prev = trimmed;
+    trimmed = trimmed.replace(/[\\/]\.$/, '').replace(/[.\s\\/]+$/, '');
+  }
+  if ([arg, trimmed].some((a) => ENV_FILE_ARG.test(a) || ENV_REF.test(` ${a}`))) return true;
+  // .. 要在去掉結尾之前看（.env/x/.. 去掉結尾的點會變成 .env/x）
+  if ([arg, trimmed].some((a) => /(^|[\\/])\.\.([\\/]|$)/.test(a)) || /~\d/.test(trimmed)) return true;
+  const last = trimmed.split(/[\\/:]/).pop() ?? '';
+  if (!/[*?[]/.test(last)) return false;
+  const ext = last.match(/\.([A-Za-z0-9]+)$/)?.[1];
+  return !ext || ENV_SUFFIXES.has(ext.toLowerCase());
+}
+
+/**
+ * 整條指令是單純的 Select-String 時，回傳它讀的檔案裡有沒有機密環境檔；其餘（不是 Select-String、有看不懂的地方）→ null，照原本的判斷。
+ *   - 參數名稱只認沒加引號的 - 開頭（加了引號的 '-Pattern' 在 PowerShell 是值）；縮寫、-名稱:值、--、不認得的參數 → null
+ *   - PowerShell 先綁具名參數：有寫 -Pattern，所有位置參數都是檔案（Select-String .env -Pattern . 會讀 .env）
+ *   - 要有實際讀的檔案（-Path、-LiteralPath、位置參數）；空字串 → null
+ */
+function simpleSelectString(command: string): boolean | null {
+  const s = command.trim();
+  if (!SLS_SIMPLE.test(s)) return null;
+  const words = slsWords(s);
+  const program = !words || words[0]?.quoted ? '' : (words[0]?.text ?? '').toLowerCase();
+  if (!words || !['select-string', 'sls', 'microsoft.powershell.utility\\select-string'].includes(program)) return null;
+  const isFlag = (w: { text: string; quoted: boolean }) => !w.quoted && w.text.startsWith('-');
+  const args: string[] = [];
+  let paths = 0;
+  let patternGiven = words.slice(1).some((w) => isFlag(w) && w.text.toLowerCase() === '-pattern');
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    const flag = isFlag(w) ? w.text.toLowerCase() : '';
+    if (SLS_SWITCH.has(flag)) continue;
+    if (SLS_VALUE.has(flag)) {
+      if (i + 1 >= words.length) return null;
+      if (flag !== '-pattern') args.push(words[i + 1].text);
+      if (['-path', '-literalpath', '-lp', '-pspath'].includes(flag)) paths++;
+      i++;
+    } else if (flag) return null;
+    else if (!patternGiven) patternGiven = true;
+    else {
+      args.push(w.text);
+      paths++;
+    }
+  }
+  if (!paths || args.some((a) => !a.trim())) return null;
+  return args.some(fileArgMayBeEnv) && !onlyPublicKeys(s);
+}
+
 /** 簡單的 shell 斷詞：照引號分開，拿掉引號 */
 function tokens(segment: string): string[] {
   return [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
@@ -605,8 +688,11 @@ function readsSecretEnv(command: string, printOnlyAllowed = false, depth = 0): b
 
 /** env：讀機密環境檔；secret：命令列上有機密；null：放行 */
 type Verdict = 'env' | 'secret' | null;
-function verdict(command: string, bashTool: boolean): Verdict {
-  if (readsSecretEnv(command, bashTool)) return 'env';
+/** bash：Claude Code 的 Bash 工具；powershell：Claude Code 的 PowerShell 工具；other：其他（Cursor、看不出來的） */
+type Tool = 'bash' | 'powershell' | 'other';
+function verdict(command: string, tool: Tool): Verdict {
+  const sls = tool === 'powershell' ? simpleSelectString(command) : null;
+  if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
   return null;
 }
@@ -643,10 +729,10 @@ function deny(reason: string): never {
 }
 const errorDetail = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 200);
 /** 出錯就擋（fail closed）：hook 程序出錯結束時 Claude Code 當成沒有意見，兩種檢查都沒有結論、指令照常執行（issue #30） */
-function decideInline(command: string, bashTool: boolean): never {
+function decideInline(command: string, tool: Tool): never {
   let v: Verdict;
   try {
-    v = verdict(command, bashTool);
+    v = verdict(command, tool);
   } catch (e) {
     deny(REASONS.error(errorDetail(e)));
   }
@@ -673,26 +759,26 @@ function readStdin() {
 }
 
 if (!isMainThread) {
-  const { command, bashTool } = workerData as { command: string; bashTool: boolean };
-  parentPort?.postMessage(verdict(command, bashTool));
+  const { command, tool } = workerData as { command: string; tool: Tool };
+  parentPort?.postMessage(verdict(command, tool));
 } else {
   let cmd = '';
-  let bashTool = false;
+  let tool: Tool = 'other';
   try {
     const input: PreToolUseInput = JSON.parse(readStdin() || '{}');
     cmd = String(input.tool_input?.command ?? '');
-    bashTool = input.tool_name === 'Bash' && !process.env.CURSOR_AGENT;
+    if (!process.env.CURSOR_AGENT) tool = input.tool_name === 'Bash' ? 'bash' : input.tool_name === 'PowerShell' ? 'powershell' : 'other';
   } catch {
     process.exit(0);
   }
   if (!cmd) process.exit(0);
-  if (cmd.length < WORKER_MIN_CHARS) decideInline(cmd, bashTool);
+  if (cmd.length < WORKER_MIN_CHARS) decideInline(cmd, tool);
 
   let worker: Worker;
   try {
-    worker = new Worker(new URL(import.meta.url), { workerData: { command: cmd, bashTool } });
+    worker = new Worker(new URL(import.meta.url), { workerData: { command: cmd, tool } });
   } catch {
-    decideInline(cmd, bashTool); // 開不了 worker（資源不足）：照舊直接判斷
+    decideInline(cmd, tool); // 開不了 worker（資源不足）：照舊直接判斷
   }
   setTimeout(() => deny(REASONS.slow), Math.max(0, DEADLINE_MS - performance.now()));
   worker.once('message', (v: Verdict) => (v ? deny(REASONS[v]) : process.exit(0)));

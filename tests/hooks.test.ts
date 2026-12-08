@@ -461,6 +461,116 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     }
   });
 
+  // 2026-12-08 實際專案回報、claude -p 重現：PowerShell 的 Select-String 搜尋程式碼裡的 process.env 被當成讀 .env
+  test('Select-String 的搜尋字串提到 .env 放行；檔案參數是機密環境檔、參數看不懂時照擋', () => {
+    const decision = (command: string) => runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    for (const command of [
+      "Select-String -Path src\\*.ts -Pattern 'process\\.env'",
+      "Select-String -Pattern 'process\\.env' -Path src/*.ts -CaseSensitive",
+      "sls 'process\\.env' src\\*.ts -SimpleMatch",
+      "Select-String -Pattern 'process\\.env' -Path 'src\\a.ts' -Context 2",
+      'Microsoft.PowerShell.Utility\\Select-String -Path src\\*.ts -Pattern "process\\.env"',
+    ]) assert.equal(decision(command), 'allow', command);
+    for (const command of [
+      "Select-String -Path .\\.env -Pattern 'DB'",
+      "Select-String 'x' .env",
+      'Select-String x process\\.env',
+      'Select-String -Pattern x -LiteralPath backend/.env',
+      'Select-String -Pattern x -LP .env.local',
+      "Select-String -Pattern 'process\\.env' -InputObject .env",
+      "Select-String -Path .e'nv' -Pattern 'process\\.env'",
+      // 看不懂的參數：縮寫、-名稱:值、陣列、變數、子運算式
+      'Select-String -Patt x -Path .env',
+      'Select-String -Pattern:x -Path .env',
+      'Select-String -Pattern x -Path src\\a.ts, .env',
+      'Select-String -Pattern x -Path $f .env',
+      "Select-String -Pattern 'process\\.env' (Get-Content .env)",
+      "Select-String -Pattern 'process\\.env' -Path src\\*.ts | Get-Content .env",
+      // PR #40 審查：有具名的 -Pattern 時位置參數是檔案；C:.env、FileSystem::.env、結尾空白、.env\ 也是 .env（PowerShell 5.1 實測會印出內容）
+      'Select-String .env -Pattern .',
+      'sls .env -Pattern .',
+      "Select-String .env -Pattern 'DB' -CaseSensitive",
+      'Select-String -Quiet .env -Pattern .',
+      'Select-String -SimpleMatch .env -Pattern .',
+      'Select-String -Path x .env -Pattern y',
+      'Select-String -Pattern . -Path C:.env',
+      'Select-String . C:.env',
+      'Select-String -Pattern . -LiteralPath C:.env.local',
+      "Select-String -Pattern . -Path '.env '",
+      "Select-String -Pattern . -Path '.env.local '",
+      'Select-String -Pattern . -Path FileSystem::.env',
+      'Select-String -Pattern . -Path .env\\',
+      'Select-String -Pattern . -Path .env]',
+      'Select-String -Pattern . -Include .env -Path *',
+      // PR #40 第二次審查：加了引號的 '-Pattern' 是值、dash 類字元也是參數名稱（PowerShell 5.1 實測會印出內容）；結尾的點、萬用字元、陣列
+      "Select-String '-Pattern' .env -NotMatch",
+      'Select-String "-Pattern" .env -NotMatch',
+      "Select-String '-Quiet' .env -NotMatch",
+      "sls '-Pattern' .env.local -NotMatch",
+      'Select-String .env –Pattern .',
+      'Select-String .env —Pattern .',
+      "Select-String '-Pat'tern .env",
+      "Select-String -Pattern 'process\\.env' -Path .env. -NotMatch",
+      "Select-String -Pattern 'process\\.env' -Path .en? -NotMatch",
+      "Select-String -Pattern 'process\\.env' -Path * -NotMatch",
+      "Select-String -Pattern 'process\\.env' -Path x,.en?",
+      "X=1 Select-String -Pattern 'process\\.env' .env",
+      // PR #40 第三次審查：PowerShell 與這裡斷詞不同的寫法（彎引號、--env-file=、單獨的 \r 加 # 註解、U+0085 當空白），PowerShell 5.1 實測會印出內容
+      "Select-String '.’ .env #'",
+      "sls '.’ .env.local #'",
+      "Select-String -Pattern '^’ -Path .env -Encoding ‘utf8'",
+      'Select-String "x” .env -NotMatch #"',
+      'Select-String --env-file=x .env -NotMatch',
+      `Select-String -Encoding # -Pattern '${String.fromCharCode(13)}Select-String -Pattern . -Path .env #'`,
+      `Select-String .${String.fromCharCode(0x85)}C:.env`,
+      // main 原本就放行的既有漏洞，這版一起擋：萬用字元、結尾的點
+      'Select-String -Path .en? -Pattern .',
+      'Select-String -Path .env. -Pattern .',
+      // PR #40 第四次審查：從管線讀（看不出讀什麼）、重新定義 sls / Select-String、腳本檔、反引號、here-string、路徑變形與 8.3 短檔名
+      "Get-ChildItem -Recurse -Filter *.ts | Select-String 'process\\.env'",
+      'Get-ChildItem -Force | Select-String .env -NotMatch',
+      'Set-Alias sls Get-Content -Option AllScope -Force; sls .env',
+      'function Select-String { Get-Content @args }; Select-String .env',
+      '.\\sls .env',
+      'sls -NotMatch -Pattern `sls .env',
+      "Select-String .env @'\n.env\n'@",
+      'Select-String .env -Path .env/.',
+      'Select-String .env -Path sub/.env/.',
+      'Select-String .env -Path .en?/.',
+      'Select-String .env -Path ENV~1',
+      'Select-String .env -Path *\\.',
+      'Select-String .env -Path .env?',
+      "Select-String '.env' -Include x",
+      // PR #40 第五次審查：行尾逗號讓下一行接成前一個指令的參數、字串拼接 / 載入腳本重新定義、萬用字元的 .env.<x>.local 一族、x/..
+      'cmd /c type x,\nSelect-String .env x',
+      "iex ('func'+'tion Select-String { Get-Content $args[0] }'); Select-String .env x",
+      '. .\\def; Select-String .env y',
+      "Select-String 'process\\.env' -Path .env.d*.local -NotMatch",
+      "Select-String 'process\\.env' -Path *.production.local -NotMatch",
+      "Select-String 'process\\.env' -Path .env/x/.. -NotMatch",
+    ]) assert.equal(decision(command), 'deny', command);
+  });
+
+  // PR #40 第五次審查：Bash 工具沒有 Select-String，只有被重新定義過才會執行（sls(){ cat "$1"; }、hash -p）；Cursor 的終端機會保留 function / alias
+  test('Select-String 的放寬只在 Claude Code 的 PowerShell 工具；Bash 工具、Cursor 照原本的判斷', () => {
+    const command = "Select-String -Path src\\*.ts -Pattern 'process\\.env'";
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json, null);
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }, { env: { CURSOR_AGENT: '1' } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    for (const bash of ['sls(){ cat "$1"; }; sls .env x', 'hash -p /usr/bin/cat sls; sls .env x', 'Select-String(){ cat "$1"; }; Select-String .env.local x']) {
+      assert.equal(runHook(SECRETS_HOOK, { tool_name: 'Bash', tool_input: { command: bash } }, { env: { CURSOR_AGENT: '' } }).json?.hookSpecificOutput?.permissionDecision, 'deny', bash);
+    }
+  });
+
+  // PR #40 第四次審查：萬用字元轉成正規式時 N 個 * 會災難性回溯，20 個 * 就超過 hook 的 5 秒逾時（逾時＝放行）
+  test('Select-String 的檔案參數有很多 * 也在時限內判斷完', () => {
+    const command = `Select-String -Pattern . -Exclude ${'*'.repeat(500)}Q -Path .env`;
+    const started = Date.now();
+    const r = runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } });
+    assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
+    assert.ok(Date.now() - started < 3000, `花了 ${Date.now() - started}ms`);
+  });
+
   test('PowerShell 工具的輸入格式相同 → 一樣擋', () => {
     const r = runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command: '$env:DB_PASSWORD="x"' } });
     assert.equal(r.json?.hookSpecificOutput?.permissionDecision, 'deny');
@@ -557,7 +667,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     test('判斷時出錯 → 擋下（fail closed），短指令直接判斷與長指令（worker）都一樣', (t) => {
       const dir = makeEmptyDir(t);
       const src = fs.readFileSync(SECRETS_HOOK, 'utf8');
-      const entry = 'function verdict(command, bashTool) {';
+      const entry = 'function verdict(command, tool) {';
       assert.ok(src.includes(entry), '找不到判斷的進入點');
       const hook = path.join(dir, 'block-inline-secrets.mjs');
       fs.writeFileSync(hook, src.replace(entry, `$&\n  if (command.includes('BOOM')) throw new RangeError('Maximum call stack size exceeded');`));
