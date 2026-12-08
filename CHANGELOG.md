@@ -42,6 +42,19 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Fixed
 
+- **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋 PowerShell `Select-String` 的搜尋字串**：`Select-String -Path src\*.ts -Pattern 'process\.env'`（找程式碼哪裡直接讀環境變數）會被當成讀 `.env` 擋下
+  - 起因：已套用範本的專案回報（v1.29.0）；`claude -p`（haiku）在套用範本的沙盒重現，PowerShell 工具 1/1 誤擋。回報裡寫的 `git grep -E 'process\.env'` 在 Bash 與 PowerShell 工具都沒有重現（本來就放行）
+  - 原因：`'process\.env'` 在 PowerShell 也是合法路徑（`process` 資料夾裡的 `.env`），原本 `Select-String` 不分參數，只要出現就擋
+  - 修正（白名單，範圍刻意很窄；原本的判斷完全沒改）：**Claude Code 的 PowerShell 工具**送來的**整條指令就是一個單純的 Select-String** 時，拿掉 `-Pattern` 的值（沒寫 `-Pattern` 時是第一個位置參數），只看實際讀的檔案；其餘一律照原本的判斷。條件：
+    - 只限 Claude Code 的 PowerShell 工具（它在每次呼叫之間不保留 function / alias）。Bash 工具沒有 Select-String，只有被重新定義過（`sls(){ cat "$1"; }`、`hash -p`）才會執行；Cursor 的終端機會保留 function / alias
+    - 整條指令一行、只有可印出的 ASCII，而且沒有 `#`、`$`、反引號、`@`、`( )`、`{ }`、`< >`、`,`、`;`、`|`、`&`、tab、換行：前面不可能有重新定義、管線、行尾逗號接續；PowerShell 另有解讀的彎引號 `’ ”`、`– —`、U+0085 也不會出現
+    - 參數名稱只認沒加引號的 `-` 開頭（加了引號的 `'-Pattern'` 在 PowerShell 是值）；有具名的 `-Pattern` 時位置參數全部當檔案（PowerShell 先綁具名參數）；縮寫、`-名稱:值`、`--`、黏在一起的引號、不認得的參數都不算單純；程式名稱只認 `Select-String`、`sls`、`Microsoft.PowerShell.Utility\Select-String`
+    - 要有實際讀的檔案（`-Path`、`-LiteralPath`、位置參數）；空字串照原本的判斷
+    - 檔名照原本的 `ENV_REF` 再加上：Windows 會去掉結尾的點、空白與 `/.`（`.env.`、`.env/.`）；路徑有 `..`（`.env/x/..`）、8.3 短檔名（`ENV~1`）一律算；萬用字元只有結尾是固定的其他副檔名（`*.ts`）才放行，`.env.d*.local`、`*.production.local`、`.en?`、`*` 都算（不用正規式比對萬用字元：第四輪審查發現 N 個 `*` 會災難性回溯、讓 hook 逾時＝放行）
+  - 修正後同一情境放行並執行；五輪獨立審查找到的退步（PowerShell 5.1 或 Git Bash 實測會印出內容）全部擋下並補進測試與快照（`claude -p` 實測各寫法都擋、沒有外流）。五輪的 203 條比對清單：只搜尋程式碼檔案的寫法放行（另有 UNC 路徑、`~`、參數衝突 3 條不會讀檔）；路徑變形、萬用字元、8.3 短檔名這些 main 原本放行、實測會外流的寫法改成擋，其餘與 main 相同
+  - 從管線讀的寫法（`Get-ChildItem -Recurse -Filter *.ts | Select-String 'process\.env'`）照原本擋：看不出管線送進來的是哪些檔案
+  - 快照：既有組合沒有任何一條改變決定，另加 `Select-String` 的 12 種讀法組合（1588 條）。其中 40 條是 allow，與 main 的判斷相同（彎引號加上相鄰引號拼成的檔名 `'.’ .e'nv' #'`，屬於原本就有的漏擋，不是這次的退步）
+
 - **信任模式下，`project-rules.json` 的規則定義寫 `eslint-disable` 被 `weakened-checks` 擋下**：專案規則的 pattern、`bad` / `good` 例子本來就會寫這些字，commit `project-rules.json` 就被當成「放寬檢查」，而且這條不接受 `code-check:allow`（2026-12-03 用 oxlint 的專案回報；`check-guardrails` 通過，commit 時才發現）。`weakened-checks` 不看 `project-rules.json`（改它本來就要使用者同意），程式碼照擋
 - **`hooks-deps-disabled` 認得 oxlint 的寫法**：`oxlint-disable` 註解、規則名 `react/exhaustive-deps` / `react/rules-of-hooks`、`.oxlintrc.json` 設成 `off` / `allow`。原本只認 ESLint 的 `react-hooks/…`，用 oxlint 的專案沒有檢查
 
