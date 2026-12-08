@@ -50,9 +50,11 @@ const hasAspect = (text: string, re: RegExp) =>
 
 // 登入、webhook、付款相關的檔案：路徑裡有這些字（前後是 / _ . - 或開頭結尾）
 // 起因：2026-12-08 已套用範本的專案，登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到
-const IDENTITY_WORDS = /(^|[/_.-])(auth|authentication|authorization|login|signin|sign-in|oauth2?|sso|webhooks?|billing|payments?|subscriptions?|checkout)([/_.-]|$)/;
+const IDENTITY_WORDS = /(^|[/_.-])(auth\d*|authentication|authorization|login|signin|sign-in|oauth2?|sso|web-?hooks?|billing|payments?|subscriptions?|checkout)([/_.-]|$)/;
 /** 路徑是不是登入、webhook、付款相關：camelCase / PascalCase 先拆成 - 分隔（AuthController、useAuth、stripeWebhook、LoginPage，PR #41 審查） */
-export const isIdentityPath = (file: string): boolean => IDENTITY_WORDS.test(file.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase());
+// 縮寫開頭的也拆（JWTAuthGuard → JWT-Auth-Guard、SSOLogin → SSO-Login）；auth 後面可以接數字（auth0、Auth0Provider）
+export const isIdentityPath = (file: string): boolean =>
+  IDENTITY_WORDS.test(file.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase());
 export const IDENTITY = ['身分驗證 / Identity', /身分驗證|identity/i] as [string, RegExp];
 
 export function missingReview(agent: string | null, staged: string[], tree: string, record: string | null): string[] | null {

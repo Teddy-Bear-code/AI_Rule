@@ -37,7 +37,7 @@ describe('判斷', () => {
 
   test('改到登入 / webhook / 付款的檔案 → 還要寫「身分驗證」；路徑只是含有這些字母不算', () => {
     // PR #41 審查：PascalCase / camelCase（AuthController、LoginPage、useAuth、stripeWebhook）、authentication、oauth2 也算
-    for (const f of ['src/routes/auth.ts', 'server/src/routes/login.ts', 'src/billing/notifications.ts', 'api/webhooks/stripe.ts', 'src/payment-service.ts', 'src/AuthController.ts', 'src/controllers/LoginController.java', 'web/src/pages/LoginPage.tsx', 'src/hooks/useAuth.ts', 'api/stripeWebhook.ts', 'src/authentication/jwt.strategy.ts', 'src/oauth2/callback.ts', 'src/OAuthButton.tsx']) {
+    for (const f of ['src/routes/auth.ts', 'server/src/routes/login.ts', 'src/billing/notifications.ts', 'api/webhooks/stripe.ts', 'src/payment-service.ts', 'src/AuthController.ts', 'src/controllers/LoginController.java', 'web/src/pages/LoginPage.tsx', 'src/hooks/useAuth.ts', 'api/stripeWebhook.ts', 'src/authentication/jwt.strategy.ts', 'src/oauth2/callback.ts', 'src/OAuthButton.tsx', 'src/SSOLogin.tsx', 'src/guards/JWTAuthGuard.ts', 'src/APIAuth.ts', 'src/StripeWebHook.ts', 'src/auth0.ts', 'src/Auth0Provider.tsx', 'src/JWTAuthenticationFilter.java']) {
       assert.match(missingReview('Cursor', [f], TREE, review())?.join() ?? '', /身分驗證/, f);
       assert.equal(missingReview('Cursor', [f], TREE, `${review()}
 - 身分驗證：驗證 ID Token 的簽章、iss、aud、exp`), null, f);

@@ -25,9 +25,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - type 只能是規則列出的 7 種、冒號後要空格；專案要加 type 寫在 `project-rules.json` 的 `commitTypes`（`check-guardrails` 驗證格式）
   - 主旨有 BOM 或零寬字元就擋（PowerShell 5.1 寫檔預設帶 BOM）
   - scope 是子專案目錄名稱就擋：有自己 `package.json` / `pyproject.toml` 等的頂層目錄、`package.json` / `pnpm-workspace.yaml` 的 workspace 套件。一般資料夾不算（`evals`、`docs` 這類也可能是功能名稱）；套件本來就依功能切的 monorepo，由使用者把名稱加進 `project-rules.json` 的 `commitScopeAllow`
-  - 程式超過 40 個檔案或 5000 行（lockfile、文件、`.claude/`、`.cursor/` 不算；套用範本的第一個 commit 約 17 個檔案、2600 行）要在內文寫一行「不拆：<原因>」。已知限制：`git commit --amend` 只算得到新加的變更
-  - git 自己產生的 message（Merge、Revert、Reapply、fixup!）只檢查 AI 署名與 BOM
-- **改到登入、webhook、付款的檔案，審查紀錄要多寫「身分驗證」**（實地回報：登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到）：agent commit 時路徑含 `auth`、`authentication`、`login`、`oauth`、`webhook`、`billing`、`payment`、`subscription`、`checkout` 等（camelCase / PascalCase 的 `AuthController`、`useAuth`、`stripeWebhook` 也算），`.ai-review/review.md` 要有「身分驗證：」一行（`pre-commit-review.md` 的加查表同步補上）
+  - 程式超過 40 個檔案或 5000 行（lockfile、文件、`.claude/`、`.cursor/` 不算；套用範本的第一個 commit 約 17 個檔案、2600 行）要在內文寫一行「不拆：<原因>」。merge 進行中（有 `MERGE_HEAD`）不檢查大小（對方分支帶進來的檔案會被算進來，merge 也拆不了）。已知限制：`git commit --amend` 只算得到新加的變更
+  - git 自己產生的 message（Merge、Revert、Reapply、fixup!）只檢查 AI 署名與 BOM；有衝突的 `cherry-pick --continue` 會檢查原本 commit 的格式（新的 commit 本來就該符合）
+- **改到登入、webhook、付款的檔案，審查紀錄要多寫「身分驗證」**（實地回報：登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到）：agent commit 時路徑含 `auth`、`authentication`、`login`、`oauth`、`webhook`、`billing`、`payment`、`subscription`、`checkout` 等（camelCase / PascalCase 與縮寫開頭的 `AuthController`、`useAuth`、`stripeWebhook`、`JWTAuthGuard`、`Auth0Provider` 也算），`.ai-review/review.md` 要有「身分驗證：」一行（`pre-commit-review.md` 的加查表同步補上）
 - **每個 commit 的審查紀錄留下來**：post-commit 把 tree 相同的 `.ai-review/review.md` 另存成 `.ai-review/history/<commit>.md`（原本下一次就被覆蓋，事後查不到）。一樣不進版控
 - **規則補充**（實地回報）：
   - `pre-commit-review.md`：收緊驗證、修 bug 要測「原本合法、改完會被擋」的輸入與既有資料（修正本身帶進新問題：只驗證了原本的 bug 不見了）

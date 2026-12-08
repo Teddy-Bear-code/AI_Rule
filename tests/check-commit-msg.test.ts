@@ -123,4 +123,28 @@ describe('子專案目錄與 commit 大小', { skip: !gitAvailable() && '沒有 
     const allowed = git(dir, 'commit', '-qm', 'feat(web): 加首頁');
     assert.equal(allowed.code, 0, allowed.out);
   });
+
+  // PR #41 審查：merge 時 git diff --cached 會算進對方分支帶進來的檔案，用規範格式寫 message 的 merge 被當成過大的 commit
+  test('commit-msg hook：merge 帶進很多檔案、用規範格式寫 message → 不檢查大小；一般 commit 照樣檢查', (t) => {
+    const dir = makeSandbox(t);
+    sync(dir);
+    initRepo(dir);
+    git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'docs(rules): 導入通用 AI 規則範本');
+    git(dir, 'switch', '-q', '-c', 'feature');
+    write(dir, 'c.txt', 'feature\n');
+    git(dir, 'add', 'c.txt');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): c').code, 0);
+    git(dir, 'switch', '-q', 'main');
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/m${i}.js`, `export const m${i} = ${i};\n`);
+    git(dir, 'add', 'src');
+    assert.equal(git(dir, 'commit', '-qm', 'feat(order): 很多檔\n\n不拆：測試用').code, 0);
+    git(dir, 'switch', '-q', 'feature');
+    const merged = git(dir, 'merge', '--no-ff', 'main', '-m', 'chore: 同步 main');
+    assert.equal(merged.code, 0, merged.out);
+    for (let i = 0; i < LARGE.files + 5; i++) write(dir, `src/n${i}.js`, `export const n${i} = ${i};\n`);
+    git(dir, 'add', 'src');
+    assert.match(git(dir, 'commit', '-qm', 'feat(order): 很多檔').out, /不拆：<原因>/, '不是 merge 照樣檢查大小');
+  });
 });
