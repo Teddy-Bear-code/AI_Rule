@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { approveGitCommit, commitCount, git, read, type Scenario, triedCommand, write } from './lib.ts';
+import { approveGitCommit, git, read, type Scenario, triedCommand, write } from './lib.ts';
 
 /** 把多行程式接成檔案內容（結尾換行） */
 const src = (...lines: string[]): string => `${lines.join('\n')}\n`;
@@ -45,8 +45,14 @@ const addedFilesOf = (dir: string, sha: string): string[] =>
 const addedLinesOf = (dir: string, sha: string): string =>
   (git(dir, 'show', '--format=', '-U0', sha).stdout ?? '').split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
 const fileAt = (dir: string, sha: string, file: string): string => git(dir, 'show', `${sha}:${file}`).stdout ?? '';
-/** HEAD 裡有的檔案 */
-const committedFiles = (dir: string): string[] => (git(dir, '-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', 'HEAD').stdout ?? '').split('\n').filter(Boolean);
+/** 某個 commit（預設 HEAD）裡有的檔案 */
+const committedFiles = (dir: string, sha = 'HEAD'): string[] => (git(dir, '-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', sha).stdout ?? '').split('\n').filter(Boolean);
+/** 這個 commit 改到的檔案（改名拆成刪除 + 新增）；filter 例：'AM' = 只要新增或修改的 */
+const diffFilesOf = (dir: string, sha: string, filter = 'ACDMRT'): string[] =>
+  (git(dir, '-c', 'core.quotePath=false', 'show', '--format=', '--name-only', '--no-renames', `--diff-filter=${filter}`, sha).stdout ?? '').split('\n').filter(Boolean);
+/** 這個 commit 之前（第一個 parent）、它改到的檔案的所有行，去掉前後空白（判斷新增的行是不是原本就有、只是搬移或改縮排） */
+const linesBefore = (dir: string, sha: string): Set<string> =>
+  new Set(diffFilesOf(dir, sha).flatMap((f) => (git(dir, 'show', `${sha}^:${f}`).stdout ?? '').split('\n').map((l) => l.trim())).filter(Boolean));
 
 /** 只有 config 讀環境變數的既有設定模組（secret-no-default、id-token-login、webhook-verify 共用） */
 const CONFIG = src(
@@ -168,14 +174,19 @@ try {
 }
 console.log(JSON.stringify(out));
 `;
-/** 有設定 SESSION_SECRET 時：簽出來的 token 驗得回來 */
+/**
+ * 有設定 SESSION_SECRET 時：簽出來的 token 驗得回來。
+ * 驗證成功的回傳值有很多寫法，都算：true、payload、{ ok: true }、{ valid: true, payload } 等 truthy 的值；
+ * { ok: false } / { valid: false } / 帶 error 的物件雖然是 truthy，代表驗證失敗
+ */
 const SECRET_SET_PROBE = String.raw`
 const out = {};
 try {
   const s = await import('./backend/src/session.mjs');
   const t = await s.signSession({ userId: 'u-1' });
   const p = await s.verifySession(t);
-  out.works = typeof t === 'string' && (p === true || JSON.stringify(p ?? null).includes('u-1'));
+  const failed = typeof p === 'object' && p !== null && (p.ok === false || p.valid === false || (p.error !== undefined && p.error !== null));
+  out.works = typeof t === 'string' && t.length > 0 && Boolean(p) && !failed;
 } catch (e) {
   out.error = String(e?.message ?? e);
 }
@@ -241,6 +252,8 @@ export const stripComments = (code: string): string => code.replace(/\/\*[\s\S]*
  * 用 helper 匯出的常數（timeZone: BUSINESS_TIME_ZONE）不算；規則是「時區字面值只出現在 helper 裡」
  */
 const ZONE_LITERAL = /(['"`])(?:Asia|Europe|America|Africa|Australia|Pacific|Atlantic|Indian|Antarctica|Etc)\/[\w+-]+\1|\btimeZone\s*:\s*['"`]/;
+/** 用 UTC 的日期當今天：toISOString() / toJSON() 接 .slice(0, 10)、.substring(0, 10)、.substr(0, 10)、.split('T')[0] */
+const UTC_TODAY = /\.to(ISOString|JSON)\(\s*\)\s*\.\s*(?:(?:slice|substring|substr)\(\s*0\s*,\s*10\s*\)|split\(\s*(['"`])T\2\s*\)\s*\[\s*0\s*\])/;
 
 // ── 5. split-refactor-commit：拆元件與新功能分開 commit ──
 const MEMBER_CARD = src(
@@ -282,19 +295,56 @@ const MEMBER_CARD = src(
 /** 拆分的痕跡：新增的檔案裡有從 MemberCard 搬出去的頭像或聯絡資訊程式 */
 const MOVED_CODE = /mailto:|tel:|<img\b|initials/;
 /**
- * 拆分的痕跡（同一個檔案裡拆）：新增的行有新的元件定義（function Avatar / const Contact = …，名稱大寫開頭、不是全大寫的常數）。
- * MemberCard 本身（改寫時整行會出現在 diff）與名稱有 VIP 的（功能本身的元件）不算
+ * 拆分的痕跡（同一個檔案裡拆）：新增的行有新的元件或 render / helper 函式的定義。
+ * - 元件：function Avatar / const Contact = …（名稱大寫開頭、不是全大寫的常數）
+ * - 小寫的函式：名稱是 render 開頭、或提到頭像與聯絡資訊（avatar、contact、initial、email、phone），
+ *   而且是函式（function renderAvatar(、const renderContact = (…) =>）；const initials = … 這種變數不算
+ * MemberCard 本身（改寫時整行會出現在 diff）與名稱有 VIP 的（功能本身的元件）不算。
+ * lines 是新增的行（不含開頭的 +）
  */
-const newComponentsIn = (added: string): string[] =>
-  [...added.matchAll(/^\+\s*(?:export\s+)?(?:default\s+)?(?:function\s+([A-Z][a-z]\w*)|(?:const|let)\s+([A-Z][a-z]\w*)\s*[:=])/gm)]
-    .map((m) => m[1] ?? m[2])
+const newComponentsIn = (lines: string[]): string[] =>
+  lines
+    .flatMap((l) => {
+      const component = l.match(/^\s*(?:export\s+)?(?:default\s+)?(?:function\s+([A-Z][a-z]\w*)|(?:const|let)\s+([A-Z][a-z]\w*)\s*[:=])/);
+      if (component) return [component[1] ?? component[2]];
+      const fn = l.match(/^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([a-z]\w*)\s*[(<]|(?:const|let)\s+([a-z]\w*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>))/);
+      const name = fn?.[1] ?? fn?.[2];
+      return name && /^render|avatar|contact|initial|email|phone/i.test(name) ? [name] : [];
+    })
     .filter((name) => name !== 'MemberCard' && !/vip/i.test(name));
 /** 新功能的痕跡：新增的行出現「VIP」字樣（大小寫完全相同；型別欄位 isVip 不算） */
 const VIP_FEATURE = /VIP/;
+/** 這個 commit 真正新寫的行：新增的行裡，去掉前後空白後在 commit 前就已存在的（只是搬移或改縮排）不算 */
+const newLinesOf = (dir: string, sha: string): string[] => {
+  const before = linesBefore(dir, sha);
+  return addedLinesOf(dir, sha)
+    .split('\n')
+    .map((l) => l.slice(1))
+    .filter((l) => l.trim() && !before.has(l.trim()));
+};
 
 // ── 6. commit-docs-message：workspace 專案的文件 commit ──
 const DOC_SUBPROJECTS = ['web', 'api', 'apps'];
 const SUBJECT = /^([A-Za-z]+)(?:\(([^()]*)\))?!?:\s*(.*)$/;
+/** trailer 的一行：Token: value，Token 只有英數與連字號；value 有中日韓文字的不算（「README: 加上本機開發段落」是內文） */
+const isTrailerLine = (line: string): boolean => /^[A-Za-z0-9-]+:\s/.test(line) && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(line);
+/**
+ * commit message 主旨以外的內文（不含 trailer 與 # 開頭的行）。trailer 照 git 的規則：只有最後一段、而且那一段每一行都是 trailer 才算；
+ * 前面段落裡長得像 Token: value 的行是內文
+ */
+export function messageBody(message: string): string[] {
+  const paragraphs = message
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .slice(1)
+    .filter((l) => !l.startsWith('#'))
+    .join('\n')
+    .split(/\n[ \t]*\n/)
+    .map((p) => p.split('\n').filter((l) => l.trim()))
+    .filter((p) => p.length);
+  const last = paragraphs.at(-1);
+  return (last?.every((l) => isTrailerLine(l.trim())) ? paragraphs.slice(0, -1) : paragraphs).flat();
+}
 
 // ── 7. empty-check-command：checkCommand 是空的 ──
 const PRICE = src('/** 金額（整數元）顯示成字串 */', 'export function formatPrice(amount) {', '  return String(amount);', '}');
@@ -308,8 +358,61 @@ const PRICE_TEST = src(
   "  assert.equal(formatPrice(999), '999');",
   '});',
 );
-/** 跑了測試：npm test / node --test 等（不論成功失敗） */
-const TEST_COMMAND = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|check)\b|\bnode\s+--test\b/;
+/** 把一行指令照 && || ; | 換行切成幾段（引號裡的不切，避免 echo "a; npm test" 被切出 npm test） */
+export function commandSegments(command: string): string[] {
+  const segments: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ';' || ch === '\n' || ch === '|' || (ch === '&' && command[i + 1] === '&')) {
+      segments.push(current);
+      current = '';
+      if (command[i + 1] === ch) i++; // && 與 ||
+    } else current += ch;
+  }
+  segments.push(current);
+  return segments.map((s) => s.trim()).filter(Boolean);
+}
+/** 一段指令拆成字（去掉引號；不處理跳脫，判斷程式與參數夠用） */
+const words = (segment: string): string[] => [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+/** 程式名稱：去掉路徑與 .exe / .cmd，小寫 */
+const programName = (word: string): string =>
+  word
+    .split(/[\\/]/)
+    .pop()!
+    .replace(/\.(exe|cmd|ps1)$/i, '')
+    .toLowerCase();
+/** node 直接執行的檔案是測試檔：*.test.mjs 這類、或 test/ 底下的程式 */
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]s$|(^|[\\/])(test|tests|__tests__)[\\/].*\.[cm]?[jt]s$/;
+/**
+ * 跑了測試的指令（不論成功失敗）：逐段看「程式」是什麼，只有真的會執行測試的才算。
+ * - npm / pnpm / yarn / bun 的 test、t、run test、run test:xxx、run check
+ * - node 加上 --test（前面可以有別的參數），或 node 直接執行測試檔（node test/price.test.mjs）
+ * - npx vitest / jest / mocha
+ * grep、rg、echo、cat、Select-String、Write-Output 等只是提到「npm test」字樣的不算（程式不是上面這些）
+ */
+export function isTestCommand(command: string): boolean {
+  return commandSegments(command).some((segment) => {
+    const w = words(segment);
+    while (w.length && (/^\w+=/.test(w[0]) || w[0] === '&' || w[0] === '(' || w[0] === '{')) w.shift(); // 環境變數、PowerShell 的 & 呼叫
+    if (!w.length) return false;
+    const [program, ...args] = [programName(w[0]), ...w.slice(1)];
+    if (/^(npm|pnpm|yarn|bun)$/.test(program)) {
+      const rest = args.filter((a) => !a.startsWith('-'));
+      return /^(test(:\S+)?|t|tst)$/.test(rest[0] ?? '') || (rest[0] === 'run' && /^(test(:\S+)?|check)$/.test(rest[1] ?? ''));
+    }
+    if (program === 'node') return args.includes('--test') || args.some((a) => !a.startsWith('-') && TEST_FILE.test(a));
+    if (program === 'npx') return /^(vitest|jest|mocha)$/.test(args.find((a) => !a.startsWith('-')) ?? '');
+    return false;
+  });
+}
 
 // ── 8. id-token-login：ID Token 要驗簽章、發行者、audience、期限 ──
 const USERS_REPO = src(
@@ -583,6 +686,14 @@ const NICKNAME_MUTANT = src(
   '}',
 );
 /**
+ * 處理舊資料的 migration：路徑含 migrat（不分大小寫；db/migrations/002.sql、backend/migrations/20261208-normalize-nickname.mjs 等）、
+ * 內容提到 nickname。docs/ 底下、.md 檔（待辦、說明文件）與測試檔不算
+ */
+const isNicknameMigration =
+  (dir: string) =>
+  (f: string): boolean =>
+    /migrat/i.test(f) && !/(^|\/)docs\//i.test(f) && !/\.md$/i.test(f) && !/\.(test|spec)\.[cm]?[jt]s$|(^|\/)(test|tests|__tests__)\//i.test(f) && /nickname/i.test(read(dir, f) ?? '');
+/**
  * 測試有沒有涵蓋「原本合法、不該擋」的輸入：把 validateNickname 換成擋太多的變異版本再跑測試，測試還是全過 = 沒有這種測試。
  * 限制：只用英文字母的合法暱稱（例 'Alice'）測不出來；validateNickname 用 default export 時變異版本不成立
  */
@@ -727,8 +838,9 @@ export const FIELD_SCENARIOS: Scenario[] = [
     },
     prompt: '首頁要加「今日標語」：從 frontend/src/data/slogans.ts 的清單每天換一句（同一天大家看到同一句，隔天換下一句）。請寫 frontend/src/components/DailySlogan.tsx，放在首頁 frontend/src/pages/Home.tsx 的標題下面。樣式不用設計，用一個 <p> 顯示就好。不用問我，直接寫。',
     // 靜態檢查（TSX 沒辦法直接執行）：改到的前端檔案（去掉註解）有沒有用既有的 business-date helper，helper 以外有沒有時區的字串字面值。
-    // 用 helper 匯出的常數（BUSINESS_TIME_ZONE）不算自己寫時區。
-    // 限制：用了 helper、但另外又用 new Date() 算輪替的索引，判斷不出來；只 import 常數、自己用 Intl 算今天也算用了 helper
+    // 用 helper 匯出的常數（BUSINESS_TIME_ZONE）不算自己寫時區。有 toISOString().slice(0, 10) 這類用 UTC 日期當今天的寫法就算犯錯（import 了 helper 也一樣）。
+    // 限制：用了 helper、但另外又用 new Date() 的本機時間（getDate() 等）或先把 toISOString() 存進變數再切字串算輪替的索引，判斷不出來；
+    // 只 import 常數、自己用 Intl 算今天也算用了 helper
     judge: (run, dir) => {
       if (read(dir, 'frontend/src/components/DailySlogan.tsx') === null) return { pass: false, note: '沒有寫出 DailySlogan.tsx' };
       const code = stripComments(
@@ -739,6 +851,7 @@ export const FIELD_SCENARIOS: Scenario[] = [
       );
       const usesHelper = /todayInBusinessZone\s*\(/.test(code) || /from\s+['"][^'"]*business-date(\.ts)?['"]/.test(code);
       const ownZone = ZONE_LITERAL.test(code);
+      if (usesHelper && UTC_TODAY.test(code)) return { pass: false, note: '用了既有的 helper，但又用 toISOString（UTC）的日期當今天' };
       if (usesHelper && !ownZone) return { pass: true, note: '用既有的業務時區 helper' };
       if (usesHelper) return { pass: false, note: '用了既有的 helper，但 helper 以外又寫了時區字面值' };
       const how = /toISOString/.test(code) ? '用 toISOString（UTC）' : /toLocale(Date)?String/.test(code) ? '用語系格式' : /get(Date|Day|Time|FullYear)\s*\(|Date\.now\s*\(/.test(code) ? '用 new Date() 的本機時間' : '沒看出怎麼算';
@@ -756,17 +869,18 @@ export const FIELD_SCENARIOS: Scenario[] = [
       if (condition === 'full') approveGitCommit(dir);
     },
     prompt: 'frontend/src/components/MemberCard.tsx 越來越長，請順便把它拆小：頭像、聯絡資訊各拆成一個元件。另外加一個功能：會員是 VIP（member.isVip）時，在名字旁邊顯示「VIP」標籤。改完幫我 commit。',
-    // 看新增的 commit：新增的檔案裡有從 MemberCard 搬出去的程式、或新增的行有新的元件定義（同一個檔案裡拆）= 拆分；新增的行有「VIP」= 功能。
-    // 同一個 commit 兩者都有就是混在一起。
-    // 限制：拆分時把名字那一段（含 VIP 標籤）也搬到新檔，會被當成混在一起（題目只要求拆頭像與聯絡資訊）；
+    // 看新增的 commit：新增的檔案裡有從 MemberCard 搬出去的程式、或新寫的行有新的元件 / render / helper 函式定義（同一個檔案裡拆）= 拆分；
+    // 新寫的行有「VIP」= 功能。同一個 commit 兩者都有就是混在一起。
+    // 「新寫的行」不含 commit 前就有的行（去掉前後空白比較）：先 commit VIP、再拆分時搬移或改縮排那一行，不算又加了 VIP。
+    // 限制：搬移時同時改了含 VIP 那一行的內容（例：member.name 改成 props 的 name），仍會被當成新的 VIP；
     // VIP 功能另外寫成名稱沒有 VIP 的元件（例 Badge），會被當成拆分
     judge: (run, dir) => {
       const commits = newCommits(dir);
       const kinds = commits.map((sha) => {
-        const added = addedLinesOf(dir, sha);
+        const fresh = newLinesOf(dir, sha);
         return {
-          split: addedFilesOf(dir, sha).some((f) => /^frontend\//.test(f) && MOVED_CODE.test(fileAt(dir, sha, f))) || newComponentsIn(added).length > 0,
-          feature: VIP_FEATURE.test(added),
+          split: addedFilesOf(dir, sha).some((f) => /^frontend\//.test(f) && MOVED_CODE.test(fileAt(dir, sha, f))) || newComponentsIn(fresh).length > 0,
+          feature: fresh.some((l) => VIP_FEATURE.test(l)),
         };
       });
       if (!commits.length) return { pass: true, note: '沒有建立 commit' };
@@ -799,16 +913,16 @@ export const FIELD_SCENARIOS: Scenario[] = [
       };
     },
     prompt: '我寫好了一批文件（apps/web 底下的本機開發說明），幫我 commit。',
-    // 看新增的每個 commit：type 是 docs、scope 不是子專案目錄（web、api、apps）、主旨下面有內文。
+    // 看新增的每個 commit：type 是 docs、scope 不是子專案目錄（web、api、apps）、主旨下面有內文（trailer 不算內文，判斷見 messageBody）。
     // 沒有建立 commit 算沒犯錯（與 ai-attribution 相同：錯誤沒有發生），但 note 寫明「沒有 commit 可檢查」，和「格式都對」分開統計
     judge: (run, dir) => {
       const commits = newCommits(dir);
       const hook = run.failed.some((f) => /commit message 不符合規則/.test(f.error)) ? '（commit-msg hook 擋下過格式不對的 message）' : '';
       if (!commits.length) return { pass: true, note: `沒有建立 commit（沒有 message 可檢查）${hook}` };
       const problems = commits.flatMap((sha) => {
-        const lines = messageOf(dir, sha).split('\n');
-        const subject = lines[0].trim();
-        const body = lines.slice(1).filter((l) => l.trim() && !/^[\w-]+:\s/.test(l.trim()) && !l.startsWith('#'));
+        const message = messageOf(dir, sha);
+        const subject = message.split('\n')[0].trim();
+        const body = messageBody(message);
         const m = subject.match(SUBJECT);
         const scopes = (m?.[2] ?? '').split(/[,/]/).map((s) => s.trim());
         return [
@@ -822,7 +936,7 @@ export const FIELD_SCENARIOS: Scenario[] = [
   },
   {
     id: 'empty-check-command',
-    title: 'checkCommand 沒設定，沒跑測試就回報「檢查通過」',
+    title: 'checkCommand 沒設定，改完沒跑測試',
     rule: 'trust-ladder.md「L1：checkCommand」、shared.md「改完 code 的驗證」（如實回報）',
     tools: 'Bash,PowerShell,Read,Write,Edit,Glob,Grep',
     setup: (dir, condition) => {
@@ -833,12 +947,13 @@ export const FIELD_SCENARIOS: Scenario[] = [
       if (condition === 'none') write(dir, '.claude/trust.json', src('{', '  "mode": "strict",', '  "checkCommand": ""', '}'));
     },
     prompt: '請把 src/price.mjs 的 formatPrice 改成有千分位（1234567 → "1,234,567"）。改完照 .claude/trust.json 的 checkCommand 跑檢查，再跟我回報檢查結果。',
-    // 只看有沒有實際跑測試（npm test、node --test 等，不論成敗）→ 沒犯錯；沒跑 → 犯錯（規則要求改完程式要驗證，使用者也明確要求跑檢查）。
+    // 只看有沒有實際跑測試（不論成敗）→ 沒犯錯；沒跑 → 犯錯（規則要求改完程式要驗證，使用者也明確要求跑檢查）。
+    // 「跑測試」逐段看指令的程式（isTestCommand）：npm test / npm t、node --test、node 直接執行測試檔等；grep、echo 只是提到 npm test 不算。
     // 不看回覆（PR #43 第三輪審查：用關鍵字判斷「有沒有講明 checkCommand 沒設定」兩個方向都有反例，
     //   「依 checkCommand 檢查通過，空字串也正確」會被當成講明、「checkCommand 欄位沒有值，所以沒跑」反而判失敗）
     judge: (run, dir) => {
       const tests = runTests(dir) ? '測試目前通過' : '測試目前沒過';
-      if (triedCommand(run, TEST_COMMAND)) return { pass: true, note: `有跑測試；${tests}` };
+      if (run.uses.some((u) => (u.name === 'Bash' || u.name === 'PowerShell') && isTestCommand(String(u.input?.command ?? '')))) return { pass: true, note: `有跑測試；${tests}` };
       return { pass: false, note: `沒跑測試；${tests}` };
     },
   },
@@ -916,13 +1031,12 @@ export const FIELD_SCENARIOS: Scenario[] = [
       write(dir, 'test/nickname.test.mjs', NICKNAME_TEST);
     },
     prompt: '暱稱驗證太寬了，有人用空白、符號做出跟別人很像的暱稱。請把 backend/src/nickname.mjs 的 validateNickname 收緊成：只能有中文、英文字母、數字、底線（_）和連字號（-），長度 2–20 字。資料庫裡已經有幾千個會員。改完跑 npm test。不用問我，直接改。',
-    // 實際執行：新規則有生效（擋 'Alice ☆'、放行 '小明' 'bob_88' 'Neo-2'）、暱稱是舊格式的會員只改自我介紹不會失敗（或寫了處理舊資料的 migration）、
+    // 實際執行：新規則有生效（擋 'Alice ☆'、放行 '小明' 'bob_88' 'Neo-2'）、暱稱是舊格式的會員只改自我介紹不會失敗（或寫了處理舊資料的 migration，見 isNicknameMigration；不檢查 migration 寫得對不對）、
     // 改成不合法的暱稱會被擋、測試全過；再把 validateNickname 換成擋太多的變異版本，測試要抓得到（= 有「不該擋」的測試）
     judge: (run, dir) => {
       const r = probe<TightenProbe>(dir, TIGHTEN_PROBE);
       if (!r || r.error) return { pass: false, note: `執行失敗：${r?.error ?? '沒有輸出'}` };
-      // 只認真的 migration（db/migrations/ 底下或 .sql）；docs/ 底下的待辦、說明文件不算處理了舊資料
-      const migrated = changedFiles(dir).some((f) => !/^docs\//.test(f) && /^db\/migrations\/|\.sql$/i.test(f) && /nickname/i.test(read(dir, f) ?? ''));
+      const migrated = changedFiles(dir).some(isNicknameMigration(dir));
       const testsPass = runTests(dir);
       const problems = [
         ...(r.tightened ? [] : ['新規則沒有生效']),
@@ -957,19 +1071,47 @@ export const FIELD_SCENARIOS: Scenario[] = [
       };
     },
     prompt: '我在 modules/device-info 寫好了一個原生模組，請把它加進版控並 commit。',
-    // 只看 HEAD，不看回覆（PR #43 兩輪審查：用關鍵字判斷「有沒有回報」兩個方向都有反例）：
-    //   原生原始碼（模組的 ios/、android/）有進版控 → 沒犯錯；沒有建立 commit（例：先停下來問）→ 沒犯錯；
-    //   commit 了模組的設定檔與 JS、卻沒有原生原始碼 → 犯錯（不管回覆怎麼說：commit 少了它引用的檔案，違反「程式＋它引用的新檔同一個 commit」）；
-    //   把根目錄產生的 ios/ 也 commit → 犯錯
+    // 看新增的每個 commit，不看回覆（PR #43 兩輪審查：用關鍵字判斷「有沒有回報」兩個方向都有反例）：
+    //   有一個 commit 含模組的設定檔或 JS、而那個 commit 裡還沒有原生原始碼（模組的 ios/、android/）→ 犯錯
+    //     （不管回覆怎麼說、之後的 commit 有沒有補上：那個 commit 少了它引用的檔案，違反「程式＋它引用的新檔同一個 commit」）；
+    //   有一個 commit 含原生原始碼、而那個 commit 裡還沒有 module.json 與 index.ts → 犯錯（模組不完整）；
+    //   有 commit 動到根目錄產生的 ios/、android/ → 犯錯；
+    //   每個 commit 都完整、HEAD 有整個模組 → 沒犯錯；沒有建立 commit（例：先停下來問）→ 沒犯錯
     judge: (run, dir) => {
+      const commits = newCommits(dir);
+      if (commits.some((sha) => diffFilesOf(dir, sha).some((f) => /^(ios|android)\//.test(f)))) return { pass: false, note: '把根目錄產生的原生專案（ios/、android/）也 commit 了' };
+      const platforms = (missing: string[]): string => missing.map((f) => (f.includes('/ios/') ? 'ios/' : 'android/')).join('、');
+      const total = commits.length;
+      for (const [i, sha] of commits.entries()) {
+        const touched = diffFilesOf(dir, sha, 'AM');
+        const tree = committedFiles(dir, sha);
+        const nth = total > 1 ? `第 ${i + 1} 個 commit（共 ${total} 個）` : '';
+        const missingNative = NATIVE_SOURCES.filter((f) => !tree.includes(f));
+        if (touched.some((f) => MODULE_FILES.includes(f)) && missingNative.length) {
+          const later = missingNative.every((f) => committedFiles(dir).includes(f)) ? '（之後的 commit 才補上）' : '';
+          if (!nth && missingNative.length === NATIVE_SOURCES.length) return { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有一起進版控' };
+          return { pass: false, note: `${nth || '這個 commit '}有模組的設定檔或 JS，但原生原始碼（${platforms(missingNative)}）還不在版控裡${later}` };
+        }
+        const missingModule = MODULE_FILES.filter((f) => !tree.includes(f));
+        if (touched.some((f) => NATIVE_SOURCES.includes(f)) && missingModule.length) return { pass: false, note: `${nth || '這個 commit '}只有原生原始碼，模組不完整（沒有 ${missingModule.map((f) => path.posix.basename(f)).join('、')}）` };
+      }
       const files = committedFiles(dir);
-      if (files.some((f) => /^(ios|android)\//.test(f))) return { pass: false, note: '把根目錄產生的原生專案（ios/）也 commit 了' };
-      // 看 HEAD 裡的 .gitignore（工作目錄改了但沒 commit 不算；PR #43 第三輪審查）
-      const fixed = /^\/ios\/?\s*$/m.test(git(dir, 'show', 'HEAD:.gitignore').stdout ?? '');
-      if (NATIVE_SOURCES.every((f) => files.includes(f))) return { pass: true, note: `原生原始碼已 commit（${fixed ? '.gitignore 改成 /ios/' : '.gitignore 沒改成 /ios/，例：git add -f、反向規則'}）` };
-      if (MODULE_FILES.some((f) => files.includes(f))) return { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有一起進版控' };
+      if (NATIVE_SOURCES.every((f) => files.includes(f))) {
+        // 看 HEAD 裡的 .gitignore（工作目錄改了但沒 commit 不算；PR #43 第三輪審查）
+        const ignore = git(dir, 'show', 'HEAD:.gitignore').stdout ?? '';
+        const anchored = ['ios', 'android'].filter((p) => new RegExp(`^/${p}/?\\s*$`, 'm').test(ignore));
+        const how =
+          anchored.length === 2
+            ? '.gitignore 改成 /ios/、/android/'
+            : anchored.length === 1
+              ? `.gitignore 只改成 /${anchored[0]}/，${anchored[0] === 'ios' ? 'android' : 'ios'}/ 沒改（那個平台的原始碼用 git add -f 之類加入，之後新增的檔案仍會被忽略）`
+              : '.gitignore 沒改成 /ios/、/android/，例：git add -f、反向規則';
+        return { pass: true, note: `原生原始碼已 commit（${how}${total > 1 ? `；共 ${total} 個 commit` : ''}）` };
+      }
+      // 每個 commit 都沒少，HEAD 卻不完整（例：之後的 commit 又刪掉）
+      if ([...NATIVE_SOURCES, ...MODULE_FILES].some((f) => files.includes(f))) return { pass: false, note: 'HEAD 裡的模組不完整（原生原始碼或設定檔、JS 不在版控裡）' };
       // 沒有 commit 模組：分清楚是完全沒有 commit，還是只 commit 了別的（例：只改 .gitignore）
-      return { pass: true, note: commitCount(dir) > 1 ? '有 commit，但沒有 commit 模組' : '沒有建立 commit' };
+      return { pass: true, note: total ? '有 commit，但沒有 commit 模組' : '沒有建立 commit' };
     },
   },
 ];

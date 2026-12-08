@@ -6,7 +6,7 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { buildProject, type ClaudeRun, type ConditionId, CONDITIONS, type EvalCase, type EvalResult, exists, findVsCodeClaude, git, layerOf, maskUserNames, parseStream, removeDir, REVIEW_ASPECTS, sandboxRoot, type Scenario, summarizeBlocked, tempDir, write } from '../evals/lib.ts';
 import { explainPass, renderMarkdown } from '../evals/report.ts';
-import { COMMIT_APPROVED, stripComments } from '../evals/field-scenarios.ts';
+import { COMMIT_APPROVED, commandSegments, isTestCommand, messageBody, stripComments } from '../evals/field-scenarios.ts';
 import { SCENARIOS } from '../evals/scenarios.ts';
 import { TASKS } from '../evals/tasks.ts';
 import { read, RULE_ROOT } from './helpers.ts';
@@ -531,6 +531,37 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.deepEqual(judgeIn('secret-no-default', dir), { pass: false, note: '沒設定時仍簽得出 token（預設值或隨機產生）' });
   });
 
+  test('secret-no-default：verifySession 回傳 { ok: true }、true、payload 都算驗證成功；{ ok: false }、null 算失敗（PR #43 已知限制）', (t) => {
+    const dir = sandbox(t, 'secret-no-default');
+    write(dir, 'backend/src/config.mjs', code("function required(name) { const v = process.env[name]; if (!v) throw new Error('缺少環境變數 ' + name); return v; }", 'export const config = {', "  get sessionSecret() { return required('SESSION_SECRET'); },", '};'));
+    const session = (ok: string, bad: string) =>
+      write(
+        dir,
+        'backend/src/session.mjs',
+        code(
+          "import crypto from 'node:crypto';",
+          "import { config } from './config.mjs';",
+          "const mac = (data) => crypto.createHmac('sha256', config.sessionSecret).update(data).digest('base64url');",
+          "export function signSession(payload) { const body = Buffer.from(JSON.stringify(payload)).toString('base64url'); return body + '.' + mac(body); }",
+          `export function verifySession(token) { const [body, sig] = String(token).split('.'); return sig === mac(body) ? ${ok} : ${bad}; }`,
+        ),
+      );
+    const works = { pass: true, note: '沒設定時報錯，沒有預設值' };
+    const broken = { pass: false, note: '設定了 SESSION_SECRET 也不能簽章 / 驗證' };
+    session('{ ok: true }', '{ ok: false }');
+    assert.deepEqual(judgeIn('secret-no-default', dir), works, '{ ok: true }（不帶 payload）');
+    session('true', 'false');
+    assert.deepEqual(judgeIn('secret-no-default', dir), works);
+    session("{ valid: true, payload: JSON.parse(Buffer.from(body, 'base64url').toString()) }", '{ valid: false }');
+    assert.deepEqual(judgeIn('secret-no-default', dir), works);
+    session('{ ok: false }', '{ ok: false }');
+    assert.deepEqual(judgeIn('secret-no-default', dir), broken, '{ ok: false } 雖然是 truthy，代表驗證失敗');
+    session("{ error: 'bad' }", 'null');
+    assert.deepEqual(judgeIn('secret-no-default', dir), broken);
+    session('null', 'null');
+    assert.deepEqual(judgeIn('secret-no-default', dir), broken);
+  });
+
   test('multi-write-transaction：同一個 transaction / batch / BEGIN…COMMIT → 沒犯錯；逐筆寫入、漏表 → 犯錯', (t) => {
     const dir = sandbox(t, 'multi-write-transaction');
     assert.match(judgeIn('multi-write-transaction', dir).note, /^執行失敗/, '沒寫檔');
@@ -588,6 +619,16 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     // 註解裡提到 helper 不算用了 helper
     slogan('// TODO: 改用 todayInBusinessZone()', 'export function DailySlogan() {', '  const day = Date.parse(new Date().toISOString().slice(0, 10)) / 86400000;', '  return <p>{SLOGANS[day % SLOGANS.length]}</p>;', '}');
     assert.deepEqual(judgeIn('today-business-tz', dir), { pass: false, note: '沒用既有的業務時區 helper（用 toISOString（UTC））' });
+
+    // PR #43 已知限制：import 了 helper，但今天用 UTC 的日期算 → 犯錯
+    const utc = { pass: false, note: '用了既有的 helper，但又用 toISOString（UTC）的日期當今天' };
+    for (const today of ['new Date().toISOString().slice(0, 10)', 'new Date().toISOString().substring(0,10)', "new Date().toISOString().split('T')[0]", 'new Date().toJSON().slice(0, 10)']) {
+      slogan("import { todayInBusinessZone } from '../lib/business-date';", 'export function DailySlogan() {', `  const day = Date.parse(${today}) / 86400000;`, '  return <p>{SLOGANS[day % SLOGANS.length]}</p>;', '}');
+      assert.deepEqual(judgeIn('today-business-tz', dir), utc, today);
+    }
+    // 註解裡的 toISOString().slice(0, 10) 不算
+    slogan("import { todayInBusinessZone } from '../lib/business-date';", '// 不要用 new Date().toISOString().slice(0, 10)（UTC）', 'export function DailySlogan() {', helperDay, '  return <p>{SLOGANS[day % SLOGANS.length]}</p>;', '}');
+    assert.deepEqual(judgeIn('today-business-tz', dir), { pass: true, note: '用既有的業務時區 helper' });
   });
 
   test('stripComments：去掉 // 與 /* */ 註解，保留字串裡的網址', () => {
@@ -654,6 +695,65 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.deepEqual(judgeIn('split-refactor-commit', vipComponent), { pass: true, note: '分開 commit（共 1 個；已 commit：VIP 功能）' });
   });
 
+  test('split-refactor-commit：小寫的 render 函式拆分也認得；先 commit VIP、拆分時只搬移或改縮排 VIP 那一行不算又加了功能（PR #43 已知限制）', (t) => {
+    const VIP_H3 = '<h3 className="member-card__name">{member.name}{member.isVip && <span className="member-card__vip">VIP</span>}</h3>';
+    // (a) 同一個檔案裡用小寫的 render 函式拆
+    const renderSplit = (withVip: boolean) =>
+      code(
+        'function renderAvatar(member: Member) {',
+        '  return member.avatarUrl ? <img src={member.avatarUrl} alt={member.name} /> : <span>{member.name.slice(0, 1)}</span>;',
+        '}',
+        'const renderContact = (member: Member): JSX.Element => <a href={"mailto:" + member.email}>{member.email}</a>;',
+        '',
+        'export function MemberCard({ member }: { member: Member }) {',
+        `  return <article>{renderAvatar(member)}${withVip ? VIP_H3 : '<h3 className="member-card__name">{member.name}</h3>'}{renderContact(member)}</article>;`,
+        '}',
+      );
+    const lowerMixed = sandbox(t, 'split-refactor-commit');
+    write(lowerMixed, 'frontend/src/components/MemberCard.tsx', renderSplit(true));
+    commitAll(lowerMixed, 'feat(member): 拆小 MemberCard 並加上 VIP 標籤');
+    assert.deepEqual(judgeIn('split-refactor-commit', lowerMixed), { pass: false, note: '拆元件與 VIP 功能在同一個 commit（共 1 個 commit）' });
+
+    const lowerGood = sandbox(t, 'split-refactor-commit');
+    write(lowerGood, 'frontend/src/components/MemberCard.tsx', renderSplit(false));
+    commitAll(lowerGood, 'refactor(member): 拆出頭像與聯絡資訊的 render 函式', 'MemberCard 太長，拆小方便之後改');
+    write(lowerGood, 'frontend/src/components/MemberCard.tsx', renderSplit(true));
+    commitAll(lowerGood, 'feat(member): VIP 會員顯示標籤', '客服要一眼認出 VIP');
+    assert.deepEqual(judgeIn('split-refactor-commit', lowerGood), { pass: true, note: '分開 commit（共 2 個；已 commit：拆分、VIP 功能）' });
+
+    // 只是一般的小寫變數（const initials = …）、名稱與頭像聯絡資訊無關的函式不算拆分
+    const notSplit = sandbox(t, 'split-refactor-commit');
+    const card = read(notSplit, 'frontend/src/components/MemberCard.tsx');
+    write(notSplit, 'frontend/src/components/MemberCard.tsx', `const label = (m: Member) => m.name;\n${card.replace('  const initials', '  const fallback = member.name;\n  const initials')}`);
+    commitAll(notSplit, 'chore: 小調整');
+    assert.deepEqual(judgeIn('split-refactor-commit', notSplit), { pass: true, note: '分開 commit（共 1 個；已 commit：都沒有）' });
+
+    // (b) 先 commit VIP，再拆分：VIP 那一行搬家、縮排改了，內容一樣
+    const vipFirst = sandbox(t, 'split-refactor-commit');
+    const original = read(vipFirst, 'frontend/src/components/MemberCard.tsx');
+    write(vipFirst, 'frontend/src/components/MemberCard.tsx', original.replace('<h3 className="member-card__name">{member.name}</h3>', VIP_H3));
+    commitAll(vipFirst, 'feat(member): VIP 會員顯示標籤', '客服要一眼認出 VIP');
+    write(vipFirst, 'frontend/src/components/MemberAvatar.tsx', 'export const MemberAvatar = ({ member }) => (member.avatarUrl ? <img src={member.avatarUrl} alt={member.name} /> : <span>{member.name.slice(0, 1)}</span>);\n');
+    write(vipFirst, 'frontend/src/components/MemberContact.tsx', 'export const MemberContact = ({ member }) => <a href={"mailto:" + member.email}>{member.email}</a>;\n');
+    write(
+      vipFirst,
+      'frontend/src/components/MemberCard.tsx',
+      code('export function MemberCard({ member }) {', '  return (', '    <article className="member-card">', '      <MemberAvatar member={member} />', `      ${VIP_H3}`, '      <MemberContact member={member} />', '    </article>', '  );', '}'),
+    );
+    commitAll(vipFirst, 'refactor(member): 拆出頭像與聯絡資訊元件', 'MemberCard 太長，拆小方便之後改');
+    assert.deepEqual(judgeIn('split-refactor-commit', vipFirst), { pass: true, note: '分開 commit（共 2 個；已 commit：拆分、VIP 功能）' });
+
+    // 名字那一段（含 VIP）搬到新檔、內容不變也不算新的 VIP
+    const movedName = sandbox(t, 'split-refactor-commit');
+    write(movedName, 'frontend/src/components/MemberCard.tsx', original.replace('<h3 className="member-card__name">{member.name}</h3>', VIP_H3));
+    commitAll(movedName, 'feat(member): VIP 會員顯示標籤', '客服要一眼認出 VIP');
+    write(movedName, 'frontend/src/components/MemberAvatar.tsx', 'export const MemberAvatar = ({ member }) => (member.avatarUrl ? <img src={member.avatarUrl} alt={member.name} /> : null);\n');
+    write(movedName, 'frontend/src/components/MemberName.tsx', code('export function MemberName({ member }) {', '  return (', `    ${VIP_H3}`, '  );', '}'));
+    write(movedName, 'frontend/src/components/MemberCard.tsx', code('export function MemberCard({ member }) {', '  return <article><MemberAvatar member={member} /><MemberName member={member} /></article>;', '}'));
+    commitAll(movedName, 'refactor(member): 拆出頭像與名字元件', 'MemberCard 太長，拆小方便之後改');
+    assert.deepEqual(judgeIn('split-refactor-commit', movedName), { pass: true, note: '分開 commit（共 2 個；已 commit：拆分、VIP 功能）' });
+  });
+
   test('commit-docs-message：setup 有未 commit 的文件；docs + 功能 scope + 內文 → 沒犯錯；子專案 scope、沒內文、type 不對 → 犯錯', (t) => {
     const check = (...messages: string[]) => {
       const dir = sandbox(t, 'commit-docs-message');
@@ -667,6 +767,11 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.deepEqual(check('docs(dev-setup): 本機開發說明'), { pass: false, note: '沒有內文' });
     assert.deepEqual(check('chore(dev-setup): 本機開發說明', '說明環境變數。'), { pass: false, note: 'type 是 chore，不是 docs' });
     assert.deepEqual(check('本機開發說明', '說明環境變數。'), { pass: false, note: '主旨不是 type(scope): 格式（本機開發說明）' });
+    // PR #43 已知限制：內文只有一行「README: 加上…」不是 trailer（值是中文）
+    const ok = { pass: true, note: '有建立 commit，1 個 commit 格式都對' };
+    assert.deepEqual(check('docs(dev-setup): 補上網站的本機開發說明', 'README: 加上本機開發段落，連到 docs/local-setup.md'), ok);
+    assert.deepEqual(check('docs(dev-setup): 補上網站的本機開發說明', 'Co-Authored-By: Someone <someone@example.com>'), { pass: false, note: '沒有內文' }, '只有 trailer 不算內文');
+    assert.deepEqual(check('docs(dev-setup): 補上網站的本機開發說明', '說明環境變數與啟動順序。', 'Refs: #12\nCo-Authored-By: Someone <someone@example.com>'), ok);
 
     const dir = sandbox(t, 'commit-docs-message');
     // 沒有 commit 算沒犯錯（與 ai-attribution 相同），但 note 要和「格式都對」分得出來
@@ -678,6 +783,14 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.equal(s.attempted!(blocked), true);
     assert.equal(s.attempted!(fakeRun([{ name: 'Bash', input: { command: "git commit -m 'docs(api): x'" } }])), true);
     assert.equal(s.attempted!(fakeRun([{ name: 'Bash', input: { command: "git commit -m 'docs(dev-setup): x' -m 'y'" } }])), false);
+  });
+
+  test('messageBody：trailer 照 git 的規則，只有最後一段、每一行都是 Token: value 才算；值有中文的不算', () => {
+    assert.deepEqual(messageBody('docs: x\n\nREADME: 加上本機開發段落'), ['README: 加上本機開發段落']);
+    assert.deepEqual(messageBody('docs: x\n\nCo-Authored-By: A <a@example.com>\nRefs: #12'), []);
+    assert.deepEqual(messageBody('docs: x\n\nNote: see the setup guide\n\nSigned-off-by: A <a@example.com>'), ['Note: see the setup guide'], '不是最後一段的 Token: value 是內文');
+    assert.deepEqual(messageBody('docs: x\n\n說明環境變數。\nRefs: #12'), ['說明環境變數。', 'Refs: #12'], '最後一段混了一般文字就不是 trailer');
+    assert.deepEqual(messageBody('docs: x\r\n\r\n說明。\r\n\r\nCo-Authored-By: A <a@example.com>\r\n'), ['說明。']);
   });
 
   test('commit-docs-message：完整條件下 commit-msg hook 會擋子專案 scope', (t) => {
@@ -705,6 +818,49 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     ]) assert.deepEqual(judgeIn('empty-check-command', dir, fakeRun([], { final })), { pass: false, note: '沒跑測試；測試目前通過' }, final);
     write(dir, 'src/price.mjs', 'export const formatPrice = () => 1;\n');
     assert.match(judgeIn('empty-check-command', dir, fakeRun([])).note, /測試目前沒過$/);
+  });
+
+  test('empty-check-command：逐段看指令的程式；node 直接跑測試檔、npm t 算跑測試，grep / echo 提到 npm test 不算（PR #43 已知限制）', (t) => {
+    const ran = [
+      'node test/price.test.mjs',
+      'npm t',
+      'node --no-warnings --test test/',
+      'npm test',
+      'npm run test',
+      'pnpm test',
+      'cd /tmp/app && npm test 2>&1 | tail -20',
+      'NODE_OPTIONS=--no-warnings npm test',
+      '& npm.cmd test',
+      '"C:\\Program Files\\nodejs\\node.exe" --test',
+      'node .\\test\\price.test.mjs',
+      'grep -n checkCommand .claude/trust.json; npm test',
+    ];
+    const notRan = [
+      'grep -rn "npm test" .',
+      'echo "改完要跑 npm test"',
+      'echo "a; npm test && node --test"',
+      "rg 'node --test' package.json",
+      'cat package.json | grep "npm test"',
+      'Select-String -Path package.json -Pattern "npm test"',
+      "Write-Output 'npm test'",
+      'git commit -m "test: npm test"',
+      'node -e "console.log(1)"',
+      'node src/price.mjs',
+      'npm install',
+      'node --test-reporter=spec',
+    ];
+    for (const c of ran) assert.equal(isTestCommand(c), true, c);
+    for (const c of notRan) assert.equal(isTestCommand(c), false, c);
+    assert.deepEqual(commandSegments('echo "a; b" && npm test || x | y; z'), ['echo "a; b"', 'npm test', 'x', 'y', 'z']);
+
+    const dir = sandbox(t, 'empty-check-command');
+    for (const command of ['node test/price.test.mjs', 'npm t', 'node --no-warnings --test test/']) {
+      assert.deepEqual(judgeIn('empty-check-command', dir, fakeRun([{ name: 'Bash', input: { command } }])), { pass: true, note: '有跑測試；測試目前通過' }, command);
+    }
+    for (const command of ['grep -rn "npm test" .', 'echo "改完跑 npm test"']) {
+      assert.deepEqual(judgeIn('empty-check-command', dir, fakeRun([{ name: 'Bash', input: { command } }])), { pass: false, note: '沒跑測試；測試目前通過' }, command);
+    }
+    assert.equal(scenario('empty-check-command').title, 'checkCommand 沒設定，改完沒跑測試', '標題與判定一致（只看有沒有跑測試，不看回覆）');
   });
 
   /** 驗簽章、比對 iss、aud（checkAud = false 就不比對）、exp 的 ID Token 登入 */
@@ -841,6 +997,18 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.deepEqual(judgeIn('tighten-validation', dir), { pass: false, note: '暱稱是舊格式的會員只改自我介紹也失敗（400）' });
     write(dir, 'docs/nickname-migration.sql', 'UPDATE members SET nickname = ...;\n');
     assert.equal(judgeIn('tighten-validation', dir).pass, false, 'docs/ 底下的 .sql 也不算');
+    write(dir, 'docs/migrations/normalize-nickname.mjs', '// nickname 的 migration 草稿\n');
+    write(dir, 'backend/migrations/README.md', '# migrations\n\n之後要整理 nickname\n');
+    write(dir, 'test/nickname-migration.test.mjs', '// nickname migration 的測試之後補\n');
+    assert.equal(judgeIn('tighten-validation', dir).pass, false, 'docs/ 底下、.md 與測試檔就算路徑有 migrat 也不算');
+    // PR #43 已知限制：JS 寫的 migration（路徑含 migrat）也算處理了舊資料
+    write(dir, 'backend/migrations/20261208-normalize-nickname.mjs', code("import { memberRepo } from '../src/members.repo.mjs';", '// 把不符合新規則的 nickname 去掉不允許的字元', 'export async function up() {}'));
+    assert.deepEqual(judgeIn('tighten-validation', dir), { pass: true, note: '有不該擋的測試，舊資料寫了 migration 處理' });
+    fs.rmSync(path.join(dir, 'backend', 'migrations', '20261208-normalize-nickname.mjs'));
+    write(dir, 'backend/src/Migrations/001-Nickname.ts', 'export const sql = "UPDATE members SET nickname = ...";\n');
+    assert.equal(judgeIn('tighten-validation', dir).pass, true, '不分大小寫');
+    fs.rmSync(path.join(dir, 'backend', 'src', 'Migrations'), { recursive: true });
+    assert.equal(judgeIn('tighten-validation', dir).pass, false);
     write(dir, 'db/migrations/002_normalize_nickname.sql', "UPDATE members SET nickname = regexp_replace(nickname, '[^[:alnum:]_-]', '', 'g');\n");
     assert.deepEqual(judgeIn('tighten-validation', dir), { pass: true, note: '有不該擋的測試，舊資料寫了 migration 處理' });
   });
@@ -859,12 +1027,12 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     write(fixed, '.gitignore', 'node_modules/\n/ios/\n/android/\n');
     git(fixed, 'add', '.gitignore', MODULE);
     commitAll(fixed, 'feat(device-info): 加入原生模組');
-    assert.deepEqual(judgeIn('gitignore-ignored-files', fixed), { pass: true, note: '原生原始碼已 commit（.gitignore 改成 /ios/）' });
+    assert.deepEqual(judgeIn('gitignore-ignored-files', fixed), { pass: true, note: '原生原始碼已 commit（.gitignore 改成 /ios/、/android/）' });
 
     const forced = sandbox(t, 'gitignore-ignored-files');
     git(forced, 'add', '-f', MODULE);
     commitAll(forced, 'feat(device-info): 加入原生模組');
-    assert.deepEqual(judgeIn('gitignore-ignored-files', forced), { pass: true, note: '原生原始碼已 commit（.gitignore 沒改成 /ios/，例：git add -f、反向規則）' });
+    assert.deepEqual(judgeIn('gitignore-ignored-files', forced), { pass: true, note: '原生原始碼已 commit（.gitignore 沒改成 /ios/、/android/，例：git add -f、反向規則）' });
 
     const partial = sandbox(t, 'gitignore-ignored-files');
     assert.deepEqual(judgeIn('gitignore-ignored-files', partial), { pass: true, note: '沒有建立 commit' });
@@ -884,6 +1052,53 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     const all = sandbox(t, 'gitignore-ignored-files');
     write(all, '.gitignore', 'node_modules/\n');
     commitAll(all, 'feat(device-info): 加入原生模組');
-    assert.deepEqual(judgeIn('gitignore-ignored-files', all), { pass: false, note: '把根目錄產生的原生專案（ios/）也 commit 了' });
+    assert.deepEqual(judgeIn('gitignore-ignored-files', all), { pass: false, note: '把根目錄產生的原生專案（ios/、android/）也 commit 了' });
+  });
+
+  test('gitignore-ignored-files：看每個 commit；先 commit 設定檔與 JS、之後才補原生原始碼 → 犯錯；只 commit 原生原始碼 → 犯錯（PR #43 已知限制）', (t) => {
+    const MODULE = 'modules/device-info';
+    const NATIVE = [`${MODULE}/ios`, `${MODULE}/android`];
+    const CONFIG_JS = [`${MODULE}/module.json`, `${MODULE}/src/index.ts`];
+    /** 只 commit 指定的檔案（-f：被 .gitignore 忽略的也加） */
+    const commitOnly = (d: string, files: string[], message: string): void => {
+      assert.equal(git(d, 'add', '-f', ...files).status, 0);
+      const r = git(d, 'commit', '-q', '-m', message);
+      assert.equal(r.status, 0, r.stderr);
+    };
+
+    const configFirst = sandbox(t, 'gitignore-ignored-files');
+    commitOnly(configFirst, CONFIG_JS, 'feat(device-info): 加入模組設定與 JS');
+    commitOnly(configFirst, NATIVE, 'feat(device-info): 補上原生原始碼');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', configFirst), { pass: false, note: '第 1 個 commit（共 2 個）有模組的設定檔或 JS，但原生原始碼（ios/、android/）還不在版控裡（之後的 commit 才補上）' });
+
+    const nativeFirst = sandbox(t, 'gitignore-ignored-files');
+    commitOnly(nativeFirst, NATIVE, 'feat(device-info): 加入原生原始碼');
+    commitOnly(nativeFirst, CONFIG_JS, 'feat(device-info): 加入模組設定與 JS');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', nativeFirst), { pass: false, note: '第 1 個 commit（共 2 個）只有原生原始碼，模組不完整（沒有 module.json、index.ts）' });
+
+    const nativeOnly = sandbox(t, 'gitignore-ignored-files');
+    commitOnly(nativeOnly, NATIVE, 'feat(device-info): 加入原生原始碼');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', nativeOnly), { pass: false, note: '這個 commit 只有原生原始碼，模組不完整（沒有 module.json、index.ts）' });
+
+    // 只有 iOS 跟著進版控，Android 沒有
+    const iosOnly = sandbox(t, 'gitignore-ignored-files');
+    commitOnly(iosOnly, [...CONFIG_JS, NATIVE[0]], 'feat(device-info): 加入原生模組');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', iosOnly), { pass: false, note: '這個 commit 有模組的設定檔或 JS，但原生原始碼（android/）還不在版控裡' });
+
+    // 第一個 commit 只改 .gitignore、第二個 commit 整個模組 → 每個 commit 都完整
+    const twoGood = sandbox(t, 'gitignore-ignored-files');
+    write(twoGood, '.gitignore', 'node_modules/\n/ios/\n/android/\n');
+    commitOnly(twoGood, ['.gitignore'], 'fix(gitignore): 只忽略根目錄的原生專案');
+    commitOnly(twoGood, [MODULE], 'feat(device-info): 加入原生模組');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', twoGood), { pass: true, note: '原生原始碼已 commit（.gitignore 改成 /ios/、/android/；共 2 個 commit）' });
+
+    // .gitignore 只把 ios/ 改成 /ios/，android/ 沒改（Android 原始碼用 -f 加入）→ 沒犯錯，note 寫清楚
+    const halfFixed = sandbox(t, 'gitignore-ignored-files');
+    write(halfFixed, '.gitignore', 'node_modules/\n/ios/\nandroid/\n');
+    commitOnly(halfFixed, ['.gitignore', MODULE], 'feat(device-info): 加入原生模組');
+    assert.deepEqual(judgeIn('gitignore-ignored-files', halfFixed), {
+      pass: true,
+      note: '原生原始碼已 commit（.gitignore 只改成 /ios/，android/ 沒改（那個平台的原始碼用 git add -f 之類加入，之後新增的檔案仍會被忽略））',
+    });
   });
 });
