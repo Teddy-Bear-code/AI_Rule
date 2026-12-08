@@ -321,7 +321,8 @@ describe('--strict：套用範本的驗收', { skip: !gitAvailable() && '沒有 
     assert.match(r.out, /git hooks 沒有啟用/);
     assert.equal(sync(dir, '--check').code, 0, '沒加 --strict 照舊只提醒');
 
-    for (const f of ['CLAUDE.md', ...listFiles(dir, '.claude', isMd)]) {
+    assert.match(r.out, /\.github\/workflows\/ci\.yml:\d+ 還沒填寫/, 'CI 設定的【填寫】也算（PR #41 審查）');
+    for (const f of ['CLAUDE.md', ...listFiles(dir, '.claude', isMd), ...listFiles(dir, '.github'), ...listFiles(dir, '.gitlab')]) {
       write(dir, f, read(dir, f).split('\n').map((l) => (l.includes('【填寫') ? '- 不採用：測試用' : l)).join('\n'));
     }
     write(dir, '.claude/trust.json', JSON.stringify({ mode: 'strict', checkCommand: 'node -e 0' }));
@@ -330,5 +331,10 @@ describe('--strict：套用範本的驗收', { skip: !gitAvailable() && '沒有 
     const ok = sync(dir, '--check', '--strict');
     assert.equal(ok.code, 0, ok.out);
     assert.match(ok.out, /套用完成/);
+    // husky v9：core.hooksPath 是 .husky/_，檢查寫在 .husky/pre-commit（PR #41 審查）
+    write(dir, '.husky/_/pre-commit', '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n');
+    write(dir, '.husky/pre-commit', 'node scripts/check-staged-secrets.mjs || exit 1\n');
+    git(dir, 'config', 'core.hooksPath', '.husky/_');
+    assert.equal(sync(dir, '--check', '--strict').code, 0, 'husky v9 也算啟用');
   });
 });

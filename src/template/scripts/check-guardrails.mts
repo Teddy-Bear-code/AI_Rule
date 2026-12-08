@@ -69,6 +69,7 @@ interface ProjectRules {
   code?: CodeRule[];
   codeDisable?: string[];
   commitTypes?: string[];
+  commitScopeAllow?: string[];
 }
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -341,6 +342,10 @@ function checkProjectRules() {
   // commit message 額外允許的 type（scripts/check-commit-msg.mjs）：小寫英文字母
   if (rules.commitTypes !== undefined && !(Array.isArray(rules.commitTypes) && rules.commitTypes.every((x) => typeof x === 'string' && /^[a-z]+$/.test(x)))) {
     problems.push(`project-rules.json 的 commitTypes 必須是小寫英文的字串陣列，例：["build", "ci"]，目前是 ${JSON.stringify(rules.commitTypes)}`);
+  }
+  // scope 可以是這些子專案目錄名稱（依功能切套件的 monorepo）
+  if (rules.commitScopeAllow !== undefined && !(Array.isArray(rules.commitScopeAllow) && rules.commitScopeAllow.every((x) => typeof x === 'string' && x.trim()))) {
+    problems.push(`project-rules.json 的 commitScopeAllow 必須是字串陣列，例：["order", "invoice"]，目前是 ${JSON.stringify(rules.commitScopeAllow)}`);
   }
   (rules.notSecret ?? []).forEach((rule, i) => {
     const label = `project-rules.json 的 notSecret[${i}]`;

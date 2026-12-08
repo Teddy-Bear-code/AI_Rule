@@ -36,14 +36,15 @@ describe('判斷', () => {
   });
 
   test('改到登入 / webhook / 付款的檔案 → 還要寫「身分驗證」；路徑只是含有這些字母不算', () => {
-    for (const f of ['src/routes/auth.ts', 'server/src/routes/login.ts', 'src/billing/notifications.ts', 'api/webhooks/stripe.ts', 'src/payment-service.ts']) {
+    // PR #41 審查：PascalCase / camelCase（AuthController、LoginPage、useAuth、stripeWebhook）、authentication、oauth2 也算
+    for (const f of ['src/routes/auth.ts', 'server/src/routes/login.ts', 'src/billing/notifications.ts', 'api/webhooks/stripe.ts', 'src/payment-service.ts', 'src/AuthController.ts', 'src/controllers/LoginController.java', 'web/src/pages/LoginPage.tsx', 'src/hooks/useAuth.ts', 'api/stripeWebhook.ts', 'src/authentication/jwt.strategy.ts', 'src/oauth2/callback.ts', 'src/OAuthButton.tsx']) {
       assert.match(missingReview('Cursor', [f], TREE, review())?.join() ?? '', /身分驗證/, f);
       assert.equal(missingReview('Cursor', [f], TREE, `${review()}
 - 身分驗證：驗證 ID Token 的簽章、iss、aud、exp`), null, f);
     }
     assert.equal(missingReview('Cursor', ['src/a.ts', 'src/routes/auth.ts'], TREE, `${review()}
 - Identity: verifies the webhook signature`), null);
-    for (const f of ['src/author.ts', 'src/oauthish/x.ts', 'docs/auth.md', 'src/tokenizer.ts']) assert.equal(missingReview('Cursor', [f, 'src/a.ts'], TREE, review()), null, f);
+    for (const f of ['src/author.ts', 'src/oauthish/x.ts', 'docs/auth.md', 'src/tokenizer.ts', 'src/Authorship.ts', 'src/loginHistory.md']) assert.equal(missingReview('Cursor', [f, 'src/a.ts'], TREE, review()), null, f);
   });
 
   test('只列面向名稱、沒寫內容 → 不通過', () => {

@@ -323,6 +323,12 @@ describe('git hooks 沒啟用的提醒（SessionStart、trust.mjs）', { skip: !
     write(dir, '.husky/pre-commit', 'npx lint-staged\nnode scripts/check-staged-secrets.mjs || exit 1\n');
     git(dir, 'config', 'core.hooksPath', '.husky');
     assert.equal(trust.gitHooksActive(dir), true);
+    // husky v9：core.hooksPath 是 .husky/_，裡面的 pre-commit 只是轉呼叫 .husky/pre-commit（PR #41 審查）
+    write(dir, '.husky/_/pre-commit', '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n');
+    git(dir, 'config', 'core.hooksPath', '.husky/_');
+    assert.equal(trust.gitHooksActive(dir), true);
+    write(dir, '.husky/pre-commit', 'npx lint-staged\n');
+    assert.equal(trust.gitHooksActive(dir), false, '.husky/pre-commit 沒呼叫範本的檢查就不算');
     const bare = makeEmptyDir(t);
     git(bare, 'init', '-q');
     assert.equal(trust.gitHooksActive(bare), null);
