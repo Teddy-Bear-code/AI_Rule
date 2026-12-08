@@ -239,6 +239,18 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
     }
   });
 
+  // PR #41 第三輪審查：trust.json 的說明還寫「空字串 ＝ 不跑」，跟上面的行為不符
+  test('trust.json 的說明：checkCommand 空字串的行為與 check 一致（L2 以上與全自動失敗、strict / L1 講明沒跑）', () => {
+    const notes: Record<string, string> = {
+      zh: JSON.parse(fs.readFileSync(path.join(TEMPLATE, '.claude', 'trust.json'), 'utf8'))['_說明'].find((n: string) => n.startsWith('checkCommand')),
+      en: JSON.parse(fs.readFileSync(path.join(TEMPLATE, '..', 'i18n', 'en', '.claude', 'trust.json'), 'utf8'))._notes.find((n: string) => n.startsWith('checkCommand')),
+    };
+    assert.doesNotMatch(notes.zh, /＝ 不跑/);
+    assert.match(notes.zh, /L2 以上與 auto 會讓 commit 與 CI 失敗[\s\S]*strict 與 L1 照常通過[\s\S]*沒有跑專案自己的測試/);
+    assert.doesNotMatch(notes.en, /= don't run/);
+    assert.match(notes.en, /L2 and above and auto make the commit and CI fail[\s\S]*strict and L1 still pass[\s\S]*tests did not run/);
+  });
+
   test('check：相依還沒裝（有 package.json、沒有 node_modules）→ 嚴謹模式提醒並略過；L2 以上照樣擋', (t) => {
     const dir = repo(t);
     write(dir, 'package.json', '{ "name": "x", "private": true }');

@@ -42,6 +42,13 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Fixed
 
+- **commit message 檢查與身分驗證的漏洞**（起因：PR #41 第三輪獨立審查的 NOTES，6 項都驗證屬實）：
+  - cherry-pick / revert 進行中（`CHERRY_PICK_HEAD`、`REVERT_HEAD`）與 `merge --squash` 之後（`SQUASH_MSG`）也不檢查 commit 大小：同 merge，暫存的是原本 commit 或整個分支的檔案，拆不了。squash 預設的「Squashed commit of the following:」照樣要改成 `type(scope): 主旨`
+  - 內容沒變的改名（0 行增刪）不算進 40 個檔案的上限：搬目錄的 commit 原本被當成過大
+  - `git commit -v`：scissors 線（`# ------------------------ >8 ------------------------`）以下的 diff 不算 message（diff 不是 `#` 開頭，staged 的程式有 AI 署名的字樣就被擋、diff 裡的 `不拆：` 被當成原因）。主旨與「不拆：原因」只看線以上；AI 署名只略過 diff 行，線以下其他的行照樣檢查（`-m` / `-F` 不經編輯器時 git 不會去掉線以下的內容，把署名藏在自己寫的 scissors 線下面照擋）
+  - 身分驗證的路徑關鍵字補上 `authz`、`authn`、`sign_in`、`nextauth`（Next.js 的 `[...nextauth]`、`(auth)` 路由目錄也認得）、`jwt`、`passport`、`oidc`、`session`。`session` 多半是登入狀態（`session.ts`、`useSession`）；聊天、練習這類 session 會誤判，代價是多寫一行說明為什麼不需要
+  - 說明過時：`trust.json` 的 checkCommand 說明改成現在的行為（空字串在 L2 以上與全自動會讓 commit 與 CI 失敗，strict / L1 講明沒跑專案測試）；`scripts/git-hooks/commit-msg` 的註解補上格式與大小檢查
+
 - **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋 PowerShell `Select-String` 的搜尋字串**：`Select-String -Path src\*.ts -Pattern 'process\.env'`（找程式碼哪裡直接讀環境變數）會被當成讀 `.env` 擋下
   - 起因：已套用範本的專案回報（v1.29.0）；`claude -p`（haiku）在套用範本的沙盒重現，PowerShell 工具 1/1 誤擋。回報裡寫的 `git grep -E 'process\.env'` 在 Bash 與 PowerShell 工具都沒有重現（本來就放行）
   - 原因：`'process\.env'` 在 PowerShell 也是合法路徑（`process` 資料夾裡的 `.env`），原本 `Select-String` 不分參數，只要出現就擋

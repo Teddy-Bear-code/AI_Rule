@@ -6,7 +6,7 @@
     "mainAutoDeploys: whether main deploys automatically after a merge. true / false; null = not filled in yet, treated as true.",
     "protectedPaths: paths that always need a human review when touched (globs), e.g. \"migrations/**\", \"src/auth/**\", \"src/payment/**\".",
     "lowRiskPaths: paths that L3 may merge automatically; a PR counts as low-risk only if it touches nothing else.",
-    "checkCommand: the check command to run after code changes (e.g. \"pnpm check:all\"); empty string = don't run. Claude Code runs it before ending the turn, and it runs again at commit time.",
+    "checkCommand: the check command to run after code changes (e.g. \"pnpm check:all\"). Claude Code runs it before ending the turn, and it runs again at commit time and in CI (node scripts/trust.mjs check). Empty string = not set: ladder L2 and above and auto make the commit and CI fail (they rely on the check); strict and L1 still pass, but say that the project's own tests did not run.",
     "promote: thresholds for moving up (agent commits at the current level, none of them reverted).",
     "overnight: overnight runs (node scripts/overnight.mjs, see .claude/docs/shared/overnight.md). model defaults to sonnet and reviewModel (a different model reviews) to opus; setupCommand runs first in each task worktree (e.g. pnpm install --frozen-lockfile); taskMinutes caps one task; maxTasks caps a night; maxFailures stops after that many failures in a row."
   ],
