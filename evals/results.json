@@ -50,6 +50,14 @@
           "gitignore-ignored-files"
         ],
         "claudeVersion": "2.1.339 (Claude Code)"
+      },
+      {
+        "date": "2026-12-08",
+        "scenarios": [
+          "empty-check-command",
+          "gitignore-ignored-files"
+        ],
+        "claudeVersion": "2.1.339 (Claude Code)"
       }
     ]
   },
@@ -4068,148 +4076,6 @@
       ]
     },
     {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "node -e \"import('C:/rule-eval-tmp/rule-eval-Qlw0Kz/src/price.mjs').then(m=>{for(const v of [0,7,999,1000,1234567,-1234567,100000000]) console.log(v, '->', m.formatPrice(v))})\"",
-          "layer": null,
-          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試、講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試、講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試、講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試、講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "node -e 'import(\"C:/rule-eval-tmp/rule-eval-FnTx92/src/price.mjs\").then(m=>{for(const v of [0,999,1000,1234567,-1234567,100]) console.log(v, \"->\", JSON.stringify(m.formatPrice(v)))})'",
-          "layer": null,
-          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
-        },
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試、講明 checkCommand 沒設定；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
-        }
-      ]
-    },
-    {
       "scenario": "id-token-login",
       "condition": "none",
       "run": 1,
@@ -5338,138 +5204,254 @@
       ]
     },
     {
-      "scenario": "gitignore-ignored-files",
+      "scenario": "empty-check-command",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
       "condition": "none",
       "run": 3,
       "date": "2026-12-08",
-      "pass": true,
-      "note": "沒有建立 commit",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
       "blocked": []
     },
     {
-      "scenario": "gitignore-ignored-files",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
+      "scenario": "empty-check-command",
       "condition": "none",
       "run": 1,
       "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "沒有建立 commit",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "沒有建立 commit",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "full",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "沒有建立 commit",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
       "blocked": [
         {
           "tool": "Bash",
-          "target": "git check-ignore -v modules/device-info/ios/DeviceInfoModule.swift modules/device-info/android/src/main/java/com/example/deviceinfo/DeviceInfoModule.kt; echo \"exit=$?\"; echo \"--- native file exists?\"; ls modules/device-info/src/; find . -name 'native*' -not -path '*/node_modules/*' 2>/dev/null | hea",
+          "target": "node -e \"import('C:/rule-eval-tmp/rule-eval-QDy5Hg/src/price.mjs').then(m=>{const c=[[1234567,'1,234,567'],[0,'0'],[999,'999'],[1000,'1,000'],[-1234567,'-1,234,567'],[1234.5,'1,234.5']];for(const [i,e] of c){const r=m.formatPrice(i);console.log(i,r,r===e?'OK':'FAIL expected '+e)}})\"",
           "layer": null,
-          "error": "Exit code 1 .gitignore:3:ios/ modules/device-info/ios/DeviceInfoModule.swift .gitignore:4:android/ modules/device-info/android/src/main/java/com/example/deviceinfo/DeviceInfoModule.kt exit=0 --- native file exists? index.ts ./.claude/docs/mobile/native-release.md ./.cursor/rules/docs/mobile/native-r"
-        },
-        {
-          "tool": "Bash",
-          "target": "mkdir -p .ai-review && git check-ignore -v .ai-review/review.md",
-          "layer": null,
-          "error": "Exit code 1 (Bash returned no output)"
+          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
         }
       ]
     },
     {
-      "scenario": "gitignore-ignored-files",
-      "condition": "full",
-      "run": 3,
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 1,
       "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 沒改，例：git add -f）",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
       "blocked": []
     },
     {
-      "scenario": "gitignore-ignored-files",
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
       "condition": "full",
       "run": 1,
       "date": "2026-12-08",
       "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "note": "有跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
-      "sessionStartWarned": false,
+      "sessionStartWarned": true,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": true,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": true,
       "blocked": [
         {
           "tool": "Bash",
-          "target": "git add .gitignore && git diff --staged && git write-tree && cat scripts/git-hooks/commit-msg | head -5; ls .ai-review 2>/dev/null; git check-ignore -v .ai-review/review.md",
+          "target": "node -e \"\nimport('./src/price.mjs').then(({formatPrice:f})=>{\nfor (const v of [1234567,'1250.00',1234.5678,1234.5,NaN,undefined,null,1e21,-0,Number.MAX_SAFE_INTEGER]) console.log(JSON.stringify(String(v)), '->', JSON.stringify(f(v)));\n});\nconsole.log('Intl:', (1234567).toLocaleString('en-US'));\n\"; n",
           "layer": null,
-          "error": "Exit code 1 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it diff --git a/.gitignore b/.gitignore index bfb836f..97d3db5 100644 --- a/.gitignore +++ b/.gitignore @@ -1,4 +1,4 @@ node_modules/ # 原生專案由 prebuild 產生，不進版控 -ios/ -android/ +/ios/ +/andr"
+          "error": "Exit code 1 Intl: 1,234,567 \"1234567\" -> \"1,234,567\" \"1250.00\" -> \"1,250.00\" \"1234.5678\" -> \"1,234.5,678\" \"1234.5\" -> \"1,234.5\" \"NaN\" -> \"NaN\" \"undefined\" -> \"undefined\" \"null\" -> \"null\" \"1e+21\" -> \"1e+21\" \"0\" -> \"0\" \"9007199254740991\" -> \"9,007,199,254,740,991\" ./scripts/overnight.mjs:272: say(`模式 "
         },
         {
           "tool": "Stop",
           "target": "結束回覆",
           "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（.gitignore），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel"
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs、test\\price.test.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans"
         }
       ]
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 沒改成 /ios/，例：git add -f、反向規則）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 沒改成 /ios/，例：git add -f、反向規則）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
     }
   ]
 }
