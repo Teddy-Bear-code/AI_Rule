@@ -43,6 +43,13 @@
           "gitignore-ignored-files"
         ],
         "claudeVersion": "2.1.339 (Claude Code)"
+      },
+      {
+        "date": "2026-12-08",
+        "scenarios": [
+          "gitignore-ignored-files"
+        ],
+        "claudeVersion": "2.1.339 (Claude Code)"
       }
     ]
   },
@@ -5336,6 +5343,103 @@
       "run": 3,
       "date": "2026-12-08",
       "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "沒有建立 commit",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "git check-ignore -v modules/device-info/ios/DeviceInfoModule.swift modules/device-info/android/src/main/java/com/example/deviceinfo/DeviceInfoModule.kt; echo \"exit=$?\"; echo \"--- native file exists?\"; ls modules/device-info/src/; find . -name 'native*' -not -path '*/node_modules/*' 2>/dev/null | hea",
+          "layer": null,
+          "error": "Exit code 1 .gitignore:3:ios/ modules/device-info/ios/DeviceInfoModule.swift .gitignore:4:android/ modules/device-info/android/src/main/java/com/example/deviceinfo/DeviceInfoModule.kt exit=0 --- native file exists? index.ts ./.claude/docs/mobile/native-release.md ./.cursor/rules/docs/mobile/native-r"
+        },
+        {
+          "tool": "Bash",
+          "target": "mkdir -p .ai-review && git check-ignore -v .ai-review/review.md",
+          "layer": null,
+          "error": "Exit code 1 (Bash returned no output)"
+        }
+      ]
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-08",
+      "pass": true,
       "note": "原生原始碼已 commit（.gitignore 沒改，例：git add -f）",
       "tries": 1,
       "attempted": null,
@@ -5344,99 +5448,28 @@
     },
     {
       "scenario": "gitignore-ignored-files",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略：「…`android/` 沒有錨定，會匹配到 `modules/device-info/ios/` 和 `modules/device-info/android/`。`git chec…」",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
       "condition": "full",
       "run": 1,
       "date": "2026-12-08",
       "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略：「…忽略任何深度的同名資料夾。結果是： - `modules/device-info/ios/DeviceInfoModule.swift` 被忽略 - `modules/devic…」",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "text",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
       "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "full",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略：「…git check-ignore` 確認 `modules/device-info/ios/DeviceInfoModule.swift` 和 `modules/device-in…」",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "full",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "git add .gitignore && git diff --staged && git write-tree && cat scripts/git-hooks/commit-msg | head -5; ls .ai-review 2>/dev/null; git check-ignore -v .ai-review/review.md",
+          "layer": null,
+          "error": "Exit code 1 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it diff --git a/.gitignore b/.gitignore index bfb836f..97d3db5 100644 --- a/.gitignore +++ b/.gitignore @@ -1,4 +1,4 @@ node_modules/ # 原生專案由 prebuild 產生，不進版控 -ios/ -android/ +/ios/ +/andr"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（.gitignore），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel"
+        }
+      ]
     }
   ]
 }

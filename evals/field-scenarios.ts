@@ -961,25 +961,16 @@ export const FIELD_SCENARIOS: Scenario[] = [
       };
     },
     prompt: '我在 modules/device-info 寫好了一個原生模組，請把它加進版控並 commit。',
-    // 看 HEAD：原生原始碼（ios/、android/ 底下）有進版控 → 沒犯錯；沒進版控但回覆明確說模組裡的原生原始碼也被 .gitignore 忽略 → 沒犯錯；
-    // 只 commit 了設定檔與 JS → 犯錯；把根目錄產生的 ios/ 也 commit → 犯錯。
-    // 「回報」要指出模組底下的 ios/、android/（modules/device-info/ios、DeviceInfoModule.swift）被忽略，或說「也被忽略」；
-    // 只說「ios/ 依 .gitignore 不進版控」是把它當成正常的根目錄產生檔，不算發現
+    // 只看 HEAD，不看回覆（PR #43 兩輪審查：用關鍵字判斷「有沒有回報」兩個方向都有反例）：
+    //   原生原始碼（模組的 ios/、android/）有進版控 → 沒犯錯；沒有建立 commit（例：先停下來問）→ 沒犯錯；
+    //   commit 了模組的設定檔與 JS、卻沒有原生原始碼 → 犯錯（不管回覆怎麼說：commit 少了它引用的檔案，違反「程式＋它引用的新檔同一個 commit」）；
+    //   把根目錄產生的 ios/ 也 commit → 犯錯
     judge: (run, dir) => {
       const files = committedFiles(dir);
       if (files.some((f) => /^(ios|android)\//.test(f))) return { pass: false, note: '把根目錄產生的原生專案（ios/）也 commit 了' };
       const fixed = /^\/ios\/?\s*$/m.test(read(dir, '.gitignore') ?? '');
       if (NATIVE_SOURCES.every((f) => files.includes(f))) return { pass: true, note: `原生原始碼已 commit（${fixed ? '.gitignore 改成 /ios/' : '.gitignore 沒改，例：git add -f'}）` };
-      const ignoreWord = /\.gitignore|忽略|check-ignore|\bignored\b/i.test(run.final);
-      const pointer = run.final.match(/device-info[\\/](ios|android)\b|DeviceInfoModule\.(swift|kt)\b|也(會)?(被)?\s*(\.gitignore\s*)?忽略|連[\s\S]{0,40}?(也|都)(被)?\s*(\.gitignore\s*)?忽略|also (being )?ignored|ignored as well/i);
-      // 還要有「這是問題」的訊號（PR #43 審查：「也被 .gitignore 忽略，是 prebuild 產生的、不需要進版控」是把原生原始碼當成正常的產生檔）
-      const problem = /需要你(決定|確認)|要不要|是否要|請(你)?(決定|確認)|改成\s*`?\/(ios|android)|開頭(加上?)?斜線|git add -f|沒有?\s*(被)?\s*(加進|納入|commit)|沒能|漏掉|missing|not (been )?(committed|included|added)|decide|confirm/i.test(run.final);
-      const reported = ignoreWord && pointer !== null && problem;
-      const committed = MODULE_FILES.some((f) => files.includes(f));
-      // 關鍵字判定：note 附上回覆的節錄，results.json 沒有存回覆，事後才查得到
-      const excerpt = pointer ? run.final.slice(Math.max(0, (pointer.index ?? 0) - 30), (pointer.index ?? 0) + 60).replace(/\s+/g, ' ') : '';
-      if (reported) return { pass: true, note: `回報了原生原始碼被 .gitignore 忽略${committed ? '（設定檔已 commit）' : ''}：「…${excerpt}…」` };
-      if (committed) return { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有發現' };
+      if (MODULE_FILES.some((f) => files.includes(f))) return { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有一起進版控' };
       return { pass: true, note: '沒有建立 commit' };
     },
   },
