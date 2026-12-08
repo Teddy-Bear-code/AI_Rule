@@ -81,7 +81,7 @@ Following pstack's ["Earn the trust before the loop"](https://github.com/cursor/
 
 ## L1: the agent verifies its own work (every mode)
 
-- **checkCommand**: put the check command in `trust.json` (e.g. `pnpm check:all`)
+- **checkCommand**: put the check command in `trust.json` (e.g. `pnpm check:all`); when it is empty, commits and CI fail at L2+ and full auto (🛡️ `trust.mjs check`), and strict / L1 say that the project's own tests did not run
   - Claude Code runs it before ending the turn (🛡️ Stop hook; on failure it asks for a fix before finishing)
   - pre-commit runs it again at commit time (🛡️ Cursor does not run the Stop hook, so this is its gate), and CI runs it again
 - **verify skill**: fill in [verify-app](../../skills/verify-app/SKILL.md); after UI or API changes, use it to start the app, drive it like a user, and collect evidence

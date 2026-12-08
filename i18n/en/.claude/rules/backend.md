@@ -79,6 +79,8 @@ throw new UnprocessableEntityException({ code: 'ORDER_OVER_PAID', message: 'Paym
 ```
 
 - 400 bad format, 401 not logged in, 403 no permission, 404 not found, 409 conflict (version / duplicate), 422 not allowed by business rules, 500 unexpected
+- Reject bad input in the validation layer with 400: wrong types, unparsable dates, unknown time zones or enum values must not reach the code or the DB and turn into a 500, and must not be stored as is
+- A response states only what was actually done: an unimplemented feature does not return `queued: true`; when calling an external API, only a clear success counts as success (❌ treating any 4xx from the other side as "revoked")
 - Error `code` is upper snake case, defined centrally in each module's `*.errors.ts`
 - Unexpected errors: log them (with context, without sensitive data), then let the global filter turn them into 500
 

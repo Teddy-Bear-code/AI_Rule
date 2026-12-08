@@ -62,6 +62,8 @@ Aspect checks catch design problems but miss details hidden in a single line; do
 | API | request / response, DTO, Swagger, and generated frontend types agree; error responses are documented |
 | Screens | loading, disabled (with the reason), error messages, empty state |
 | Permissions, data scope | the backend checks it; a lookup by id includes the tenant / user condition |
+| Login, webhooks, payments | **How the caller is verified**: check the ID Token's signature, issuer, audience and expiry; verify the webhook signature or confirm with the source, and don't trust a user id in the body; add a line "Identity:" to the review record (🛡️ blocked by `check-review.mjs` when an agent commits) |
+| Tightening validation, fixing a bug | **Test what must still pass**: list inputs that were valid and would now be rejected, and write them as tests; when an update API applies the new rule, existing data (values in the old format) must not make unrelated edits fail; after the fix, confirm the flows that worked still work (in a real project, the fixes themselves brought in new problems) |
 | Database | the migration can be rolled back, indexes exist, it won't lock tables on large data |
 
 ## 6 review aspects

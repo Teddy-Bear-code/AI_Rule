@@ -3,7 +3,7 @@ description: "docs/plan 計畫文件撰寫規則"
 globs: docs/plan/**
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/plan-docs.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:f840fc548b36 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/plan-docs.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:42343c42c94b -->
 
 # Plan Document Rules
 
@@ -84,6 +84,6 @@ T1 … Tn（每個 F 至少對應一個 T）
 - **SQL / 欄位名要對得上**：寫到既有資料表先查實際 schema（migration 或 DB）
 - **用人看得懂的資料**：測試案例用真實單號、客戶名稱等，不只丟 UUID
 - 「比照某模組」時只搬明確需要的，不整套照抄欄位 / 狀態機
-- **有新畫面**：前端第一個任務是「做至少 3 種 mockup → 使用者選定」，最後一個任務是刪除 mockup
+- **有新畫面**：前端第一個任務是「做至少 3 種 mockup → 使用者選定」（計畫文件記下做了幾種、選了哪個、日期），最後一個任務是刪除 mockup
 - **檔案行數**：會改到的檔案先量行數與函式長度，超標的排進拆檔章節一次列齊
 - 計畫文件不受檔案行數限制

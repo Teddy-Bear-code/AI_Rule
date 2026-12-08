@@ -30,8 +30,8 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 ## Git
 
 - Branch：`main`（可上線）、`feat/*`、`fix/*`、`docs/*`、`chore/*`
-- Commit message 用 Conventional Commits：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:`
-- **scope 寫「功能」不寫「目錄」**：✅ `feat(order):`、`fix(ci):` ❌ `feat(frontend):`、`fix(backend):`
+- Commit message 用 Conventional Commits：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:`（🛡️ type、冒號後的空格、主旨的 BOM 由 commit-msg hook 擋；程式超過 40 個檔案或 5000 行要在內文寫「不拆：原因」）
+- **scope 寫「功能」不寫「目錄」**：✅ `feat(order):`、`fix(ci):` ❌ `feat(frontend):`、`fix(backend):`（🛡️ 子專案目錄名稱由 commit-msg hook 擋）
 - 內文用繁體中文，寫「做了什麼」與「為什麼」
 - **每個 commit 都要能單獨 `git revert`**：程式＋它引用的新檔、DTO＋產生的型別、migration＋對應文件放同一個；不同功能、部署腳本、規則文件、純刪死碼分開。細節見 [commit-split.md](../docs/shared/commit-split.md)
 - `git add` 逐一指定檔案，不用 `git add -A` / `git add .`（避免帶進 mockup、暫存檔）
@@ -65,8 +65,8 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 ## 時間、日期、金額（CRITICAL）
 
 詳見 [money-and-time.md](../docs/shared/money-and-time.md)。底線：
-- 金額：DB `numeric(18,2)`、API **字串**（`"1250.00"`）、運算用 decimal 函式庫；不能裝套件時用整數最小單位（分）加 `BigInt`
-- 業務日期：DB `date`、API `YYYY-MM-DD`；時間點：DB `timestamptz`、API ISO 8601
+- 金額：DB `numeric(18,2)`（SQLite / D1 沒有這種型別 → 整數最小單位）、API **字串**（`"1250.00"`）、運算用 decimal 函式庫；不能裝套件時用整數最小單位（分）加 `BigInt`
+- 業務日期：DB `date`、API `YYYY-MM-DD`；時間點：DB `timestamptz`（SQLite / D1 → UTC 的 ISO 8601 字串）、API ISO 8601
 - 「今天」以業務時區計算（【填寫：預設 `Asia/Taipei`】），一律用共用 helper
 - ❌ `parseFloat(amount)` / `Number(amount)` 後做加減乘除
 - ❌ `new Date().toISOString().slice(0, 10)` 當成「今天」（台灣 00:00–07:59 會變昨天）

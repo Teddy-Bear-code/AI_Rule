@@ -81,7 +81,7 @@ node scripts/trust.mjs strict          # 回到嚴謹模式
 
 ## L1：agent 自己驗證（所有模式）
 
-- **checkCommand**：在 `trust.json` 填上檢查指令（例 `pnpm check:all`）
+- **checkCommand**：在 `trust.json` 填上檢查指令（例 `pnpm check:all`）；沒填時 L2 以上與全自動的 commit、CI 一律失敗（🛡️ `trust.mjs check`），strict / L1 會講明「沒有跑專案自己的測試」
   - Claude Code 在回合結束前跑（🛡️ Stop hook，失敗就要求修好再結束）
   - commit 時 pre-commit 再跑一次（🛡️ Cursor 不會執行 Stop hook，這裡是它的關卡），CI 再跑一次
 - **verify skill**：填好 [verify-app](../../skills/verify-app/SKILL.md)，改 UI 或 API 後用它啟動 app、像使用者一樣操作、收集證據

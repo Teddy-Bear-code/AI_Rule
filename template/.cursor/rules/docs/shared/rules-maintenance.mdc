@@ -3,7 +3,7 @@ description: "詳細指南：規則維護（Context Engineering）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:de6a8bc31013 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/rules-maintenance.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:7c1b73390cbb -->
 
 # 規則維護（Context Engineering）
 
@@ -53,6 +53,12 @@ alwaysApply: false
 3. 在 `CLAUDE.md` 的「高風險功能必讀」或「規則檔導覽」加入口
 4. 跑 `node scripts/sync-cursor-rules.mjs`
 5. 規則文件獨立一個 `docs(rules)` commit
+
+## 不適用的規則與待填寫的佔位文字
+
+- 整份用不到（技術棧不同，例：沒有 NestJS 就刪 `gotchas/nestjs.md`）→ 刪掉，跑同步會一起移除 `.cursor/` 的產生檔
+- 檔案要留，但某一節或某個待填寫的佔位文字這個專案決定不採用 → 改寫成「不採用：<原因>（YYYY-MM-DD 使用者決定）」，不要留著佔位文字或直接刪掉那一節：之後分得出「忘了做」與「決定不做」
+- 套用範本、或補完一批佔位文字之後：`node scripts/sync-cursor-rules.mjs --check --strict` 通過才算完成（🛡️ 佔位文字沒填完、`checkCommand` 沒設、git hooks 沒啟用就失敗）；不以 AI 回報「完成」為準
 
 ## 什麼時候寫成 skill
 
