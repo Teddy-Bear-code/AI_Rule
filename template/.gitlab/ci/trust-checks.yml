@@ -1,5 +1,5 @@
 # GitLab CI：每個 MR 都跑範本的檢查。信任階梯 L3 / 全自動的 auto-merge 要等 pipeline 通過（見 .claude/docs/shared/trust-ladder.md）。
-# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑。
+# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑；沒設定時綠燈也會加 warning「沒有跑專案自己的測試」，信任模式 L2 以上 / 全自動直接失敗。
 # 啟用：在專案的 .gitlab-ci.yml 加上下面兩行（已經有 include 就加在裡面）：
 #   include:
 #     - local: .gitlab/ci/trust-checks.yml

@@ -4,7 +4,8 @@
     "guard: commands that must ask first; secret: secret patterns that must not appear on the command line; notSecret: ordinary setting variable names that were blocked by mistake. Follow the format in _examples; every field is required.",
     "pattern is a regular expression (case-insensitive); write backslashes twice. Put commands that should be caught in ask / deny, and similar everyday commands that should not be caught in allow, at least 1 of each.",
     "guardMode: follow (default) = a plain git commit no longer asks when Claude Code is in auto mode; strict = always ask.",
-    "code: code checks at commit time (bad / good examples required); codeDisable: turn off built-in rules that do not fit (build-artifacts, cors-wildcard, tar-extractall, runtime-pip-install, yaml-unsafe-load). See .claude/docs/shared/code-checks.md."
+    "code: code checks at commit time (bad / good examples required); codeDisable: turn off built-in rules that do not fit (build-artifacts, cors-wildcard, tar-extractall, runtime-pip-install, yaml-unsafe-load). See .claude/docs/shared/code-checks.md.",
+    "commitTypes: extra commit message types to allow (by default only feat / fix / refactor / docs / chore / test / perf, enforced by scripts/check-commit-msg.mjs), e.g. [\"build\"]; adding one is the user's decision."
   ],
   "_examples": {
     "guard": [

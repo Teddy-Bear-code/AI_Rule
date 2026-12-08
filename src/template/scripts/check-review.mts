@@ -12,7 +12,9 @@
  *   - 只改文件（.md 等）不檢查
  *   - 審查紀錄放在 .ai-review/review.md（資料夾裡自動放 .gitignore，不會被 commit）：
  *     第一行 tree: <git write-tree 的結果>，staged 的內容一改就對不上，要重新審查；6 個面向每一項都要寫內容
+ *   - 改到登入、webhook、付款相關的檔案（IDENTITY_PATHS）→ 多要求一行「身分驗證：」（怎麼確認對方是誰）
  *   - 只檢查格式，審查是不是認真做看不出來；結果要在回覆裡貼給使用者，由使用者判斷
+ *   - --archive（post-commit 呼叫）：把 tree 與 HEAD 相同的紀錄另存成 .ai-review/history/<commit>.md，事後查得到每個 commit 審查過什麼
  *   - 為什麼不放 .git/：Claude Code 的 acceptEdits 模式會拒絕寫入 .git/（2026-12-01 實測）
  */
 import { spawnSync } from 'node:child_process';
@@ -46,15 +48,40 @@ const hasAspect = (text: string, re: RegExp) =>
     return Boolean(m && re.test(m[1]) && content.length >= 2 && !/^<.*>$/.test(content));
   });
 
+// 登入、webhook、付款相關的檔案：路徑裡有這些字（前後是 / _ . - 或開頭結尾）
+// 起因：2026-12-08 已套用範本的專案，登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到
+export const IDENTITY_PATHS = /(^|[/_.-])(auth|login|signin|sign-in|oauth|sso|webhooks?|billing|payments?|subscriptions?|checkout)([/_.-]|$)/i;
+export const IDENTITY = ['身分驗證 / Identity', /身分驗證|identity/i] as [string, RegExp];
+
 export function missingReview(agent: string | null, staged: string[], tree: string, record: string | null): string[] | null {
-  if (!agent || !staged.some((f) => !DOCS.test(f))) return null;
+  const code = staged.filter((f) => !DOCS.test(f));
+  if (!agent || !code.length) return null;
   if (record === null) return ['沒有審查紀錄 / no review record'];
   const problems: string[] = [];
   const recorded = record.match(/^\s*tree:\s*([0-9a-f]+)/m)?.[1];
   if (recorded !== tree) problems.push(`審查紀錄的 tree 是 ${recorded ?? '（沒寫）'}，現在 staged 的內容是 ${tree}：內容改過了，要重新審查 / the staged content changed since the review`);
   const missing = ASPECTS.filter(([, re]) => !hasAspect(record, re)).map(([name]) => name);
   if (missing.length) problems.push(`缺少這些面向的內容 / missing: ${missing.join('、')}`);
+  const risky = code.filter((f) => IDENTITY_PATHS.test(f));
+  if (risky.length && !hasAspect(record, IDENTITY[1])) {
+    problems.push(`改到登入 / webhook / 付款相關的檔案（${risky.slice(0, 3).join('、')}），要多寫一行「- 身分驗證：」：怎麼確認對方是誰（簽章、發行者、audience、期限、來源），對照後端規則的必讀文件；不是對外入口就寫為什麼不需要 / touches login, webhook or payment files: add "- Identity:" saying how the caller is verified`);
+  }
   return problems.length ? problems : null;
+}
+
+/**
+ * post-commit：把這次的審查紀錄另存成 .ai-review/history/<commit>.md（review.md 下一次就被覆蓋，事後查不到哪個 commit 審查過什麼）。
+ * 只存 tree 與這個 commit 相同的紀錄；還是不進版控，換一台電腦看不到
+ */
+export function archiveReview(root: string, head: string, headTree: string): string | null {
+  const file = path.join(root, RECORD);
+  if (!head || !fs.existsSync(file)) return null;
+  const record = fs.readFileSync(file, 'utf8');
+  if (record.match(/^\s*tree:\s*([0-9a-f]+)/m)?.[1] !== headTree) return null;
+  const dest = path.join(path.dirname(file), 'history', `${head}.md`);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, record);
+  return dest;
 }
 
 function isMain(): boolean {
@@ -67,7 +94,15 @@ function isMain(): boolean {
   }
 }
 
-if (isMain()) {
+if (isMain() && process.argv.includes('--archive')) {
+  // post-commit 呼叫：出錯也不影響 commit
+  try {
+    const root = git(['rev-parse', '--show-toplevel']).trim() || process.cwd();
+    archiveReview(root, git(['rev-parse', 'HEAD']).trim(), git(['rev-parse', 'HEAD^{tree}']).trim());
+  } catch {
+    // 忽略
+  }
+} else if (isMain()) {
   const agent = process.env.CLAUDECODE ? 'Claude Code' : process.env.CURSOR_AGENT ? 'Cursor' : null;
   const staged = git(['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
   const tree = agent ? git(['write-tree']).trim() : '';

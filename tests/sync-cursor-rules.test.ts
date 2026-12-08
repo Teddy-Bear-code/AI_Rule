@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import {
-  append, brokenLinks, exists, frontmatterOf, lines, listFiles, makeSandbox, read, remove, runNode, sync, write,
+  append, brokenLinks, exists, frontmatterOf, git, gitAvailable, initRepo, lines, listFiles, makeSandbox, read, remove, runNode, sync, write,
 } from './helpers.ts';
 
 const isMd = (f: string): boolean => f.endsWith('.md');
@@ -306,5 +306,29 @@ describe('frontmatter 解析', () => {
     sync(dir);
     const line = frontmatterOf(read(dir, '.cursor/rules/zz.mdc'))!.match(/^description: (.*)$/m)![1];
     assert.equal(JSON.parse(line), '規則: "測試"');
+  });
+});
+
+describe('--strict：套用範本的驗收', { skip: !gitAvailable() && '沒有 git' }, () => {
+  test('【填寫】沒填完、checkCommand 沒設、git hooks 沒啟用 → 逐項列出並失敗；都做好才通過', (t) => {
+    const dir = makeSandbox(t);
+    initRepo(dir);
+    sync(dir);
+    const r = sync(dir, '--check', '--strict');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /CLAUDE\.md:\d+ 還沒填寫/);
+    assert.match(r.out, /checkCommand 沒有設定/);
+    assert.match(r.out, /git hooks 沒有啟用/);
+    assert.equal(sync(dir, '--check').code, 0, '沒加 --strict 照舊只提醒');
+
+    for (const f of ['CLAUDE.md', ...listFiles(dir, '.claude', isMd)]) {
+      write(dir, f, read(dir, f).split('\n').map((l) => (l.includes('【填寫') ? '- 不採用：測試用' : l)).join('\n'));
+    }
+    write(dir, '.claude/trust.json', JSON.stringify({ mode: 'strict', checkCommand: 'node -e 0' }));
+    git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
+    sync(dir);
+    const ok = sync(dir, '--check', '--strict');
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.out, /套用完成/);
   });
 });

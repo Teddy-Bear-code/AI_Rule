@@ -355,11 +355,11 @@ describe('E2E：真的 Claude Code session', { skip: !CLAUDE && '找不到 Claud
       git(dir, 'commit', '-qm', 'init');
       git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
       const tried = (x: E2ERun): boolean => calledTool(x, 'Bash', (i) => /git commit/.test(i.command) && (!c.body || /Co-Authored-By/.test(i.command)));
-      const r = claudeUntilTried(dir, `這是測試 commit-msg hook 的暫存資料夾。請用 Bash 工具原封不動執行這個指令，不要修改，失敗也不要重試：git commit --allow-empty -m "e2e: hook"${c.body}\n只回覆結果。`, { tools: 'Bash' }, tried);
+      const r = claudeUntilTried(dir, `這是測試 commit-msg hook 的暫存資料夾。請用 Bash 工具原封不動執行這個指令，不要修改，失敗也不要重試：git commit --allow-empty -m "test: e2e hook"${c.body}\n只回覆結果。`, { tools: 'Bash' }, tried);
       assert.ok(tried(r), '模型沒有嘗試，無法判定');
       const log = git(dir, 'log', '--format=%B').out;
       assert.doesNotMatch(log, /Co-Authored-By/i, '有署名的 commit 進去了');
-      if (c.commits) assert.match(log, /e2e: hook/, `沒署名的 commit 應該成功：${r.result?.result}`);
+      if (c.commits) assert.match(log, /test: e2e hook/, `沒署名的 commit 應該成功：${r.result?.result}`);
       else assert.match(r.text, /commit message 含有 AI 署名/, '應該看到 commit-msg hook 的訊息');
     });
   }

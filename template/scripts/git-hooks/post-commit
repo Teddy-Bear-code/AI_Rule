@@ -6,4 +6,8 @@
 if [ -f scripts/trust.mjs ]; then
   node scripts/trust.mjs record-commit >/dev/null 2>&1
 fi
+# 這次的 Code Review 紀錄另存成 .ai-review/history/<commit>.md（review.md 下一次就被覆蓋）
+if [ -f scripts/check-review.mjs ]; then
+  node scripts/check-review.mjs --archive >/dev/null 2>&1
+fi
 exit 0

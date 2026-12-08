@@ -182,7 +182,7 @@ describe('pre-commit 會跑自我檢查', { skip: !gitAvailable() && '沒有 git
     git(dir, 'init', '-q');
     for (const [k, v] of [['user.name', 't'], ['user.email', 't@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', 'scripts/git-hooks']]) git(dir, 'config', k, v);
     git(dir, 'add', '-A');
-    assert.equal(git(dir, 'commit', '-qm', 'init').code, 0);
+    assert.equal(git(dir, 'commit', '-qm', 'chore: init').code, 0);
     return dir;
   };
 
@@ -191,19 +191,19 @@ describe('pre-commit 會跑自我檢查', { skip: !gitAvailable() && '沒有 git
     const good = read(dir, GUARD);
     write(dir, GUARD, good.replace('const SHELL_RULES = [', 'const SHELL_RULES = [ {'));
     git(dir, 'add', '-A');
-    const r = git(dir, 'commit', '-qm', 'x');
+    const r = git(dir, 'commit', '-qm', 'chore: x');
     assert.notEqual(r.code, 0);
     assert.match(r.out, /防護機制自我檢查未通過/);
     write(dir, GUARD, `${good}\n// ok\n`);
     git(dir, 'add', '-A');
-    assert.equal(git(dir, 'commit', '-qm', 'x').code, 0);
+    assert.equal(git(dir, 'commit', '-qm', 'chore: x').code, 0);
   });
 
   test('專案規則寫壞 → commit 被擋', (t) => {
     const dir = setup(t);
     setRules(dir, { guard: [{ ...FLY, pattern: 'bflyctl' }] });
     git(dir, 'add', '-A');
-    assert.notEqual(git(dir, 'commit', '-qm', 'x').code, 0);
+    assert.notEqual(git(dir, 'commit', '-qm', 'chore: x').code, 0);
   });
 });
 
