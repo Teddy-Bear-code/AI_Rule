@@ -68,6 +68,7 @@ interface ProjectRules {
   notSecret?: { name?: string; reason?: string }[];
   code?: CodeRule[];
   codeDisable?: string[];
+  commitTypes?: string[];
 }
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -337,6 +338,10 @@ function checkProjectRules() {
   checkPatternRules(rules.guard ?? [], 'guard', GUARD, 'ask');
   checkPatternRules(rules.secret ?? [], 'secret', SECRETS, 'deny');
   checkCodeRules(rules);
+  // commit message 額外允許的 type（scripts/check-commit-msg.mjs）：小寫英文字母
+  if (rules.commitTypes !== undefined && !(Array.isArray(rules.commitTypes) && rules.commitTypes.every((x) => typeof x === 'string' && /^[a-z]+$/.test(x)))) {
+    problems.push(`project-rules.json 的 commitTypes 必須是小寫英文的字串陣列，例：["build", "ci"]，目前是 ${JSON.stringify(rules.commitTypes)}`);
+  }
   (rules.notSecret ?? []).forEach((rule, i) => {
     const label = `project-rules.json 的 notSecret[${i}]`;
     if (typeof rule?.name !== 'string' || !/^[A-Z0-9_]+$/i.test(rule.name) || !rule.reason) problems.push(`${label} 要有 name（完整的變數名）與 reason，例：{ "name": "MY_FEATURE_KEY", "reason": "原因" }`);

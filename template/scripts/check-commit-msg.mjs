@@ -1,38 +1,164 @@
 #!/usr/bin/env node
 /**
- * 檢查 commit message 有沒有 AI 署名（CLAUDE.md FORBIDDEN #2）。由 scripts/git-hooks/commit-msg 呼叫。
+ * 檢查 commit message。由 scripts/git-hooks/commit-msg 呼叫。
  *
  * 用法：node scripts/check-commit-msg.mjs <commit message 檔案>
- * 擋：Co-Authored-By 是 AI 工具、"Generated with/by <AI 工具>"、Anthropic 的 noreply 信箱。
- * 不擋：主旨或內文正常提到工具名稱（例：「docs: 說明 Claude Code 設定」）。
+ * 擋：
+ *   - AI 署名（CLAUDE.md FORBIDDEN #2）：Co-Authored-By 是 AI 工具、"Generated with/by <AI 工具>"、Anthropic 的 noreply 信箱
+ *     不擋：主旨或內文正常提到工具名稱（例：「docs: 說明 Claude Code 設定」）
+ *   - 看不見的字元：BOM、零寬字元（PowerShell 5.1 寫檔預設帶 BOM，git 原樣存進主旨）
+ *   - 格式（.claude/rules/shared.md 的 Git 節）：type(scope): 主旨；type 只能是規則列出的 7 種（project-rules.json 的 commitTypes 可以加），
+ *     冒號後要空格；scope 不可以是子專案的目錄名稱（有自己 package.json 等的頂層目錄、workspace 的套件目錄）
+ *   - 過大的 commit：程式超過 40 個檔案或 5000 行（lockfile、文件、.claude/、.cursor/ 不算）→ 內文要有一行「不拆：<原因>」
+ *   git 自己產生的 message（Merge、Revert、fixup! / squash!）只檢查 AI 署名與看不見的字元
+ * 起因（格式與過大的 commit）：2026-12-08 已套用範本的專案，不少 commit 用目錄當 scope、有主旨開頭帶 BOM、
+ *   上百個檔案的 commit 混了拆分與功能，之後好幾個修正都指向它；這些只寫在文件的規則兩種 AI 工具都沒守住
  */
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const AI = '(claude|anthropic|copilot|cursor|chatgpt|openai|gpt-?\\d*|gemini|codex|devin|aider|windsurf|codeium)';
-const RULES = [
+const ATTRIBUTION = [
   { re: new RegExp(`^co-authored-by:.*\\b${AI}\\b`, 'im'), label: 'Co-Authored-By AI 工具' },
   { re: new RegExp(`\\bgenerated\\s+(with|by)\\b.*\\b${AI}\\b`, 'im'), label: 'Generated with / by AI 工具' },
   { re: /noreply@anthropic\.com/i, label: 'Anthropic noreply 信箱' },
 ];
+export const TYPES = ['feat', 'fix', 'refactor', 'docs', 'chore', 'test', 'perf'];
+const INVISIBLE = /[\uFEFF\u200B-\u200D\u2060\u00AD]/;
+const GENERATED = /^(Merge |Revert "|fixup! |squash! |amend! )/;
+const SUBJECT = /^([A-Za-z]+)(?:\(([^()]*)\))?(!)?(:)(.*)$/;
+export const LARGE = { files: 40, lines: 5000 };
+// 不算進「過大」的檔案：lockfile、文件、AI 規則（.claude/、同步產生的 .cursor/）。只算程式：套用範本的第一個 commit 是 17 個檔案、約 2600 行，不會被擋
+const NOT_COUNTED = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum)$|^\.(claude|cursor)\/|\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
+const NOT_SPLIT = /^\s*(不拆|not split)\s*[:：]\s*\S/im;
 
-const file = process.argv[2];
-if (!file) {
-  console.error('用法：node scripts/check-commit-msg.mjs <commit message 檔案>');
-  process.exit(2);
+/** 檢查 message，回傳問題清單（空的＝通過）。staged：這次 commit 的檔案數與行數；subprojects：子專案目錄名稱 */
+export function problemsOf(raw, { types = TYPES, subprojects = [], staged = null } = {}) {
+  // git 會在 commit-msg 之後才去掉 # 註解行（verbose 模式的 diff 也在註解裡），先排除避免誤判
+  const message = raw.replace(/\r\n/g, '\n').split('\n').filter((line) => !line.startsWith('#')).join('\n');
+  const problems = [];
+  const ai = ATTRIBUTION.filter((r) => r.re.test(message));
+  if (ai.length) problems.push(`commit message 含有 AI 署名（${ai.map((h) => h.label).join('、')}）：專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除 / contains AI attribution; remove it`);
+  const lines = message.split('\n');
+  const first = lines.findIndex((l) => l.trim());
+  const subject = first >= 0 ? lines[first] : '';
+  if (INVISIBLE.test(subject)) problems.push('主旨有看不見的字元（BOM 或零寬字元）：PowerShell 5.1 的 Set-Content / Out-File 寫檔預設帶 BOM，改用 git commit -F 讀不帶 BOM 的檔案，或直接用 -m / the subject has an invisible character (BOM or zero-width); PowerShell 5.1 writes a BOM by default');
+  if (first < 0 || GENERATED.test(subject)) return problems;
+
+  const m = subject.replace(INVISIBLE, '').match(SUBJECT);
+  const format = `格式是 type(scope): 主旨，type 用 ${types.join(' / ')}（.claude/rules/shared.md 的 Git 節） / use type(scope): subject with one of these types`;
+  if (!m) problems.push(`主旨不符合 Conventional Commits：${subject.trim().slice(0, 60)}；${format}`);
+  else {
+    const [, type, scope, , , rest] = m;
+    if (!types.includes(type)) problems.push(`type「${type}」不在允許清單；${format}。純文件用 docs，建置 / CI 設定用 chore 或 fix 加 scope（例 fix(ci):）；專案真的需要別的 type，由使用者加進 project-rules.json 的 commitTypes / type "${type}" is not allowed`);
+    if (!/^ \S/.test(rest)) problems.push(`冒號後面要一個空格再接主旨：${subject.trim().slice(0, 60)} / put one space after the colon, then the subject`);
+    const dirs = (scope ?? '').split(/[,/]/).map((s) => s.trim()).filter((s) => subprojects.includes(s));
+    if (dirs.length) problems.push(`scope「${dirs.join('、')}」是目錄名稱：scope 寫「功能」不寫「目錄」，例 feat(order):、fix(auth):（.claude/rules/shared.md 的 Git 節） / the scope is a directory name; name the feature instead`);
+  }
+  if (staged && (staged.files > LARGE.files || staged.lines > LARGE.lines) && !NOT_SPLIT.test(lines.slice(first + 1).join('\n'))) {
+    problems.push(`這個 commit 有 ${staged.files} 個檔案、${staged.lines} 行（上限 ${LARGE.files} 個檔案或 ${LARGE.lines} 行，lockfile、文件、.claude/、.cursor/ 不算）：先照 .claude/docs/shared/commit-split.md 拆開（拆分、改名與功能改動分開）；確定不能拆，就在內文加一行「不拆：<原因>」 / this commit is large; split it, or add a line "Not split: <reason>" to the body`);
+  }
+  return problems;
 }
 
-// git 會在 commit-msg 之後才去掉 # 註解行（verbose 模式的 diff 也在註解裡），先排除避免誤判
-const message = fs
-  .readFileSync(file, 'utf8')
-  .replace(/\r\n/g, '\n')
-  .split('\n')
-  .filter((line) => !line.startsWith('#'))
-  .join('\n');
+const git = (root, args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+};
+const isDir = (p) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
-const hits = RULES.filter((r) => r.re.test(message));
-if (hits.length) {
-  console.error(`✗ commit message 含有 AI 署名（${hits.map((h) => h.label).join('、')}），commit 已取消。`);
-  console.error('  專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除後再 commit。');
-  console.error('✗ The commit message contains AI attribution. Commit cancelled. Remove it and commit again (CLAUDE.md FORBIDDEN #2).');
-  process.exit(1);
+/** 子專案目錄名稱：有自己 package.json / pyproject.toml / go.mod / Cargo.toml 的頂層目錄，與 workspace 設定（package.json、pnpm-workspace.yaml）列出的套件目錄 */
+export function subprojectsOf(root) {
+  const names = new Set();
+  const MANIFESTS = ['package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'composer.json', 'Gemfile'];
+  let top = [];
+  try {
+    top = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const e of top) if (e.isDirectory() && !e.name.startsWith('.') && MANIFESTS.some((f) => fs.existsSync(path.join(root, e.name, f)))) names.add(e.name);
+  const pkg = readJson(path.join(root, 'package.json'));
+  const globs = [...(Array.isArray(pkg?.workspaces) ? pkg.workspaces : Array.isArray(pkg?.workspaces?.packages) ? pkg.workspaces.packages : [])];
+  try {
+    const yaml = fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8');
+    for (const m of yaml.matchAll(/^\s*-\s*["']?([^"'#\n]+?)["']?\s*$/gm)) globs.push(m[1]);
+  } catch {
+    // 沒有 pnpm workspace
+  }
+  // 只展開 a/* 與 a/b 兩種寫法（實務上的 workspace 幾乎都是這樣）；! 開頭的排除規則略過
+  for (const g of globs.filter((x) => typeof x === 'string' && !x.startsWith('!'))) {
+    const clean = g.replace(/^\.\//, '').replace(/\/+$/, '');
+    if (/^[^*]+\/\*{1,2}$/.test(clean)) {
+      const base = path.join(root, clean.replace(/\/\*+$/, ''));
+      try {
+        for (const e of fs.readdirSync(base, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith('.')) names.add(e.name);
+      } catch {
+        // 目錄不存在
+      }
+    } else if (!clean.includes('*') && isDir(path.join(root, clean))) names.add(path.basename(clean));
+  }
+  return [...names];
+}
+
+/** 這次 commit 的檔案數與行數（commit-msg 執行時 index 還是要 commit 的內容）；讀不到 → null（不檢查） */
+export function stagedSize(root) {
+  const r = git(root, ['diff', '--cached', '--numstat', '-M', '-z']);
+  if (r.status !== 0) return null;
+  let files = 0;
+  let lines = 0;
+  // -z：一般是「加\t刪\t路徑\0」；改名是「加\t刪\t\0舊路徑\0新路徑\0」
+  const parts = r.stdout.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const m = parts[i].match(/^(\d+|-)\t(\d+|-)\t(.*)$/s);
+    if (!m) continue;
+    let file = m[3];
+    if (!file) {
+      file = parts[i + 2] ?? '';
+      i += 2;
+    }
+    if (NOT_COUNTED.test(file)) continue;
+    files++;
+    if (m[1] !== '-') lines += Number(m[1]) + Number(m[2]);
+  }
+  return { files, lines };
+}
+
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  const file = process.argv[2];
+  if (!file) {
+    console.error('用法：node scripts/check-commit-msg.mjs <commit message 檔案>');
+    process.exit(2);
+  }
+  // git hook 在 repo 最上層執行（範本 repo 自己是從 template/scripts/ 呼叫）
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).stdout?.trim() || process.cwd();
+  const rules = readJson(path.join(root, '.claude', 'hooks', 'project-rules.json'));
+  const extra = Array.isArray(rules?.commitTypes) ? rules.commitTypes.filter((t) => typeof t === 'string') : [];
+  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...extra], subprojects: subprojectsOf(root), staged: stagedSize(root) });
+  if (problems.length) {
+    console.error('✗ commit message 不符合規則，commit 已取消 / The commit message breaks the rules. Commit cancelled:');
+    problems.forEach((p) => console.error(`  - ${p}`));
+    console.error('  → 改好 message 再 commit 一次；不可以用 --no-verify 跳過 / fix the message and commit again; never bypass with --no-verify');
+    process.exit(1);
+  }
 }

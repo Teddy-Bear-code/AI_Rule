@@ -10,6 +10,8 @@
  * 用法：
  *   node scripts/sync-cursor-rules.mjs          產生 / 更新
  *   node scripts/sync-cursor-rules.mjs --check  只檢查是否同步（不寫檔；不同步 exit 1，可放 pre-commit / CI）
+ *   node scripts/sync-cursor-rules.mjs --check --strict  套用範本的驗收：再加上【填寫】全部填完、trust.json 的 checkCommand 已設定、
+ *                                                        git hooks 已啟用，任一項沒做到 exit 1（安裝步驟的最後一步；不放 pre-commit）
  *
  *   node scripts/sync-cursor-rules.mjs --force  連「被手動改過的 .mdc」也覆蓋（先把修改搬回 .claude/ 再用）
  *
@@ -21,6 +23,7 @@
  *   - 只會刪除「帶有自動產生標記」且沒被手動改過的過期檔案，手寫的 .mdc 不會被動到
  * 輸出：UTF-8（無 BOM）、LF 換行。不需要安裝任何套件。
  */
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +39,8 @@ const CURSOR_COMMANDS = path.join(ROOT, '.cursor', 'commands');
 // Cursor 官方文件說明會直接讀 .claude/skills/（cursor.com/docs/skills），再產生一份會讓 slash command 出現兩次
 // （2026-11-23 在 Cursor 2.4.21 實測確認）。只有不支援 skills 的舊版 Cursor 才需要改成 true。
 const SKILLS_TO_COMMANDS = false;
-const CHECK_ONLY = process.argv.includes('--check');
+const STRICT = process.argv.includes('--strict');
+const CHECK_ONLY = process.argv.includes('--check') || STRICT;
 const FORCE = process.argv.includes('--force');
 const MARKER = '自動產生，請勿直接修改';
 const NOTE_LINE = /^<!-- 自動產生，請勿直接修改：.*-->\n\n/m;
@@ -295,14 +299,49 @@ function lintSources() {
   return problems;
 }
 
-/** 還沒填寫的【填寫】處數（只提醒、不擋：專案可以先用，之後再填） */
+const isUnfilled = (line) => line.includes('【填寫') || line.includes('[FILL IN');
+const ruleFiles = () => [CLAUDE_MD, ...walk(CLAUDE_DIR, (n) => n.endsWith('.md'))];
+
+/** 還沒填寫的【填寫】處數（只提醒、不擋：專案可以先用，之後再填；--strict 逐行列出並擋下） */
 function remindUnfilled() {
-  const files = [CLAUDE_MD, ...walk(CLAUDE_DIR, (n) => n.endsWith('.md'))];
-  const counts = files.map((f) => [f, (readIfExists(f) ?? '').split('\n').filter((l) => l.includes('【填寫') || l.includes('[FILL IN')).length]).filter(([, n]) => n > 0);
+  if (STRICT) return;
+  const counts = ruleFiles().map((f) => [f, (readIfExists(f) ?? '').split('\n').filter(isUnfilled).length]).filter(([, n]) => n > 0);
   if (!counts.length) return;
   const total = counts.reduce((sum, [, n]) => sum + n, 0);
   const top = counts.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => `${toPosix(path.relative(ROOT, f))}（${n}）`);
   console.log(`ℹ 還有 ${total} 處【填寫】沒填（${counts.length} 個檔案，最多的：${top.join('、')}）。沒填的地方 AI 會讀到佔位文字 / ${total} [FILL IN] placeholders left in ${counts.length} files`);
+}
+
+/**
+ * --strict：套用範本的驗收。起因：2026-12-08 已套用範本的專案把「填【填寫】、設 checkCommand」標成完成，
+ * 實際還有【填寫】沒填、checkCommand 是空字串；AI 自己回報完成，沒有東西檢查
+ */
+function strictProblems() {
+  const problems = [];
+  for (const f of ruleFiles()) {
+    (readIfExists(f) ?? '').split('\n').forEach((line, i) => {
+      if (isUnfilled(line)) problems.push(`${toPosix(path.relative(ROOT, f))}:${i + 1} 還沒填寫（填好，或不採用就改寫成「不採用：原因」） / not filled in：${line.trim().slice(0, 80)}`);
+    });
+  }
+  const trustFile = path.join(CLAUDE_DIR, 'trust.json');
+  if (fs.existsSync(trustFile)) {
+    let command = '';
+    try {
+      command = JSON.parse(readIfExists(trustFile) ?? '').checkCommand;
+    } catch {
+      problems.push('.claude/trust.json 不是有效的 JSON / is not valid JSON');
+    }
+    if (!command) problems.push('.claude/trust.json 的 checkCommand 沒有設定：改完程式不會自動檢查（node scripts/trust.mjs 會列出建議值；由使用者決定） / checkCommand is not set');
+  }
+  // 範本的 git hooks 有沒有啟用（同 trust.mjs 的 gitHooksActive；這支不 import 別的腳本，只升級這支也能用）
+  if (fs.existsSync(path.join(ROOT, 'scripts', 'git-hooks', 'pre-commit'))) {
+    const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true }).stdout?.trim() ?? '';
+    const dir = git(['config', '--get', 'core.hooksPath']) || git(['rev-parse', '--git-path', 'hooks']);
+    if (!dir || !/check-staged-secrets/.test(readIfExists(path.join(path.resolve(ROOT, dir), 'pre-commit')) ?? '')) {
+      problems.push('git hooks 沒有啟用：git config core.hooksPath scripts/git-hooks（改防護設定，使用者同意才執行） / git hooks are not enabled');
+    }
+  }
+  return problems;
 }
 
 // ---------- 主流程 ----------
@@ -349,7 +388,12 @@ if (CHECK_ONLY) {
   if (changed.length === 0 && stale.length === 0 && conflicts.length === 0) {
     remindUnfilled();
     console.log(`✓ .cursor 規則已與 .claude 同步（${out.size} 個檔案）`);
-    process.exit(problems.length ? 1 : 0);
+    const unfinished = STRICT ? strictProblems() : [];
+    if (unfinished.length) {
+      console.error(`✗ 範本還沒套用完成（${unfinished.length} 項） / The template is not fully set up:`);
+      unfinished.forEach((p) => console.error(`  - ${p}`));
+    } else if (STRICT) console.log('✓ 套用完成：【填寫】都填完、checkCommand 已設定、git hooks 已啟用 / setup complete');
+    process.exit(problems.length || unfinished.length ? 1 : 0);
   }
   changed.forEach((f) => console.error(`✗ 需要更新 / needs update：${rel(f)}`));
   stale.forEach((f) => console.error(`✗ 來源已刪除，應移除 / source deleted, remove：${rel(f)}`));

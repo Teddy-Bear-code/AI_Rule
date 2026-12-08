@@ -626,10 +626,25 @@ export function dependenciesMissing(root: string, command: string): boolean {
 /** 信任模式 L2 以上 / 全自動靠檢查放手，不能略過 */
 export const checkRequired = (config: Pick<TrustConfig, 'mode' | 'level'>): boolean => config.mode === 'auto' || (config.mode === 'ladder' && config.level >= 2);
 
+/**
+ * checkCommand 沒設定：信任模式 L2 以上 / 全自動靠檢查放手，直接擋；strict / L1 照常通過，但講明「沒有跑專案的測試」。
+ * 起因：2026-12-08 已套用範本的專案（auto 模式）checkCommand 是空字串，CI 一直是綠燈，實際沒跑任何測試，事後才發現測試早就壞了
+ */
+function noCheckCommand(root: string, config: TrustConfig): number {
+  const suggested = suggestCheckCommand(root);
+  const how = `在 .claude/trust.json 設定 checkCommand${suggested ? `（建議 "${suggested}"）` : ''}；這是防護設定，由使用者決定 / set checkCommand in .claude/trust.json${suggested ? ` (suggested: "${suggested}")` : ''}; the user decides`;
+  if (checkRequired(config)) return fail([`checkCommand 沒有設定：信任模式 ${label(config)} 靠檢查放手，沒設就沒有任何測試把關 / checkCommand is not set, and this trust mode relies on it`, how]);
+  const message = `checkCommand 沒有設定：這次只跑了範本的防護檢查，沒有跑專案自己的測試 / checkCommand is not set: only the template's guardrail checks ran, not the project's tests`;
+  say(`⚠️ ${message}`, `  ${how}`);
+  // GitHub Actions 的 annotation：綠燈的 run 也會在摘要頁顯示黃色警告
+  if (process.env.GITHUB_ACTIONS === 'true') say(`::warning title=checkCommand::${message}`);
+  return 0;
+}
+
 function check(root: string): number {
   const { config, problems } = readConfig(root);
   if (problems.length) return fail(problems);
-  if (!config.checkCommand) return 0;
+  if (!config.checkCommand) return noCheckCommand(root, config);
   if (dependenciesMissing(root, config.checkCommand)) {
     if (checkRequired(config)) return fail([`相依套件還沒裝（沒有 node_modules），checkCommand 跑不起來；信任模式 ${label(config)} 不能略過檢查，請先安裝相依 / dependencies are not installed and this trust mode cannot skip checkCommand`]);
     say(`⚠️ 相依套件還沒裝（沒有 node_modules），這次略過 checkCommand：${config.checkCommand}。裝好之後才會檢查 / dependencies are not installed; skipping checkCommand this time`);

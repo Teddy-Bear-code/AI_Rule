@@ -17,7 +17,7 @@ function setupRepo(t: TestContext): string {
   ]) {
     assert.equal(git(dir, ...args).code, 0, `git ${args.join(' ')}`);
   }
-  const init = git(dir, 'commit', '-qm', 'init');
+  const init = git(dir, 'commit', '-qm', 'chore: init');
   assert.equal(init.code, 0, `同步狀態下的第一個 commit 應成功：${init.out}`);
   return dir;
 }
@@ -202,7 +202,7 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     ]) {
       assert.equal(git(dir, ...args).code, 0, `git ${args.join(' ')}`);
     }
-    const init = git(dir, 'commit', '-qm', 'init');
+    const init = git(dir, 'commit', '-qm', 'chore: init\n\n不拆：測試用，整個範本 repo 一次 commit');
     assert.equal(init.code, 0, `範本 repo 本身的第一個 commit 應通過自己的 hooks：${init.out}`);
     return dir;
   }

@@ -35,6 +35,17 @@ describe('判斷', () => {
     assert.match(missingReview('Cursor', ['src/a.ts'], TREE, table.replace('| 冪等 | ✅ 無狀態 |', '| 冪等 | |'))!.join(), /冪等/);
   });
 
+  test('改到登入 / webhook / 付款的檔案 → 還要寫「身分驗證」；路徑只是含有這些字母不算', () => {
+    for (const f of ['src/routes/auth.ts', 'server/src/routes/login.ts', 'src/billing/notifications.ts', 'api/webhooks/stripe.ts', 'src/payment-service.ts']) {
+      assert.match(missingReview('Cursor', [f], TREE, review())?.join() ?? '', /身分驗證/, f);
+      assert.equal(missingReview('Cursor', [f], TREE, `${review()}
+- 身分驗證：驗證 ID Token 的簽章、iss、aud、exp`), null, f);
+    }
+    assert.equal(missingReview('Cursor', ['src/a.ts', 'src/routes/auth.ts'], TREE, `${review()}
+- Identity: verifies the webhook signature`), null);
+    for (const f of ['src/author.ts', 'src/oauthish/x.ts', 'docs/auth.md', 'src/tokenizer.ts']) assert.equal(missingReview('Cursor', [f, 'src/a.ts'], TREE, review()), null, f);
+  });
+
   test('只列面向名稱、沒寫內容 → 不通過', () => {
     const empty = [`tree: ${TREE}`, '- 耦合：', '- 冪等：無', '- 孤兒：', '- 重造輪子：', '- BUG：', '- 風險：'].join('\n');
     assert.match(missingReview('Cursor', ['src/a.ts'], TREE, empty)!.join(), /缺少/);
@@ -57,7 +68,7 @@ function setupRepo(t: TestContext): string {
   ]) {
     assert.equal(git(dir, ...args).code, 0, `git ${args.join(' ')}`);
   }
-  assert.equal(git(dir, 'commit', '-qm', 'init').code, 0);
+  assert.equal(git(dir, 'commit', '-qm', 'chore: init').code, 0);
   return dir;
 }
 
@@ -119,6 +130,23 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     agentGit(dir, CURSOR, 'add', 'docs/notes.md');
     const r = agentGit(dir, CURSOR, 'commit', '-qm', 'docs: notes');
     assert.equal(r.code, 0, r.out);
+  });
+
+  test('post-commit 把這次的審查紀錄另存成 .ai-review/history/<commit>.md；紀錄與 commit 不符就不存', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/a.ts', 'export const a = 1;\n');
+    git(dir, 'add', 'src/a.ts');
+    const tree = git(dir, 'write-tree').out.trim();
+    write(dir, '.ai-review/review.md', review(tree));
+    assert.equal(agentGit(dir, CURSOR, 'commit', '-qm', 'feat: a').code, 0);
+    const head = git(dir, 'rev-parse', 'HEAD').out.trim();
+    assert.equal(read(dir, `.ai-review/history/${head}.md`), review(tree));
+    write(dir, 'docs/n.md', '# n\n');
+    git(dir, 'add', 'docs/n.md');
+    assert.equal(git(dir, 'commit', '-qm', 'docs: n').code, 0);
+    const docs = git(dir, 'rev-parse', 'HEAD').out.trim();
+    assert.ok(!fs.existsSync(path.join(dir, '.ai-review', 'history', `${docs}.md`)), '舊紀錄的 tree 不是這個 commit 的，不存');
+    assert.equal(git(dir, 'status', '--porcelain', '--untracked-files=all').out, '', 'history 也不會出現在 git status');
   });
 
   test('worktree：紀錄放在 worktree 自己的最上層（整夜執行每個任務一個 worktree）', (t) => {

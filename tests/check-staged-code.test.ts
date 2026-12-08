@@ -84,6 +84,20 @@ describe('內建規則（判斷）', () => {
     assert.equal(lineHits('hooks-deps-disabled', 'frontend/src/a.tsx', '}, []); // eslint-disable-line react-hooks/exhaustive-deps -- code-check:allow 使用者同意：只在掛載時讀 URL'), 0, 'code-check:allow 放行');
   });
 
+  // 2026-12-03 用 oxlint 的專案回報：註解寫 oxlint 的規則名（react/exhaustive-deps）、oxlint-disable、.oxlintrc.json 設成 off / allow
+  test('hooks-deps-disabled：oxlint 的寫法也擋', () => {
+    for (const l of [
+      '  // eslint-disable-next-line react/exhaustive-deps',
+      '  }, []); // oxlint-disable-line react-hooks/exhaustive-deps',
+      '  // oxlint-disable-next-line react/rules-of-hooks',
+      '  // oxlint-disable-next-line',
+    ]) assert.equal(lineHits('hooks-deps-disabled', 'web/src/App.tsx', l), 1, l);
+    assert.equal(lineHits('hooks-deps-disabled', 'web/.oxlintrc.json', '    "react/exhaustive-deps": "allow",'), 1);
+    assert.equal(lineHits('hooks-deps-disabled', 'web/.oxlintrc.json', '    "react-hooks/exhaustive-deps": "off"'), 1);
+    assert.equal(lineHits('hooks-deps-disabled', 'web/.oxlintrc.json', '    "react/exhaustive-deps": "deny",'), 0);
+    assert.equal(lineHits('hooks-deps-disabled', 'web/src/App.tsx', '  // oxlint-disable-next-line no-console'), 0);
+  });
+
   test('check-guardrails 認得的內建規則 id = 實際的內建規則', () => {
     const src = fs.readFileSync(path.join(TEMPLATE, 'scripts', 'check-guardrails.mjs'), 'utf8');
     const listed = JSON.parse(src.match(/const builtin = (\[[^\]]*\])/)![1].replace(/'/g, '"'));
@@ -104,13 +118,13 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     git(dir, 'init', '-q');
     for (const [k, v] of [['user.name', 't'], ['user.email', 't@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', 'scripts/git-hooks']]) git(dir, 'config', k, v);
     git(dir, 'add', '-A');
-    assert.equal(git(dir, 'commit', '-qm', 'init').code, 0, '範本本身不可以被擋');
+    assert.equal(git(dir, 'commit', '-qm', 'chore: init').code, 0, '範本本身不可以被擋');
     return dir;
   };
   const commitFile = (dir: string, file: string, content: string) => {
     write(dir, file, content);
     git(dir, 'add', file);
-    return git(dir, 'commit', '-qm', 'x');
+    return git(dir, 'commit', '-qm', 'chore: x');
   };
 
   test('commit 建置產物 → 擋下，訊息指出檔案與做法', (t) => {
@@ -143,11 +157,28 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     const rules = JSON.parse(read(dir, f));
     write(dir, f, JSON.stringify({ ...rules, codeDisable: ['cors-wildcard'], code: [{ pattern: '\\bconsole\\.log\\(', files: '\\.ts$', reason: 'no console', bad: ['console.log(1)'], good: ['logger.log(1)'] }] }));
     git(dir, 'add', f);
-    assert.equal(git(dir, 'commit', '-qm', 'rules').code, 0);
+    assert.equal(git(dir, 'commit', '-qm', 'docs(rules): x').code, 0);
     assert.equal(commitFile(dir, 'src/a.ts', "app.enableCors({ origin: '*' });\n").code, 0, '關掉的規則不擋');
     const r = commitFile(dir, 'src/b.ts', 'console.log(1);\n');
     assert.notEqual(r.code, 0);
     assert.match(r.out, /no console/);
+  });
+
+  // 2026-12-03 用 oxlint 的專案回報：信任模式下，規則定義裡的 eslint-disable 字樣被 weakened-checks 當成放寬檢查
+  test('信任模式：project-rules.json 的規則定義寫 eslint-disable 不會被 weakened-checks 擋；程式碼照擋', (t) => {
+    const dir = setup(t);
+    write(dir, '.claude/trust.json', JSON.stringify({ mode: 'ladder', level: 1 }));
+    git(dir, 'add', '.claude/trust.json');
+    assert.equal(git(dir, 'commit', '-qm', 'chore(trust): ladder').code, 0);
+    const f = '.claude/hooks/project-rules.json';
+    const rule = { pattern: '\\boxlint-disable[^\\n]*\\breact/exhaustive-deps\\b', files: '\\.tsx$', reason: '不要關掉 hooks 依賴檢查', bad: ['  // oxlint-disable-next-line react/exhaustive-deps'], good: ['  // eslint-disable-next-line no-console'] };
+    write(dir, f, JSON.stringify({ ...JSON.parse(read(dir, f)), code: [rule] }, null, 2));
+    git(dir, 'add', f);
+    const ok = git(dir, 'commit', '-qm', 'docs(rules): oxlint 規則');
+    assert.equal(ok.code, 0, ok.out);
+    const blocked = commitFile(dir, 'src/c.ts', '// eslint-disable-next-line no-console\nconsole.info(1);\n');
+    assert.notEqual(blocked.code, 0);
+    assert.match(blocked.out, /放寬檢查/);
   });
 });
 

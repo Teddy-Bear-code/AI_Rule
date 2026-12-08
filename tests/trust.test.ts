@@ -220,6 +220,25 @@ describe('trust.mjs：指令', { skip: !gitAvailable() && '沒有 git' }, () => 
     assert.equal(cli(dir, ['check']).code, 1);
   });
 
+  test('check：checkCommand 沒設定 → strict / L1 通過但講明沒跑專案測試（CI 加 warning）；L2 以上與全自動擋下', (t) => {
+    const dir = repo(t);
+    write(dir, 'package.json', JSON.stringify({ scripts: { check: 'tsc && vitest run' } }));
+    setTrust(dir, { mode: 'strict', checkCommand: '' });
+    const strict = cli(dir, ['check'], { GITHUB_ACTIONS: '' });
+    assert.equal(strict.code, 0, strict.out);
+    assert.match(strict.out, /沒有跑專案自己的測試[\s\S]*建議 "npm run check"/);
+    assert.doesNotMatch(strict.out, /::warning/);
+    assert.match(cli(dir, ['check'], { GITHUB_ACTIONS: 'true' }).out, /^::warning title=checkCommand::/m);
+    setTrust(dir, { mode: 'ladder', level: 1, checkCommand: '' });
+    assert.equal(cli(dir, ['check']).code, 0);
+    for (const mode of [{ mode: 'ladder', level: 2 }, { mode: 'auto' }]) {
+      setTrust(dir, { ...mode, checkCommand: '' });
+      const r = cli(dir, ['check']);
+      assert.equal(r.code, 1, JSON.stringify(mode));
+      assert.match(r.out, /checkCommand 沒有設定[\s\S]*由使用者決定/);
+    }
+  });
+
   test('check：相依還沒裝（有 package.json、沒有 node_modules）→ 嚴謹模式提醒並略過；L2 以上照樣擋', (t) => {
     const dir = repo(t);
     write(dir, 'package.json', '{ "name": "x", "private": true }');
@@ -731,7 +750,7 @@ describe('git hooks：pre-commit 跑 checkCommand、post-commit 記錄證據', {
     sync(dir);
     git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
     git(dir, 'add', '-A');
-    const r = git(dir, 'commit', '-qm', 'init');
+    const r = git(dir, 'commit', '-qm', 'chore: init');
     assert.equal(r.code, 0, r.out);
     return dir;
   };

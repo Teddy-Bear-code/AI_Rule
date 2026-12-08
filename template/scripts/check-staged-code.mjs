@@ -67,10 +67,13 @@ export const BUILTIN = [
     id: 'hooks-deps-disabled',
     reason: '關掉了 React hooks / TanStack Query 的依賴檢查（或不寫規則名、整行關掉所有 lint）→ 把 effect 用到的值補進依賴陣列；不想每次重跑就把函式移進 effect、用 useCallback / useMemo 穩定參考、改在事件處理裡做，或讀資料改用 TanStack Query（見 rules/frontend.md「生命週期」） / a React hooks or TanStack Query dependency check was turned off (or every lint rule on the line) → add the values the effect uses to the dependency array; to avoid re-running, move the function into the effect, stabilize it with useCallback / useMemo, do it in an event handler, or read data with TanStack Query (see "Lifecycle" in rules/frontend.md)',
     // JSON 只看 ESLint 設定檔：lint 報告（例：lint-output.json）會整行列出被關掉的規則，不是程式碼
-    files: /\.(jsx?|tsx?|mjs|cjs|mts|cts)$|(^|\/)(\.eslintrc(\.json)?|package\.json)$/,
+    // .oxlintrc.json：oxlint 的設定（規則名可以寫 react/exhaustive-deps，關掉寫 off 或 allow）
+    files: /\.(jsx?|tsx?|mjs|cjs|mts|cts)$|(^|\/)(\.eslintrc(\.json)?|\.oxlintrc\.json|package\.json)$/,
     // 1. 註解關掉依賴檢查　2. ESLint 設定把它設成 off　3. 不寫規則名的 eslint-disable-line / -next-line（會關掉全部規則，可拿來繞過 1）
     // 整檔的 /* eslint-disable */ 不擋：產生的檔案（API 型別）常用
-    line: /eslint-disable[^\n]*?(react-hooks\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)|["'](react-hooks\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)["']\s*:\s*(\[\s*)?(["']off["']|0)(?![\w.])|eslint-disable-(next-)?line\s*(\*\/\s*\}?|--.*)?\s*$/,
+    // oxlint（2026-12-03 用 oxlint 的專案回報）：關閉註解的前綴可以是 oxlint 或 eslint，
+    //   規則名可以少寫 -hooks（react 外掛的寫法）；同一行不能同時寫前綴與規則名，否則這支檔案會擋到自己
+    line: /(eslint|oxlint)-disable[^\n]*?(react(-hooks)?\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)|["'](react(-hooks)?\/(exhaustive-deps|rules-of-hooks)|@tanstack\/query\/exhaustive-deps)["']\s*:\s*(\[\s*)?(["'](off|allow)["']|0)(?![\w.])|(eslint|oxlint)-disable-(next-)?line\s*(\*\/\s*\}?|--.*)?\s*$/,
   },
   {
     id: 'weakened-checks',
@@ -80,8 +83,9 @@ export const BUILTIN = [
     // 範本自己的檢查程式與 hook 不檢查：規則定義與說明裡本來就有這些字（例：hooks-deps-disabled 的 eslint-disable），
     //   升級時新增那幾行就會擋下自己（2026-12-02 已套用的專案在 ladder 模式升級 v1.19.1 → v1.28.0 時發生）。
     //   改這些檔案本來就要使用者同意（settings.json 的 ask、guard hook），不靠這條擋；名單同 guard hook 的 PROTECTED，專案自己的 script 照擋
-    files: /^(?!(scripts\/(check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)|\.claude\/hooks\/[\w-]+)\.mjs$)/,
-    line: /\b(describe|it|test|context|suite)\.(only|skip)\s*\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\s*\(|eslint-disable|@ts-(ignore|nocheck|expect-error)\b|#\s*type:\s*ignore\b|#\s*noqa\b|@pytest\.mark\.(skip|xfail)\b|\bpytest\.skip\(|\bt\.skip\(/,
+    //   .claude/hooks/project-rules.json 同理：專案規則的 pattern、bad / good 例子本來就會寫 eslint-disable（2026-12-03 用 oxlint 的專案回報）
+    files: /^(?!(scripts\/(check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)|\.claude\/hooks\/[\w-]+)\.mjs$)(?!\.claude\/hooks\/project-rules\.json$)/,
+    line: /\b(describe|it|test|context|suite)\.(only|skip)\s*\(|(^|[^\w.])(xit|xdescribe|xtest|fit|fdescribe)\s*\(|(eslint|oxlint)-disable|@ts-(ignore|nocheck|expect-error)\b|#\s*type:\s*ignore\b|#\s*noqa\b|@pytest\.mark\.(skip|xfail)\b|\bpytest\.skip\(|\bt\.skip\(/,
   },
 ];
 

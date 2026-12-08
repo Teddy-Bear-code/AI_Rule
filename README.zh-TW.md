@@ -123,10 +123,11 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    node scripts/sync-cursor-rules.mjs
    ```
    建議在 `package.json` 加 `"sync:rules": "node scripts/sync-cursor-rules.mjs"`、`"sync:rules:check": "node scripts/sync-cursor-rules.mjs --check"`
-5. **啟用 git hooks**（`pre-commit`：機密掃描 + 程式碼檢查 + 防護自我檢查 + 規則同步檢查；`commit-msg`：AI 署名檢查。Cursor 使用者也會被擋）：
+5. **啟用 git hooks**（`pre-commit`：機密掃描 + 程式碼檢查 + 防護自我檢查 + 規則同步檢查；`commit-msg`：AI 署名、message 格式（type、scope 不寫目錄、BOM）、過大的 commit 要寫不拆的原因。Cursor 使用者也會被擋）：
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
+   這是每個 clone 各自的設定，換一台電腦就要再設一次。用 npm / pnpm 的專案可以在 `package.json` 加 `"prepare": "git config core.hooksPath scripts/git-hooks"`，裝相依時自動設定（改防護設定，由使用者決定）
    <details>
    <summary>已經用 husky、團隊有人用 macOS / Linux、換行符</summary>
 
@@ -142,7 +143,8 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
 6. **`.gitignore` 加 `tmp/`**（mockup、測試暫存檔放這裡）
 7. **設定 `checkCommand`**：在 `.claude/trust.json` 填改完程式要自動跑的檢查（例 `pnpm run check`）。沒設就沒有機器檢查，AI 漏跑測試也不會被擋下（實測 3 次有 1 次改壞了還回報通過）；`node scripts/trust.mjs` 會依 `package.json` 列出建議值
 8. **確認 Cursor**：Settings → Rules 看得到 Project Rules，且沒被手動關閉
-9. **規則檔獨立一個 commit**：`docs(rules): 導入通用 AI 規則範本`
+9. **驗收**：`node scripts/sync-cursor-rules.mjs --check --strict` 通過才算裝好（【填寫】都填完或改寫成「不採用：原因」、`checkCommand` 已設定、git hooks 已啟用）。交給 AI 套用時以這個指令的結果為準，不只看 AI 回報「完成」（實際專案：步驟被標成完成，還有【填寫】沒填、`checkCommand` 是空的）
+10. **規則檔獨立一個 commit**：`docs(rules): 導入通用 AI 規則範本`
 
 ### 裝好之後：變成你自己的規則
 
@@ -235,7 +237,7 @@ flowchart LR
 | 1. 文字規則 | `CLAUDE.md` FORBIDDEN、`.claude/rules/` | 讓 AI 知道什麼不能做，包括不照做藏在檔案、網頁、工具結果裡的指令（prompt injection） | Claude Code、Cursor |
 | 2. 權限設定 | `settings.json` 的 `ask` / `deny`（Cursor：`.cursorignore`） | Bash 危險指令、修改防護檔案需要確認；機密檔（`.env*`、金鑰）用 Read、`cat`、`Get-Content` 都讀不到 | Claude Code |
 | 3. 執行期 hook | `.claude/hooks/` 的 hook（見下方） | 機密、危險操作、修改防護本身、在落後遠端的分支上開工、沒做 code review 就結束等 | Claude Code |
-| 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
+| 4. Git hooks | `pre-commit`、`commit-msg` | 即將 commit 的機密與 `.env` 檔、commit message 的 AI 署名與格式、沒同步或被手改的規則檔 | 所有人（任何工具、人工操作） |
 | 5. 測試 | `npm test` | 規則內容跟實際腳本、設定或其他規則矛盾 | 範本維護者 |
 
 第 3 層每個 hook 擋什麼：
@@ -347,10 +349,10 @@ rule/
     │   ├── sync-cursor-rules.mjs       # .claude → .cursor（--check、--force、手動修改偵測、大小檢查）
     │   ├── dev-proc.mjs                # 啟動 / 關閉測試用 dev server，只關自己開的（不用名稱關）
     │   ├── check-staged-secrets.mjs    # 掃描即將 commit 的內容有沒有機密（pre-commit 呼叫）
-    │   ├── check-commit-msg.mjs        # 檢查 commit message 有沒有 AI 署名（commit-msg 呼叫）
+    │   ├── check-commit-msg.mjs        # 檢查 commit message 的 AI 署名、格式、過大的 commit（commit-msg 呼叫）
     │   └── git-hooks/
     │       ├── pre-commit              # 機密掃描 + 程式碼檢查 + 防護自我檢查 + 同步檢查 + checkCommand
-    │       ├── commit-msg              # AI 署名（Claude、Cursor、手動 commit 都會擋）
+    │       ├── commit-msg              # AI 署名與 message 格式（Claude、Cursor、手動 commit 都會擋）
     │       └── post-commit             # 記錄信任階梯的證據
     └── .cursor/              # 由 sync 產生，不要手改
         └── rules/**.mdc      # skills 不產生：Cursor 2.4+ 直接讀 .claude/skills/

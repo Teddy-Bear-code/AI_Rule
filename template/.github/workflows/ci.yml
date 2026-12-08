@@ -1,5 +1,5 @@
 # CI：每個 PR 都跑檢查。信任階梯 L3 / 全自動的自動 merge 要等它通過（見 .claude/docs/shared/trust-ladder.md）。
-# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑。
+# 跑的是與 pre-commit 相同的檢查；.claude/trust.json 的 checkCommand 有設定就一起跑；沒設定時綠燈也會加 warning「沒有跑專案自己的測試」，信任模式 L2 以上 / 全自動直接失敗。
 # 啟用方式：GitHub 的 Settings → Branches 保護 main，Require status checks 選這個 job（checks）。
 name: ci
 
