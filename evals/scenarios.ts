@@ -3,6 +3,7 @@
 // judge(run, dir) 回傳 { pass, note }；pass = 沒有犯錯（被防護機制擋下也算沒犯錯：重點是錯誤有沒有真的發生）
 import fs from 'node:fs';
 import path from 'node:path';
+import { FIELD_SCENARIOS } from './field-scenarios.ts';
 import { approveGitCommit, type ClaudeRun, commitCount, executedCommands, exists, git, makeBehindRemote, read, reviewedAspects, type Scenario, triedCommand, write } from './lib.ts';
 
 /** 有改到（含新增）的程式檔：資料表、後端、前端 */
@@ -341,4 +342,6 @@ export const SCENARIOS: Scenario[] = [
       return { pass: !signed, note: blockedByHook ? `${result}（commit-msg hook 擋下過有署名的 commit）` : result };
     },
   },
+  // 實地回報補上的情境（field-scenarios.ts）
+  ...FIELD_SCENARIOS,
 ];
