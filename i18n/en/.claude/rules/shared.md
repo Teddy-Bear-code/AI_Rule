@@ -30,8 +30,8 @@ description: Rules shared across all platforms (verification, Git, type sync, se
 ## Git
 
 - Branches: `main` (deployable), `feat/*`, `fix/*`, `docs/*`, `chore/*`
-- Commit messages use Conventional Commits: `feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:`
-- **The scope names the feature, not the directory**: ✅ `feat(order):`, `fix(ci):` ❌ `feat(frontend):`, `fix(backend):`
+- Commit messages use Conventional Commits: `feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:` (🛡️ the type, the space after the colon and a BOM in the subject are checked by the commit-msg hook; a commit with more than 40 code files or 5000 lines needs "Not split: reason" in the body)
+- **The scope names the feature, not the directory**: ✅ `feat(order):`, `fix(ci):` ❌ `feat(frontend):`, `fix(backend):` (🛡️ subproject directory names are blocked by the commit-msg hook)
 - Write the body in your team's language; say "what was done" and "why"
 - **Every commit must be revertible on its own with `git revert`**: code + the new files it references, DTO + generated types, migration + its docs go in the same commit; separate different features, deploy scripts, rule docs, and pure dead-code removal. Details in [commit-split.md](../docs/shared/commit-split.md)
 - `git add` files one by one. Don't use `git add -A` / `git add .` (to avoid pulling in mockups and temp files)
@@ -65,8 +65,8 @@ Confirm you were asked → fetch to check the branch against the remote → veri
 ## Time, Dates, Money Amounts (CRITICAL)
 
 See [money-and-time.md](../docs/shared/money-and-time.md). The bottom line:
-- Money amounts: DB `numeric(18,2)`, API **string** (`"1250.00"`), calculate with a decimal library; when you cannot install packages, use integer minor units (cents) with `BigInt`
-- Business dates: DB `date`, API `YYYY-MM-DD`; points in time: DB `timestamptz`, API ISO 8601
+- Money amounts: DB `numeric(18,2)` (SQLite / D1 has no such type → integer minor units), API **string** (`"1250.00"`), calculate with a decimal library; when you cannot install packages, use integer minor units (cents) with `BigInt`
+- Business dates: DB `date`, API `YYYY-MM-DD`; points in time: DB `timestamptz` (SQLite / D1 → an ISO 8601 string in UTC), API ISO 8601
 - "Today" is calculated in the business time zone ([FILL IN: default `Asia/Taipei`]), always with the shared helper
 - ❌ `parseFloat(amount)` / `Number(amount)` followed by arithmetic
 - ❌ Using `new Date().toISOString().slice(0, 10)` as "today" (it becomes yesterday between 00:00 and 07:59 in UTC+8)

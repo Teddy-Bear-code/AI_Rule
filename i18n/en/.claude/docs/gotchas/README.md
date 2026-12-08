@@ -16,7 +16,7 @@ When you hit a strange build / runtime problem, **find the topic in the table be
 | [nestjs.md](nestjs.md) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.md) | PostgreSQL: bigint, string comparison, function overload, snake_case |
 | [frontend.md](frontend.md) | React / Radix / React Hook Form / TanStack Query / i18n |
-| [deploy-and-scripts.md](deploy-and-scripts.md) | Deploy, shell scripts, config rollback, concurrency and releasing resources, build artifacts, CI checks that run empty |
+| [deploy-and-scripts.md](deploy-and-scripts.md) | Deploy, shell scripts, config rollback, concurrency and releasing resources, build artifacts, `.gitignore` rules, CI checks that run empty |
 
 A new topic that does not fit any file above → create a new file (name it in English kebab-case) and **add a row to this table**.
 

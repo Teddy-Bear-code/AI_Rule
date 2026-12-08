@@ -57,9 +57,9 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 
 ### PowerShell 5.1 encoding: Chinese text garbled, `.env` not read
 
-- **Symptom**: Chinese text read by a script comes out garbled; dotenv cannot read the first variable
-- **Cause**: in PowerShell 5.1, `Get-Content` / `Set-Content` default to the system ANSI encoding; UTF-8 files it writes carry a BOM, and dotenv treats the BOM as part of the variable name
-- **Fix**: add `-Encoding utf8` for both reads and writes; save `.env` as UTF-8 **without a BOM**
+- **Symptom**: Chinese text read by a script comes out garbled; dotenv cannot read the first variable; a commit subject starts with an invisible character (`git commit -F` reading a message file PowerShell wrote)
+- **Cause**: in PowerShell 5.1, `Get-Content` / `Set-Content` default to the system ANSI encoding; UTF-8 files it writes carry a BOM, dotenv treats the BOM as part of the variable name, and git stores it in the commit as is
+- **Fix**: add `-Encoding utf8` for both reads and writes; save `.env` as UTF-8 **without a BOM**; write commit message files with `[IO.File]::WriteAllText()` (no BOM by default), or just use `git commit -m` (🛡️ a BOM in the subject is blocked by the commit-msg hook)
 - **How to tell**: check in a hex viewer whether the file starts with `EF BB BF`
 
 ### Native builds fail on non-ASCII paths

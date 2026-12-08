@@ -1,5 +1,5 @@
 ---
-description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap, build reuses old artifacts, artifacts in git history, CI checks that run empty
+description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap, build reuses old artifacts, artifacts in git history, a .gitignore rule without a leading slash ignoring deeper folders, CI checks that run empty
 ---
 
 # Deploy and Script Gotchas
@@ -58,6 +58,13 @@ description: Deploy and script gotchas: set -e swallows error messages, CLI usag
 - **Symptom**: clone is slow, `.git` is several hundred MB
 - **Cause**: there was no `.gitignore` before the first commit, so exe files, `dist/`, and `__pycache__/` were committed; untracking them later does not make the history smaller
 - **Fix**: set up `.gitignore` before the first commit; anything already committed can only be removed by rewriting history (everyone has to re-clone); 🛡️ common artifacts are blocked by the commit check in [code-checks.md](../shared/code-checks.md)
+
+### A `.gitignore` folder rule without a leading slash also ignores same-named folders deeper down
+
+- **Symptom**: the build is missing files after cloning on another machine; `git status` doesn't show it (the files are ignored, not untracked)
+- **Cause**: `ios/` ignores every folder named `ios` at any depth (e.g. the source of a native module in `modules/<module>/ios/`), not only the one at the root
+- **Fix**: to ignore only one level, add a leading slash (`/ios/` in `apps/mobile/.gitignore` ignores only `apps/mobile/ios/`)
+- **How to tell**: `git check-ignore -v <file>` shows which rule ignores it; `git ls-files --others --ignored --exclude-standard <dir>` lists the ignored files
 
 ### The CI step's name says it checks something, but it doesn't
 

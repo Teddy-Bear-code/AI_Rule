@@ -47,6 +47,12 @@
 4. 跑 `node scripts/sync-cursor-rules.mjs`
 5. 規則文件獨立一個 `docs(rules)` commit
 
+## 不適用的規則與待填寫的佔位文字
+
+- 整份用不到（技術棧不同，例：沒有 NestJS 就刪 `gotchas/nestjs.md`）→ 刪掉，跑同步會一起移除 `.cursor/` 的產生檔
+- 檔案要留，但某一節或某個待填寫的佔位文字這個專案決定不採用 → 改寫成「不採用：<原因>（YYYY-MM-DD 使用者決定）」，不要留著佔位文字或直接刪掉那一節：之後分得出「忘了做」與「決定不做」
+- 套用範本、或補完一批佔位文字之後：`node scripts/sync-cursor-rules.mjs --check --strict` 通過才算完成（🛡️ 佔位文字沒填完、`checkCommand` 沒設、git hooks 沒啟用就失敗）；不以 AI 回報「完成」為準
+
 ## 什麼時候寫成 skill
 
 - 使用者第 2 次手動交代同一套流程 → 照做完後提議寫成 skill（🛡️ feedback-reminder hook 會提醒），使用者同意才建立

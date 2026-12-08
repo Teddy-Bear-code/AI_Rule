@@ -48,7 +48,7 @@ tmp/mockups/orders/order-list-redesign/
 
 1. Give the user the mockup file paths and explain the comparison table
 2. The user picks one option, or specifies a mix ("Use B, but with A's filters")
-3. Write the decision into the plan document: which one was chosen, what was mixed in, and why; **write it so you know what the screen looks like without the mockup** (once the mockup is deleted it cannot be recovered)
+3. Write the decision into the plan document: how many were made, which one was chosen, on what date, what was mixed in, and why; **write it so you know what the screen looks like without the mockup** (mockups live in `tmp/` outside version control, so once deleted or on another machine they cannot be recovered; in a real project the screen was built and afterwards nobody could tell whether the user had been asked to choose)
 4. **Do not write code for that screen until it is confirmed** (the backend can go first)
 
 ## 4. Checks after implementation (MUST all pass before deleting the mockups)

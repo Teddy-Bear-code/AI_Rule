@@ -125,7 +125,7 @@ Record it in the repo (so Cursor and other computers can see it), not only in th
 
 ## Project Overview
 
-[FILL IN: one or two sentences on what this project is, who uses it, and what stage it is in]
+[FILL IN: one or two sentences on what this project is and who uses it; for the current stage and progress, only link to the plan documents (e.g. docs/plan/) and do not write them here (the AI reads this every time and cannot tell when it is out of date)]
 
 | Directory | Role | Tech stack |
 |---|---|---|

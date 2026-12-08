@@ -83,6 +83,6 @@ T1 … Tn (each F maps to at least one T)
 - **SQL / column names must match**: when you reference existing tables, check the actual schema first (migration or DB)
 - **Use human-readable data**: test cases use real order numbers, customer names, etc., not just UUIDs
 - When "following module X", copy only what is clearly needed; do not copy all its fields / state machine wholesale
-- **New screens**: the first frontend task is "make at least 3 mockups → the user picks one", the last task is deleting the mockups
+- **New screens**: the first frontend task is "make at least 3 mockups → the user picks one" (the plan document records how many were made, which was picked, and the date), the last task is deleting the mockups
 - **File line counts**: first measure the line count and function lengths of files you will change; list every file over the limit in one file-split section
 - Plan documents are not subject to file line limits

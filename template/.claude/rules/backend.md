@@ -79,6 +79,8 @@ throw new UnprocessableEntityException({ code: 'ORDER_OVER_PAID', message: '付�
 ```
 
 - 400 格式錯誤、401 未登入、403 無權限、404 不存在、409 衝突（版本 / 重複）、422 業務規則不允許、500 未預期
+- 輸入在驗證層擋下回 400：型別錯、日期解析不了、不存在的時區或 enum 值，不可以一路跑到程式或 DB 才丟例外變成 500，也不可以原樣存進 DB
+- 回應只說真的做了的事：沒實作的功能不回 `queued: true`；呼叫外部 API 只把明確的成功當成功（❌ 對方回任何 4xx 都當成「已撤銷」）
 - 錯誤 `code` 用大寫 snake case，集中定義在各模組的 `*.errors.ts`
 - 未預期錯誤：記 log（含 context、不含敏感資料）後交給全域 filter 轉 500
 

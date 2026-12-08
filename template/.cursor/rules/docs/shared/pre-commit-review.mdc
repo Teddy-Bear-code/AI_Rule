@@ -3,7 +3,7 @@ description: "詳細指南：Commit 前置作業與 Code Review（MANDATORY）"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/pre-commit-review.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:f42e03a9d8f8 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/pre-commit-review.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:1e8e1a9370ec -->
 
 # Commit 前置作業與 Code Review（MANDATORY）
 
@@ -69,6 +69,8 @@ alwaysApply: false
 | API | request / response、DTO、Swagger、產生的前端型別是否一致；錯誤回應有沒有文件化 |
 | 畫面 | loading、disabled（附原因）、錯誤提示、空資料狀態 |
 | 權限、資料範圍 | 後端有沒有檢查；用 id 查單筆時有沒有帶 tenant / 使用者條件 |
+| 登入、webhook、付款 | **怎麼確認對方是誰**：ID Token 驗簽章、發行者、audience、期限；webhook 驗簽章或回頭向來源查證，不信 body 裡的使用者 id；審查紀錄多寫一行「身分驗證：」（🛡️ agent commit 時由 `check-review.mjs` 擋） |
+| 收緊驗證、修 bug | **不該擋的也要測**：列出原本合法、改完會被擋的輸入，寫成測試；更新 API 套用新規則時，既有資料（舊格式的值）不會讓無關的修改失敗；修完確認原本正常的流程還能走（實際專案：修正本身帶進新問題） |
 | 資料庫 | migration 能不能回滾、有沒有 index、大量資料時會不會鎖表 |
 
 ## 6 個審查面向

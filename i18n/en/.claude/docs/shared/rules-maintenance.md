@@ -47,6 +47,12 @@ Must every conversation know it? (forbidden items, top principles, project facts
 4. Run `node scripts/sync-cursor-rules.mjs`
 5. Put rule docs in their own `docs(rules)` commit
 
+## Rules that don't apply and placeholders left to fill in
+
+- A whole file you don't need (different tech stack, e.g. no NestJS → delete `gotchas/nestjs.md`) → delete it; syncing removes the generated `.cursor/` file too
+- The file stays, but this project decides not to adopt a section or a placeholder → rewrite it as "Not adopted: <reason> (YYYY-MM-DD, user's decision)"; don't leave the placeholder or silently delete the section, so you can later tell "forgot to do it" from "decided not to"
+- After applying the template, or filling in a batch of placeholders: it counts as done only when `node scripts/sync-cursor-rules.mjs --check --strict` passes (🛡️ fails while a placeholder is left, `checkCommand` is not set, or git hooks are not enabled); don't go by the AI reporting "done"
+
 ## When to write a skill
 
 - The user walks you through the same procedure by hand a second time → after doing it, propose turning it into a skill (🛡️ the feedback-reminder hook reminds you); create it only after the user agrees

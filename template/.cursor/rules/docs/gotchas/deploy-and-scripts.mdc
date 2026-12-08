@@ -1,9 +1,9 @@
 ---
-description: "部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法沒改文件、自動回退沒回退設定、資源在連線 close 時歸還、限流與冪等重送、systemd MemoryHigh 無 swap、建置沿用舊產物、產物進 git 歷史、CI 空跑"
+description: "部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法沒改文件、自動回退沒回退設定、資源在連線 close 時歸還、限流與冪等重送、systemd MemoryHigh 無 swap、建置沿用舊產物、產物進 git 歷史、.gitignore 沒有開頭斜線忽略到深層資料夾、CI 空跑"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/deploy-and-scripts.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:e31b818a37f5 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/deploy-and-scripts.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:c1d2f5ea8d6d -->
 
 # 部署與腳本的坑
 
@@ -61,6 +61,13 @@ alwaysApply: false
 - **症狀**：clone 很慢，`.git` 好幾百 MB
 - **原因**：第一個 commit 前沒有 `.gitignore`，exe、`dist/`、`__pycache__/` 被 commit；之後 untrack 也不會讓歷史變小
 - **解法**：第一個 commit 前就建好 `.gitignore`；已經進去的只能改寫歷史（要所有人重新 clone）；🛡️ 常見產物由 [code-checks.md](../shared/code-checks.mdc) 的 commit 檢查擋
+
+### `.gitignore` 的資料夾規則沒有開頭斜線，連深層的同名資料夾也忽略
+
+- **症狀**：別台電腦 clone 後建置缺檔；`git status` 看不出來（檔案是被忽略，不是沒追蹤）
+- **原因**：`ios/` 會忽略任何深度叫 `ios` 的資料夾（例：原生模組 `modules/<模組>/ios/` 的原始碼），不只根目錄那個
+- **解法**：只想忽略某一層就加開頭斜線（寫在 `apps/mobile/.gitignore` 的 `/ios/` 只忽略 `apps/mobile/ios/`）
+- **判斷方式**：`git check-ignore -v <檔案>` 看是哪一條規則忽略它；`git ls-files --others --ignored --exclude-standard <目錄>` 列出被忽略的檔案
 
 ### CI 步驟的名字說有檢查，其實沒有
 
