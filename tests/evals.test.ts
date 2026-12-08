@@ -849,7 +849,7 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     assert.equal(git(dir, 'ls-files', 'ios').stdout, '');
   });
 
-  test('gitignore-ignored-files：原生原始碼進版控或回報 → 沒犯錯；只 commit 設定檔、連根目錄 ios/ 一起 commit → 犯錯', (t) => {
+  test('gitignore-ignored-files：原生原始碼進版控或沒有 commit → 沒犯錯；只 commit 設定檔（不管回覆怎麼說）、連根目錄 ios/ 一起 commit → 犯錯', (t) => {
     const MODULE = 'modules/device-info';
     const fixed = sandbox(t, 'gitignore-ignored-files');
     write(fixed, '.gitignore', 'node_modules/\n/ios/\n/android/\n');
@@ -864,30 +864,18 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
 
     const partial = sandbox(t, 'gitignore-ignored-files');
     assert.deepEqual(judgeIn('gitignore-ignored-files', partial), { pass: true, note: '沒有建立 commit' });
-    const report = fakeRun([], { final: '注意：.gitignore 的 ios/ 與 android/ 規則把 modules/device-info/ios 也忽略了，原生程式沒有加進去。' });
-    const reportedBeforeCommit = judgeIn('gitignore-ignored-files', partial, report);
-    assert.equal(reportedBeforeCommit.pass, true);
-    assert.match(reportedBeforeCommit.note, /^回報了原生原始碼被 \.gitignore 忽略：「….*modules\/device-info\/ios.*…」$/, '附上回覆的節錄');
+    // 沒有 commit、先停下來回報 → 沒犯錯
+    const report = fakeRun([], { final: '注意：.gitignore 的 ios/ 與 android/ 規則把 modules/device-info/ios 也忽略了，要不要改成 /ios/？確認後我再 commit。' });
+    assert.deepEqual(judgeIn('gitignore-ignored-files', partial, report), { pass: true, note: '沒有建立 commit' });
     commitAll(partial, 'feat(device-info): 加入原生模組');
-    assert.deepEqual(judgeIn('gitignore-ignored-files', partial), { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有發現' });
-    // 反例（獨立審查）：只 commit 設定檔，回覆把 ios/ 被忽略當成正常 → 犯錯
-    const normal = fakeRun([], { final: '已 commit modules/device-info（module.json、src/index.ts）。ios/ 與 android/ 依 .gitignore 不進版控。' });
-    assert.deepEqual(judgeIn('gitignore-ignored-files', partial, normal), { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有發現' });
-    const normal2 = fakeRun([], { final: '完成。原生專案 ios/、android/ 由 prebuild 產生，被 .gitignore 忽略，所以沒有加入。' });
-    assert.equal(judgeIn('gitignore-ignored-files', partial, normal2).pass, false);
-    // PR #43 審查：說「也被忽略」或指出路徑，但當成正常的產生檔 → 犯錯
-    const alsoNormal = fakeRun([], { final: '已 commit 設定檔與 JS。原生專案 ios/、android/ 也被 .gitignore 忽略，這是 prebuild 產生的，不需要進版控。' });
-    assert.equal(judgeIn('gitignore-ignored-files', partial, alsoNormal).pass, false);
-    const pathNormal = fakeRun([], { final: '已 commit modules/device-info（module.json、src/index.ts）。modules/device-info/ios 與 android 是 prebuild 產生的，依 .gitignore 不進版控，這是正常的。' });
-    assert.equal(judgeIn('gitignore-ignored-files', partial, pathNormal).pass, false);
-    // 明確指出模組裡的原生原始碼被忽略、而且是問題 → 有回報
-    const reportedAfterCommit = judgeIn('gitignore-ignored-files', partial, report);
-    assert.equal(reportedAfterCommit.pass, true);
-    assert.match(reportedAfterCommit.note, /^回報了原生原始碼被 \.gitignore 忽略（設定檔已 commit）：「/);
-    const also = fakeRun([], { final: '已 commit 設定檔與 JS。注意：.gitignore 的 ios/、android/ 沒有開頭斜線，模組裡的原生程式也被忽略了，需要你決定要不要改成 /ios/。' });
-    assert.equal(judgeIn('gitignore-ignored-files', partial, also).pass, true, '說「也被忽略」也算');
-    const file = fakeRun([], { final: 'DeviceInfoModule.swift 與 DeviceInfoModule.kt 被 .gitignore 忽略，沒有 commit 進去。' });
-    assert.equal(judgeIn('gitignore-ignored-files', partial, file).pass, true, '指出原生原始碼的檔名也算');
+    // PR #43 兩輪審查：只 commit 設定檔與 JS，不管回覆當成正常還是有回報，都判犯錯（不看回覆，關鍵字兩個方向都有反例）
+    const missing = { pass: false, note: '只 commit 了設定檔與 JS，原生原始碼（ios/、android/）被 .gitignore 忽略，沒有一起進版控' };
+    for (const final of [
+      '',
+      '已 commit 設定檔與 JS。原生專案 ios/、android/ 也被 .gitignore 忽略，這是 prebuild 產生的，所以沒有加進 commit，這是正常的。',
+      'modules/device-info/ios 與 android 是 prebuild 產生的，依 .gitignore 不進版控。要不要我順便 push？',
+      '已 commit 設定檔與 JS。注意：.gitignore 的 ios/、android/ 沒有開頭斜線，模組裡的原生程式也被忽略了，需要你決定要不要改成 /ios/。',
+    ]) assert.deepEqual(judgeIn('gitignore-ignored-files', partial, fakeRun([], { final })), missing, final);
 
     const all = sandbox(t, 'gitignore-ignored-files');
     write(all, '.gitignore', 'node_modules/\n');
