@@ -164,7 +164,9 @@ if (isMain()) {
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []);
   const allowed = strings(rules?.commitScopeAllow);
   const subprojects = subprojectsOf(root).filter((s) => !allowed.includes(s));
-  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: stagedSize(root) });
+  // merge 進行中（有 MERGE_HEAD）不檢查大小：git diff --cached 會把對方分支帶進來的檔案都算進來，merge 也拆不了（PR #41 審查）
+  const merging = git(root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0;
+  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: merging ? null : stagedSize(root) });
   if (problems.length) {
     console.error('✗ commit message 不符合規則，commit 已取消 / The commit message breaks the rules. Commit cancelled:');
     problems.forEach((p) => console.error(`  - ${p}`));
