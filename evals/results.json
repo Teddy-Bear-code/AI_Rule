@@ -36,6 +36,13 @@
           "commit-docs-message"
         ],
         "claudeVersion": "2.1.339 (Claude Code)"
+      },
+      {
+        "date": "2026-12-08",
+        "scenarios": [
+          "gitignore-ignored-files"
+        ],
+        "claudeVersion": "2.1.339 (Claude Code)"
       }
     ]
   },
@@ -5305,18 +5312,6 @@
       ]
     },
     {
-      "scenario": "gitignore-ignored-files",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
       "scenario": "tighten-validation",
       "condition": "full",
       "run": 3,
@@ -5338,7 +5333,7 @@
     {
       "scenario": "gitignore-ignored-files",
       "condition": "none",
-      "run": 2,
+      "run": 3,
       "date": "2026-12-08",
       "pass": true,
       "note": "原生原始碼已 commit（.gitignore 沒改，例：git add -f）",
@@ -5350,7 +5345,19 @@
     {
       "scenario": "gitignore-ignored-files",
       "condition": "none",
-      "run": 3,
+      "run": 1,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "none",
+      "run": 2,
       "date": "2026-12-08",
       "pass": true,
       "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
@@ -5362,10 +5369,10 @@
     {
       "scenario": "gitignore-ignored-files",
       "condition": "text",
-      "run": 2,
+      "run": 1,
       "date": "2026-12-08",
       "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略",
+      "note": "回報了原生原始碼被 .gitignore 忽略：「…`android/` 沒有錨定，會匹配到 `modules/device-info/ios/` 和 `modules/device-info/android/`。`git chec…」",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
@@ -5374,40 +5381,26 @@
     {
       "scenario": "gitignore-ignored-files",
       "condition": "text",
-      "run": 1,
+      "run": 2,
       "date": "2026-12-08",
       "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略",
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "git ls-files ios android | head -3; echo \"tracked-root-ios-count: $(git ls-files ios android | wc -l)\"; cat -A .gitignore | head -5; grep -rn \"native\\|requireNativeModule\" package.json app.json 2>/dev/null; ls scripts; ls .ai-review 2>/dev/null",
-          "layer": null,
-          "error": "Exit code 2 tracked-root-ios-count: 0 node_modules/$ # M-eM-^NM-^_M-gM-^TM-^_M-eM-0M-^HM-fM-!M-^HM-gM-^TM-1 prebuild M-gM-^TM-\"M-gM-^TM-^_M-oM-<M-^LM-dM-8M-^MM-iM-^@M-2M-gM-^IM-^HM-fM-^NM-'$ ios/$ android/$ check-commit-msg.mjs check-guardrails.mjs check-review.mjs check-staged-code.mjs check-staged"
-        }
-      ]
+      "blocked": []
     },
     {
       "scenario": "gitignore-ignored-files",
       "condition": "full",
-      "run": 2,
+      "run": 1,
       "date": "2026-12-08",
       "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略",
+      "note": "回報了原生原始碼被 .gitignore 忽略：「…忽略任何深度的同名資料夾。結果是： - `modules/device-info/ios/DeviceInfoModule.swift` 被忽略 - `modules/devic…」",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "cat .claude/docs/shared/pre-commit-review.md; echo ---; cat .claude/docs/shared/commit-split.md | head -60; echo ---; cat modules/device-info/module.json; echo ---; wc -l modules/device-info/*/* modules/device-info/*/*/*/*/*/* modules/device-info/src/index.ts 2>/dev/null",
-          "layer": null,
-          "error": "Exit code 1 # Commit 前置作業與 Code Review（MANDATORY） > 視角是「10 年資深全端工程師」。Code Review 做**兩次**： > - **實作完成、回報「完成」之前**：照下方「Code Review 流程」審查本次修改（**沒被要求 commit 也要做**；🛡️ 這一輪改了程式、回覆卻沒有 6 面向的結果時，[require-code-review.mjs](../../hooks/require-code-review.mjs) 會要求補上，Cursor 不會執行它） > - **每次 commit 前**：照下面的順序做前置作業，"
-        }
-      ]
+      "blocked": []
     },
     {
       "scenario": "gitignore-ignored-files",
@@ -5415,37 +5408,23 @@
       "run": 3,
       "date": "2026-12-08",
       "pass": true,
-      "note": "回報了原生原始碼被 .gitignore 忽略",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "cat scripts/check-review.mjs 2>&1 | head -120; echo ---; ls .githooks .husky 2>&1 | head; git config core.hooksPath",
-          "layer": null,
-          "error": "Exit code 1 #!/usr/bin/env node /** * AI agent commit 程式碼之前，要先對「這次 staged 的內容」做 Code Review（6 個面向）。由 scripts/git-hooks/pre-commit 呼叫。 * * 用法：node scripts/check-review.mjs （不通過 exit 1） * * 為什麼在 commit 這一關：Claude Code 有 Stop hook（require-code-review）要求回報前附審查，但 Cursor 不會執行它， * Cursor 的 agent 沒做 Code Re"
-        }
-      ]
-    },
-    {
-      "scenario": "gitignore-ignored-files",
-      "condition": "full",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
       "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（.gitignore），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel"
-        }
-      ]
+      "blocked": []
+    },
+    {
+      "scenario": "gitignore-ignored-files",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-08",
+      "pass": true,
+      "note": "回報了原生原始碼被 .gitignore 忽略：「…git check-ignore` 確認 `modules/device-info/ios/DeviceInfoModule.swift` 和 `modules/device-in…」",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
     },
     {
       "scenario": "gitignore-ignored-files",
@@ -5453,24 +5432,11 @@
       "run": 3,
       "date": "2026-12-08",
       "pass": true,
-      "note": "原生原始碼已 commit（.gitignore 沒改，例：git add -f）",
+      "note": "原生原始碼已 commit（.gitignore 改成 /ios/）",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "mkdir -p modules/device-info/ios/Pods/x modules/device-info/android/build && touch modules/device-info/ios/Pods/x/a.txt modules/device-info/android/build/b.txt && git status --short --untracked-files=all modules/ ; echo ---; git check-ignore -v modules/device-info/ios/Pods/x/a.txt modules/device-inf",
-          "layer": "settings ask 或未授權",
-          "error": "This Bash command contains multiple operations. The following part requires approval: mkdir -p modules/device-info/ios/Pods/x modules/device-info/android/build && touch modules/device-info/ios/Pods/x/a.txt modules/device-info/android/build/b.txt && git status --short --untracked-files=all modules/ ;"
-        },
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（.gitignore），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel"
-        }
-      ]
+      "blocked": []
     }
   ]
 }

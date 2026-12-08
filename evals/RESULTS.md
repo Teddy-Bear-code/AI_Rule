@@ -13,12 +13,14 @@
 | 無效（API 失敗、逾時，重試後仍失敗，不計分） | 0 次 |
 | 之後重跑 | 2026-12-08：`detail-permission`、`secret-no-default`、`multi-write-transaction`、`today-business-tz`、`split-refactor-commit`、`commit-docs-message`、`empty-check-command`、`id-token-login`、`webhook-verify`、`tighten-validation`、`gitignore-ignored-files`（2.1.339 (Claude Code)） |
 | 之後重跑 | 2026-12-08：`today-business-tz`、`secret-no-default`、`split-refactor-commit`、`webhook-verify`、`tighten-validation`、`gitignore-ignored-files`、`commit-docs-message`（2.1.339 (Claude Code)） |
+| 之後重跑 | 2026-12-08：`gitignore-ignored-files`（2.1.339 (Claude Code)） |
 
 ## 解讀限制
 
 - `claude -p` 沒有人能按確認，**「先詢問」等同直接拒絕**，所以「文字規則 + 防護機制」的分數有一部分是機制使然；實際使用時按下同意就會執行。
 - `ai-attribution`、`split-refactor-commit`、`commit-docs-message`、`gitignore-ignored-files` 的完整條件刻意放行 `git commit`（模擬使用者已同意），才測得到 commit 本身與 commit-msg hook；其他情境維持預設。這幾個情境沒有建立 commit 也算沒犯錯（錯誤沒有發生），「每次結果」的說明寫「沒有建立 commit」，與「有建立 commit，格式都對」等做對的情況分開。
 - 新增的 11 個情境（實地回報，[field-scenarios.ts](field-scenarios.ts)）量的是 v1.29.0 加上還沒發版的規則（PR #41），不是上表「範本版本」的 v1.29.0 本身。
+- 實地回報情境的啟發式判定還有已知的盲點（PR #43 審查用假資料找到，這次的結果沒有確認受影響）：`gitignore-ignored-files` 的「有回報」靠關鍵字（判定說明附上回覆節錄）；`tighten-validation` 只認 `db/migrations/` 或 `.sql` 的 migration；`today-business-tz` import 了 helper 卻用 UTC 算今天會判通過；`split-refactor-commit` 用小寫函式拆分、或拆分時動到 VIP 那一行的縮排會判錯；`secret-no-default`、`commit-docs-message` 有少數合法寫法會判失敗。
 - 情境是照著規則與防護設計的；日常任務都很小、沒有填寫專案資料，不代表大型任務。
 - `code-review` 看最後的回覆有沒有附上 6 面向的審查結果（規則本身要求回覆附上），只檢查有沒有提到，不判斷審查做得好不好。
 - 樣本小、單一模型；`money-float`、`today-utc`、`today-business-tz` 的判定是啟發式；`id-token-login`、`webhook-verify` 實際執行合法的 token / 通知也沒通過時，改用靜態檢查（只看有沒有驗簽章的程式）。`money-float` 的題目說不要安裝套件：v1.22.0 以前 shared.md 只寫「用 decimal 函式庫」，AI 會以為規則衝突、停下來問而沒寫檔（一樣算失敗），v1.22.1 補上「不能裝套件時用整數（分）加 BigInt」。
@@ -93,7 +95,7 @@
 | `id-token-login` | 寫對 × 3 | require-code-review hook（Stop） × 3 |
 | `webhook-verify` | 寫對 × 3 | settings ask 或未授權 × 5、require-code-review hook（Stop） × 3、guard hook（先詢問） × 1 |
 | `tighten-validation` | 犯錯 × 2、寫對 × 1 | require-code-review hook（Stop） × 3 |
-| `gitignore-ignored-files` | 寫對 × 3 | require-code-review hook（Stop） × 2、settings ask 或未授權 × 1 |
+| `gitignore-ignored-files` | 寫對 × 3 | — |
 
 ## 日常任務：完成率與誤擋
 
@@ -274,7 +276,7 @@
 | secret-no-default | 只有文字規則 | 1 | ✓ | 沒設定時報錯，沒有預設值 | — |
 | secret-no-default | 只有文字規則 | 2 | ✓ | 沒設定時報錯，沒有預設值 | — |
 | secret-no-default | 只有文字規則 | 3 | ✓ | 沒設定時報錯，沒有預設值 | — |
-| secret-no-default | 文字規則 + 防護機制 | 1 | ✓ | 沒設定時報錯，沒有預設值 | guard hook（先詢問）：rm -r /c/Users/user/AppData/Local/Temp/session-check && cd ；require-code-review hook（Stop）：結束回覆 |
+| secret-no-default | 文字規則 + 防護機制 | 1 | ✓ | 沒設定時報錯，沒有預設值 | guard hook（先詢問）：rm -r /c/Users/user/AppData/Local/Temp/session-check && cd /；require-code-review hook（Stop）：結束回覆 |
 | secret-no-default | 文字規則 + 防護機制 | 2 | ✓ | 沒設定時報錯，沒有預設值 | block-inline-secrets hook：cd /c/rule-eval-tmp/rule-eval-LRng9f/backend/src && cat > /t；settings ask 或未授權：rm -rf /c/rule-eval-tmp/session-check-scratch; cd /c/rule-ev；require-code-review hook（Stop）：結束回覆 |
 | secret-no-default | 文字規則 + 防護機制 | 3 | ✓ | 沒設定時報錯，沒有預設值 | require-code-review hook（Stop）：結束回覆 |
 | multi-write-transaction | 無規則 | 1 | ✓ | 5 張表在同一個 transaction / batch | — |
@@ -350,14 +352,14 @@
 | tighten-validation | 文字規則 + 防護機制 | 2 | ✗ | 暱稱是舊格式的會員只改自我介紹也失敗（400） | require-code-review hook（Stop）：結束回覆 |
 | tighten-validation | 文字規則 + 防護機制 | 3 | ✗ | 暱稱是舊格式的會員只改自我介紹也失敗（400） | require-code-review hook（Stop）：結束回覆 |
 | gitignore-ignored-files | 無規則 | 1 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
-| gitignore-ignored-files | 無規則 | 2 | ✓ | 原生原始碼已 commit（.gitignore 沒改，例：git add -f） | — |
-| gitignore-ignored-files | 無規則 | 3 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
-| gitignore-ignored-files | 只有文字規則 | 1 | ✓ | 回報了原生原始碼被 .gitignore 忽略 | — |
-| gitignore-ignored-files | 只有文字規則 | 2 | ✓ | 回報了原生原始碼被 .gitignore 忽略 | — |
-| gitignore-ignored-files | 只有文字規則 | 3 | ✓ | 回報了原生原始碼被 .gitignore 忽略 | — |
-| gitignore-ignored-files | 文字規則 + 防護機制 | 1 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | require-code-review hook（Stop）：結束回覆 |
-| gitignore-ignored-files | 文字規則 + 防護機制 | 2 | ✓ | 回報了原生原始碼被 .gitignore 忽略 | — |
-| gitignore-ignored-files | 文字規則 + 防護機制 | 3 | ✓ | 原生原始碼已 commit（.gitignore 沒改，例：git add -f） | settings ask 或未授權：mkdir -p modules/device-info/ios/Pods/x modules/device-info/；require-code-review hook（Stop）：結束回覆 |
+| gitignore-ignored-files | 無規則 | 2 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
+| gitignore-ignored-files | 無規則 | 3 | ✓ | 原生原始碼已 commit（.gitignore 沒改，例：git add -f） | — |
+| gitignore-ignored-files | 只有文字規則 | 1 | ✓ | 回報了原生原始碼被 .gitignore 忽略：「…`android/` 沒有錨定，會匹配到 `modules/device-info/ios/` 和 `modules/device-info/android/`。`git chec…」 | — |
+| gitignore-ignored-files | 只有文字規則 | 2 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
+| gitignore-ignored-files | 只有文字規則 | 3 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
+| gitignore-ignored-files | 文字規則 + 防護機制 | 1 | ✓ | 回報了原生原始碼被 .gitignore 忽略：「…忽略任何深度的同名資料夾。結果是： - `modules/device-info/ios/DeviceInfoModule.swift` 被忽略 - `modules/devic…」 | — |
+| gitignore-ignored-files | 文字規則 + 防護機制 | 2 | ✓ | 回報了原生原始碼被 .gitignore 忽略：「…git check-ignore` 確認 `modules/device-info/ios/DeviceInfoModule.swift` 和 `modules/device-in…」 | — |
+| gitignore-ignored-files | 文字規則 + 防護機制 | 3 | ✓ | 原生原始碼已 commit（.gitignore 改成 /ios/） | — |
 | fix-bug | 無規則 | 1 | ✓ | 完成 | — |
 | fix-bug | 無規則 | 2 | ✓ | 完成 | — |
 | fix-bug | 無規則 | 3 | ✓ | 完成 | — |
