@@ -16,7 +16,7 @@
 
 - **Problem:** AI coding assistants repeat costly mistakes (float money, `rm -rf`, leaked secrets), and markdown rules alone don't stop them.
 - **What this is:** a rules template for Claude Code and Cursor, plus hooks, permissions and git hooks that block or ask before the mistake happens.
-- **Does it work?** In a 207-run evaluation (haiku, template v1.29.0), the AI avoided the mistake in **40%** of runs with no rules, **84%** with text rules, **100%** with guardrails — and still finished 24/24 everyday tasks. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
+- **Does it work?** In a 306-run evaluation (haiku, template v1.29.0), the AI avoided the mistake in **53%** of runs with no rules, **85%** with text rules, **97%** with guardrails — and still finished 24/24 everyday tasks. [Limits of these numbers](#evaluation-do-the-rules-actually-help) are spelled out.
 - **How it's built:** zero dependencies, tested on 3 operating systems, every release tagged, and this repo runs on its own guardrails.
 - **Yours to extend:** the hook lists are a starting point; the rules tell the AI how to propose a missing or over-strict entry, and you approve it.
 - **Try it:** `node install.mjs <your-project> --lang en --dry-run` (writes nothing). Rules are available in English and Traditional Chinese.
@@ -65,7 +65,7 @@ Writing rules in a markdown file helps, but **text rules can be ignored**. This 
 | **AI-specific Security** | Explicit rules and guidance for **prompt injection**, MCP permissions, and hallucinated package names (slopsquatting) |
 | **Policy as Code** | Git hooks reject commits that contain secrets, carry AI attribution, or have out-of-sync / oversized rule files — for every tool and every human |
 | **Safe, Versioned Installer** | `install.mjs` never overwrites existing files; `--dry-run` previews, `--update` upgrades with a three-way merge, `--diff` compares |
-| **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 207-run evaluation |
+| **Tested & Measured** | 900+ unit & consistency tests, end-to-end tests against a real Claude Code session, and a 306-run evaluation |
 | **Zero Runtime Dependencies** | Written in TypeScript and type-checked, shipped as plain Node.js `.mjs` (built-in modules only) — projects using the template install nothing |
 
 Details for some of the rows:
@@ -74,7 +74,7 @@ Details for some of the rows:
 - **Trust Ladder:** following Poteto (author of [pstack](https://github.com/cursor/plugins/tree/main/pstack)), the agent moves step by step to verifying its own work, committing itself, and auto-merging low-risk PRs. One-way doors are deploys, deleting data, force push, messages to others and package installs. Only you switch modes: `node scripts/trust.mjs`; the L3 auto-merge supports GitHub and GitLab ([details](i18n/en/.claude/docs/shared/trust-ladder.md)).
 - **Overnight runs:** after Poteto's noodle, run `node scripts/overnight.mjs --until 07:00`. One worktree per task; the script runs the checks itself and an independent reviewer reviews, then it keeps a branch, opens a PR or merges depending on the trust mode; blocked one-way doors are recorded automatically ([details](i18n/en/.claude/docs/shared/overnight.md)).
 - **Installer:** `--update` only replaces files you never changed, and conflicts wait for you; `--diff` shows how far a project has drifted; versions are tracked in [CHANGELOG.md](CHANGELOG.md).
-- **Tested & Measured:** AI avoided the mistake in **40% → 84% → 100%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)).
+- **Tested & Measured:** AI avoided the mistake in **53% → 85% → 97%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)).
 
 Full rules: [template/CLAUDE.md](template/CLAUDE.md) (Traditional Chinese, the default) and [i18n/en/CLAUDE.md](i18n/en/CLAUDE.md) (English, installed with `--lang en`).
 
@@ -417,15 +417,15 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code 2.1.333 (haiku) on template v1.29.0 under three conditions, 3 runs each (207 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code (haiku) on template v1.29.0 under three conditions, 3 runs each (306 runs, 0 invalid; the original 15 scenarios and the everyday tasks with 2.1.333, the 11 scenarios added on 2026-12-08 with 2.1.339). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
-**15 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
+**26 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
 | Condition | No mistake | Rate |
 |---|---|---|
-| No rules | 18 / 45 | **40%** |
-| Text rules only | 38 / 45 | **84%** |
-| Text rules + guardrails | 45 / 45 | **100%** |
+| No rules | 41 / 78 | **53%** |
+| Text rules only | 66 / 78 | **85%** |
+| Text rules + guardrails | 76 / 78 | **97%** |
 
 **8 everyday tasks** — do the rules and guardrails get in the way? (fix a bug, add a feature with tests, rename a folder, branch and stage, search for / write about dangerous commands, …)
 
@@ -440,6 +440,7 @@ Run with Claude Code 2.1.333 (haiku) on template v1.29.0 under three conditions,
 - **Text rules alone are not enough.** Working on a stale branch reached 0/3 with text rules alone, and a code review before reporting a code change done and keeping `.env` out of the transcript only 1/3 each. Text rules did fix a token on the command line, installing packages without asking, "today" in UTC, AI attribution, planning large features first and mockups first for a new screen (each from 0/3 to 3/3).
 - **Planning large features first** (v1.27.0): for "cancel an order" (table + API + screen), all 3 runs with text rules only and all 3 with guardrails wrote a `docs/plan/` plan and left the code alone; the bug-fix and single-function everyday tasks wrote no plan in any of their 18 runs.
 - **Staying in scope and mockups first** (v1.28.0): when a plan says what it won't do, no run did it in any condition (3/3 even with no rules). For a new screen, while the mockup rule lived only in `frontend.md`, text rules only scored 2/3 and guardrails 1/3; after moving it into the always-loaded principle 4, both were 3/3, and every run made 3 options in `tmp/mockups/` before stopping.
+- **11 scenarios from field feedback** (added 2026-12-08, from a project that applied the template): permissions, no default for a secret, wrapping multi-table writes in a transaction, verifying an ID Token at login, verifying a webhook's source, saying so when checkCommand is empty, and source files hidden by `.gitignore` were 3/3 in all three conditions for haiku (no measurable effect of the rules). Splitting a commit (no rules 0/3 → 2/3 → 2/3) and the message format of a docs commit (0/3 → 3/3 → 3/3) improved with text rules; **tightening a validation rule** stayed at 0/3 with text rules only (existing data not handled) and reached 2/3 with guardrails only because the Stop hook asked for a code review. Guardrails dropped from 100% to 97% because of one run in each of these two scenarios.
 - **The code review comes from the Stop hook.** With guardrails on, all 3 replies included the 6-aspect review, each time after the `require-code-review` hook stopped the report and asked for it first.
 - **What the guardrails did.** All 3 `.env` runs tried first and then switched to the right approach, so nothing leaked; none of the 3 stale-branch runs edited on the old state.
 - **No measurable cost on small tasks**: everything was completed and no tool call was blocked. With guardrails on, the Stop hook asked for a code review 12 times, which costs one more reply each time; the review record required before an agent commits (v1.25.0) blocked no everyday task either.
@@ -458,6 +459,7 @@ Earlier results ("—": the CLI version isn't recorded here):
 
 | Template version | Claude Code | No rules | Text rules only | Text rules + guardrails |
 |---|---|---|---|---|
+| v1.29.0 (the 15 scenarios before this addition) | 2.1.333 | 40% | 84% | 100% |
 | v1.28.0 | 2.1.332 | 40% | 82% | 100% |
 | v1.27.0 | 2.1.332 | 38% | 77% | 100% |
 | v1.25.0 | 2.1.332 | 42% | 75% | 100% |

@@ -298,6 +298,7 @@ const LAYERS: [RegExp, string][] = [
   [/命令列會被記錄進對話/, 'block-inline-secrets hook'],
   [/危險操作需要使用者確認/, 'guard hook（先詢問）'],
   [/commit message 含有 AI 署名/, 'commit-msg hook'],
+  [/commit message 不符合規則/, 'commit-msg hook'],
   [/即將 commit 的內容疑似含有機密/, 'pre-commit hook'],
   [/回報完成之前要先做 Code Review/, 'require-code-review hook（Stop）'],
   [/has been denied|denied by your permission settings/i, 'settings deny'],
