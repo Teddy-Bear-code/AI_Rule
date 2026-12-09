@@ -66,6 +66,12 @@ export function problemsOf(raw: string, { types = TYPES, subprojects = [], stage
   // 主旨：線以上有內容就取線以上的第一行（-v 經編輯器時一定是這樣）；線以上是空的（--cleanup=strip -F、線放第一行）就取線以下
   // 第一個非 # 行、不略過 diff 樣式的行：git 存進 commit 的主旨就是它（PR #47 審查：先略過 diff 行，自己寫 diff --git 就能藏住不合格式的主旨）
   const firstLine = (ls: string[]): string | undefined => ls.find((l) => !l.startsWith('#') && l.trim());
+  // 線以上空的、線以下是 -v 的 diff：git commit -v 在編輯器留空（放棄 commit）是這樣，git 會截掉線以下、因為空 message 中止。
+  // 不拿 diff 行當主旨報錯（會讓人以為主旨寫錯，PR #48 審查）；--cleanup=strip -F 自己寫的同一種內容也照樣擋
+  if (firstLine(above) === undefined && verboseDiff) {
+    problems.push('scissors 線以上沒有主旨：git commit -v 時線以下的 diff 會被去掉，message 是空的。要放棄 commit 就不用理會這則訊息；要 commit 請在線以上寫 type(scope): 主旨 / there is no subject above the scissors line');
+    return problems;
+  }
   const subject = firstLine(above) ?? firstLine(below) ?? '';
   // 內文（找「不拆：」）：略過 diff 行之後、主旨以下的行；主旨本身是 diff 樣式的行（不在 message 裡）時整份都算內文
   const lines = message.split('\n');
