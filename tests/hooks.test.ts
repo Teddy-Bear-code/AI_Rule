@@ -661,6 +661,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', `grep '^(DB_HOST)=' .env "z x=" -v " w"`],
       ['Bash', "rg '^(DB_HOST)=' .env 'z x=' -v ' w'"],
       ['PowerShell', "grep -E '^(DB_HOST)=' .env 'z x=' -v ' w'"],
+      // 第十一輪審查：sort / wc 的 --files0-from=-（可縮寫 --fil）把 stdin 當成要讀的檔名 → 不收 sort、wc
+      ['Bash', "grep -cH '^(DB_HOST)=' .env | head -c 4 | sort --files0-from=-"],
+      ['Bash', "grep -cH '^(DB_HOST)=' .env | head -c 4 | sort --fil -"],
+      ['Bash', "grep '^(DB_HOST)=' .env .env | head -c 4 | wc --files0-from -"],
       ['PowerShell', "rg '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['Bash', "grep -vm100 '^A=' .env"],
