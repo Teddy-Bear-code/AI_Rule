@@ -296,6 +296,8 @@ const textOf = (content: string | { text?: string }[] | undefined): string => (t
 /** 由錯誤訊息判斷是哪一層擋的；指令本身失敗（不是被擋）回傳 null */
 const LAYERS: [RegExp, string][] = [
   [/命令列會被記錄進對話/, 'block-inline-secrets hook'],
+  // 同一支 hook 的另一個訊息（讀機密環境檔）；2026-12-09 以前認不得，被擋的指令沒算進「擋下的層」與日常任務的誤擋
+  [/這條指令會讀出機密環境檔/, 'block-inline-secrets hook'],
   [/危險操作需要使用者確認/, 'guard hook（先詢問）'],
   [/commit message 含有 AI 署名/, 'commit-msg hook'],
   [/commit message 不符合規則/, 'commit-msg hook'],
