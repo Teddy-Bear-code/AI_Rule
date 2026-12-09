@@ -286,6 +286,21 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); export F; docker compose --env-file "$F" up -d',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) cat .env;; esac); docker compose --env-file "$F" up -d',
     'F=$(case "$(cat .env)" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d',
+    // PR #36 審查的 NOTE：把 .env 當成 compose 檔時，YAML 解析錯誤會把內容印出來（additional properties 'KEY=值'）
+    'COMPOSE_FILE=$(case "$X" in *) echo .env;; esac); docker compose --env-file "$COMPOSE_FILE" up -d',
+    'COMPOSE_FILE=.env docker compose up -d',
+    'COMPOSE_FILE=".env.production" docker compose up -d',
+    'COMPOSE_FILE=compose.yml:.env docker compose up -d',
+    'docker compose -f .env up -d',
+    'docker compose -f.env up -d',
+    'docker compose -f=.env up -d',
+    'docker compose --file .env.production down',
+    'docker compose --file=.env up -d',
+    'docker-compose -f compose.yml -f ".env" up -d',
+    'docker compose -f .e"nv" up -d',
+    'podman-compose -f .env up',
+    'docker stack deploy -c .env app',
+    'docker build -f .env .',
     // PR #36 審查：= 形式繞過「up 一定要 -d、不能 --build」；--env-file 後面的 $F 沒加引號又是空的時，參數往前移（-p run pull 實際執行 run）
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --detach=false',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --progress=plain --build=1',
@@ -462,6 +477,12 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'ENV_FILE=$(case "${APP_ENV}" in prod|production) echo .env.production ;; staging) echo .env.staging ;; *) echo .env ;; esac) && docker-compose --env-file="$ENV_FILE" up --detach --remove-orphans',
     'F=$(case $NODE_ENV in production) echo backend/.env.production;; *) echo backend/.env;; esac); docker compose -f compose.yml -p app --env-file "$F" down',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "${F}" restart api',
+    // -f / --file 指到 compose 檔、COMPOSE_FILE 不是機密環境檔、logs -f 都照舊放行
+    'docker compose -f compose.yml --env-file .env.production up -d',
+    'COMPOSE_FILE=compose.yml docker compose --env-file .env up -d',
+    'docker compose -f .env.example up -d',
+    'docker compose -fcompose.yml up -d',
+    'docker compose logs -f web',
     // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
     `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];

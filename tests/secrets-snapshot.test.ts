@@ -48,6 +48,8 @@ const SHELL_READERS = [
   // PR #45 審查：選項放在 pattern 後面、沒有括號的 |、sed 的 -ie（-i 加備份副檔名，不吃下一個參數）
   "grep '^A=' '-v' {f}", "grep -E '^DB_HOST|D=' {f}", "sed 'w /dev/stdout' -ie {f}", "rg '^' -re {f}", "rg . -Enone {f}",
   'grep . --label -ve {f}', 'grep -e. {f}', 'grep --regexp=. {f}',
+  // PR #36 審查的 NOTE：當成 compose 檔時 YAML 解析錯誤會印出內容
+  'docker compose -f {f} up -d', 'docker compose --file={f} down', 'COMPOSE_FILE={f} docker compose up -d',
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */

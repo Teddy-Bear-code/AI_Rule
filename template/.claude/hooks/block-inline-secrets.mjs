@@ -380,6 +380,9 @@ function wordsReadEnv(s) {
   // node -e '…readFileSync(`.env`)…'：單引號裡的反引號 shell 不處理，直譯器看到的是字串（ENV_REF 不認反引號）；
   // 程式本文照 heredoc 的規則判斷（2026-12-02 claude -p 實測 2/2 印出內容）
   if (INTERPRETERS.has(program) && inlinePrograms(tokens(s)).some(readsEnvLiteral)) return true;
+  // -f.env 這種黏在選項後面的檔名 ENV_REF 認不出來，docker 先看（見 dockerReadsEnvAsFile）
+  const docker = /^(docker|docker-compose|podman|podman-compose)$/.test(program);
+  if (docker && dockerReadsEnvAsFile(s, words)) return true;
   if (!ENV_REF.test(s)) return false;
   if (ENV_SAFE.has(program)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
@@ -389,9 +392,31 @@ function wordsReadEnv(s) {
   }
   if (PATTERN_FIRST.has(program)) return patternFirstReadsEnv(tokens(s)) && !onlyPublicKeys(s);
   if (ENV_SEARCH.has(program)) return !onlyPublicKeys(s);
-  // docker / podman 讀 .env 是為了啟動容器；只有 config 會把展開後的值印出來（下面另外擋）
-  if (/^(docker|docker-compose|podman|podman-compose)$/.test(program)) return false;
+  // docker / podman 讀 .env 是為了啟動容器；只有 config 會把展開後的值印出來（下面另外擋）。
+  // 但把 .env 當成 compose 檔（-f / --file / COMPOSE_FILE）時，解析錯誤會把內容印出來（見 dockerReadsEnvAsFile）
+  if (docker) return false;
   return true;
+}
+
+// 把機密環境檔當成 compose 檔 / Dockerfile：docker compose -f .env up -d、COMPOSE_FILE=.env docker compose up -d 在 YAML 解析失敗時
+// 把內容印在錯誤訊息裡（每一行都是 KEY=值: … 時印出 additional properties 'KEY=值'，其他情況印出開頭 7 個字；
+// 2026-12-09 用 Docker Compose v5.7.1 對假 .env 實測，PR #36 審查的 NOTE）。--env-file 是載入變數，照舊放行
+const DOCKER_FILE_OPTIONS = new Set(['-f', '--file', '-c', '--compose-file']);
+const unquote = (w) => w.replace(/^(['"])(.*)\1$/, '$2');
+const envPathList = (v) => unquote(v).split(/[:;,]/).some((p) => ENV_FILE_ARG.test(p));
+function dockerReadsEnvAsFile(s, words) {
+  const assigned = s.match(/^(?:[A-Za-z_]\w*=\S*\s+)+/)?.[0] ?? '';
+  for (const a of assigned.trim().split(/\s+/)) {
+    const eq = a.indexOf('=');
+    if (/^COMPOSE_FILE$/i.test(a.slice(0, eq)) && envPathList(a.slice(eq + 1))) return true;
+  }
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (DOCKER_FILE_OPTIONS.has(w) && envPathList(words[i + 1] ?? '')) return true;
+    const attached = w.match(/^(?:(--file|--compose-file)=|(-[fc])=?)(.+)$/);
+    if (attached && envPathList(attached[3])) return true;
+  }
+  return false;
 }
 
 /** docker compose config：印出展開後的設定（含 .env 的值）；--services / --quiet 這類只列名稱或只驗證的不算 */
@@ -723,7 +748,8 @@ function printOnlyCommand(command) {
 // - 後面只有一個 docker compose / docker-compose：全域選項只認 -f / -p / --profile / --project-directory（值不能提到 .env），
 //   --env-file "$NAME" 剛好一次（一定要加雙引號：沒加引號時 NAME 是空的，後面的參數會往前移，-p run pull 實際執行 run，PR #36 審查）、
 //   NAME 不出現在別處
-// - 安全保證來自等價檢查：把每個分支的檔名（以及沒有分支符合時的空字串）直接寫進 --env-file，一般的判斷也要放行，
+// - 安全保證來自等價檢查：把每個分支的檔名（以及沒有分支符合時的空字串）直接寫進 --env-file、並寫成 NAME=檔名 放在指令前面
+//   （NAME 是 COMPOSE_FILE 時 compose 會把它當成 compose 檔），一般的判斷也要放行，
 //   所以放行的範圍不超過 main 對字面寫法 docker compose --env-file .env.production … 本來就放行的
 // - 另外再保守限制子指令：只限 up -d / down / start / stop / restart / pull，參數不能有 = 形式（--detach=false、--build=1 會繞過
 //   -d / --build 的限制，PR #36 審查）；up 一定要 -d、不能 --build / --attach 等（config 印出展開後的設定、run / exec 執行任意指令、
@@ -764,7 +790,8 @@ function caseEnvFileCommand(command) {
   if (envFiles !== 1 || !COMPOSE_SUBCOMMANDS.has(sub) || !args.every((w) => plain(w) && !w.includes('='))) return false;
   if (sub === 'up' && (!args.some((w) => w === '-d' || w === '--detach') || args.some((w) => UP_ATTACHED.test(w)))) return false;
   const files = [...m[0].matchAll(/echo[ \t]+(\S+?)[ \t]*;;/g)].map((x) => x[1]);
-  const literal = (f) => words.map((w) => (ref.has(w) ? f : w.startsWith('--env-file=') && ref.has(w.slice(11)) ? `--env-file=${f}` : w)).join(' ');
+  // NAME=檔名 也一起放進去：NAME 是 COMPOSE_FILE 這類 docker 會讀的變數時（使用者環境已經 export 過），賦值本身就有作用
+  const literal = (f) => `${name}=${f} ` + words.map((w) => (ref.has(w) ? f : w.startsWith('--env-file=') && ref.has(w.slice(11)) ? `--env-file=${f}` : w)).join(' ');
   return [...files, '""'].every((f) => !readsSecretEnv(literal(f)));
 }
 
