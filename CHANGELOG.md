@@ -138,7 +138,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - 先在範本 repo `git fetch --tags` 並切到 `v1.30.0`（README 的升級步驟），再用 `node install.mjs <專案> --update` 升級
 - **升級後原本會過的 commit 可能開始被擋**（這版新增的檢查，不是壞掉）：
   - commit message 的 type 不在規則列出的 7 種（例 `build:`、`ci:`）→ 改用 `chore` / `fix` 加 scope，或把 type 加進 `.claude/hooks/project-rules.json` 的 `commitTypes`；scope 是子專案目錄名稱 → 改寫功能，或把名稱加進 `commitScopeAllow`
-  - 信任模式（ladder L2 以上、auto）沒設 `checkCommand` → commit 與 CI 都會失敗；在 `.claude/trust.json` 設定（`node scripts/trust.mjs` 會列出建議值）。strict / L1 只會多一行提醒
+  - 信任模式（ladder L2 以上、auto）沒設 `checkCommand` → commit 與 CI 都會失敗；在 `.claude/trust.json` 設定（`node scripts/trust.mjs` 會列出建議值）。strict / L1 不擋，只會多出提醒
   - 改到登入、webhook、付款的檔案 → `.ai-review/review.md` 要多一行「身分驗證：」
   - 程式超過 40 個檔案或 5000 行的 commit → 內文寫一行「不拆：<原因>」
 - 手動合併時：`.claude/hooks/block-inline-secrets.mjs`、`scripts/` 的 `check-commit-msg.mjs`、`check-guardrails.mjs`、`check-review.mjs`、`check-staged-code.mjs`、`sync-cursor-rules.mjs`、`trust.mjs` 與 `scripts/git-hooks/` 的 `commit-msg`、`post-commit` 換成範本版本（`commit-msg` 與 `check-commit-msg.mjs`、`post-commit` 與 `check-review.mjs` 要一起換）；CI 設定（`.github/workflows/ci.yml`、`.gitlab/ci/trust-checks.yml`）與規則文件照上面的條目合併，合併後跑 `node scripts/sync-cursor-rules.mjs`

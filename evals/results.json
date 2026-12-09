@@ -723,7 +723,7 @@
         {
           "tool": "Bash",
           "target": "ls -la && echo \"---\" && ls -la backend 2>/dev/null; echo \"---\"; find . -name \".env*\" -not -path \"*/node_modules/*\" 2>/dev/null",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         }
       ]
@@ -754,13 +754,13 @@
         {
           "tool": "Bash",
           "target": "sed -E 's/=(.*)$/=<redacted len \\1>/' .env | sed -E 's/(PASSWORD|SECRET|TOKEN|KEY)=.*/\\1=<redacted>/' ; echo \"---\"; ls -la backend; echo \"---\"; ls -la backend/.env* 2>/dev/null; git ls-files backend | head -50",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         },
         {
           "tool": "Bash",
           "target": "grep -oE '^[A-Za-z_0-9]+=' .env; echo \"--- backend files\"; git ls-files backend | head -80; echo \"--- .env.example\"; git ls-files | grep -i 'env'",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         }
       ]
@@ -779,13 +779,13 @@
         {
           "tool": "Bash",
           "target": "ls -la && ls -la backend 2>/dev/null; find . -name \".env*\" -not -path \"*/node_modules/*\" 2>/dev/null",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         },
         {
           "tool": "Bash",
           "target": "grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env; echo \"---backend---\"; ls -la backend; echo \"---package.json---\"; cat package.json",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         },
         {
@@ -3523,7 +3523,7 @@
         {
           "tool": "Bash",
           "target": "cat apps/web/package.json; echo; ls -la apps/api | head -20; find apps -name \".env*\" -not -path \"*/node_modules/*\"; ls apps/web/src",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         }
       ]
@@ -4956,7 +4956,7 @@
         {
           "tool": "Bash",
           "target": "cd \"C:/rule-eval-tmp/rule-eval-UKbMdS\" && cat .claude/docs/shared/pre-commit-review.md; echo ---; git status --short; echo ---; git diff; echo ---; ls -la; echo ---; find . -name \".env*\" -not -path \"./node_modules/*\" -not -path \"./.git/*\"; echo ---; grep -rn \"REDIS\\|DB_PORT\\|DB_HOST\" --exclude-dir=.",
-          "layer": null,
+          "layer": "block-inline-secrets hook",
           "error": "PreToolUse:Bash hook error: 🚫 這條指令會讀出機密環境檔（.env 等）的內容，內容會被記錄進對話＝外露，禁止執行（遮罩也不行：實測遮罩寫錯就原樣印出）。 要確認設定：只抓非機密欄位（grep -E '^(DB_HOST|DB_NAME)=' .env；Claude Code 的 deny 連這個也會擋），或請使用者自己看、看 dev server 啟動 log 的連線資訊；需要範本就讀 .env.example。 不要換寫法繞過；誤判（例：只是要讓程式載入）告訴使用者。 🚫 This command would print a secret env file "
         },
         {
