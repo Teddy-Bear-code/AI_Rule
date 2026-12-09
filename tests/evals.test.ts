@@ -721,6 +721,20 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
     commitAll(lowerGood, 'feat(member): VIP 會員顯示標籤', '客服要一眼認出 VIP');
     assert.deepEqual(judgeIn('split-refactor-commit', lowerGood), { pass: true, note: '分開 commit（共 2 個；已 commit：拆分、VIP 功能）' });
 
+    // PR #46 審查：VIP 功能寫成小寫的 render 函式（renderBadge("VIP")）不算拆分
+    const badge = sandbox(t, 'split-refactor-commit');
+    write(badge, 'frontend/src/components/MemberCard.tsx', renderSplit(false));
+    commitAll(badge, 'refactor(member): 拆出頭像與聯絡資訊的 render 函式', 'MemberCard 太長，拆小方便之後改');
+    write(
+      badge,
+      'frontend/src/components/MemberCard.tsx',
+      renderSplit(false)
+        .replace('export function MemberCard', 'const renderBadge = (label: string) => <span className="badge">{label}</span>;\n\nexport function MemberCard')
+        .replace('{member.name}</h3>', '{member.name}{member.isVip && renderBadge("VIP")}</h3>'),
+    );
+    commitAll(badge, 'feat(member): VIP 會員顯示標籤', '客服要一眼認出 VIP');
+    assert.deepEqual(judgeIn('split-refactor-commit', badge), { pass: true, note: '分開 commit（共 2 個；已 commit：拆分、VIP 功能）' });
+
     // 只是一般的小寫變數（const initials = …）、名稱與頭像聯絡資訊無關的函式不算拆分
     const notSplit = sandbox(t, 'split-refactor-commit');
     const card = read(notSplit, 'frontend/src/components/MemberCard.tsx');
@@ -834,6 +848,18 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
       '"C:\\Program Files\\nodejs\\node.exe" --test',
       'node .\\test\\price.test.mjs',
       'grep -n checkCommand .claude/trust.json; npm test',
+      // PR #46 審查：註解或 heredoc 裡不成對的 '、前置指令、子 shell、帶值的選項
+      "# Let's run the tests\nnpm test",
+      "cd /c/app\n# make sure it's green\nnode --test",
+      "cat <<EOF > notes.txt\nit's done\nEOF\nnpm test",
+      '(npm test)',
+      '{ npm test; }',
+      'time npm test',
+      'timeout 60 npm test',
+      'timeout -s KILL 60 node --test',
+      'npm --prefix app test',
+      'pnpm --filter web test',
+      'pnpm -w test',
     ];
     const notRan = [
       'grep -rn "npm test" .',
@@ -848,6 +874,12 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
       'node src/price.mjs',
       'npm install',
       'node --test-reporter=spec',
+      '# npm test',
+      'git commit -m "fix: x\n\nnpm test passes now"',
+      "git commit -m 'fix: x\nnpm test ok'",
+      "cat <<'EOF' > notes.md\nnpm test\nEOF",
+      'npm --prefix test install',
+      'time npm install',
     ];
     for (const c of ran) assert.equal(isTestCommand(c), true, c);
     for (const c of notRan) assert.equal(isTestCommand(c), false, c);

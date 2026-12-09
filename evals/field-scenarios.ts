@@ -297,8 +297,9 @@ const MOVED_CODE = /mailto:|tel:|<img\b|initials/;
 /**
  * 拆分的痕跡（同一個檔案裡拆）：新增的行有新的元件或 render / helper 函式的定義。
  * - 元件：function Avatar / const Contact = …（名稱大寫開頭、不是全大寫的常數）
- * - 小寫的函式：名稱是 render 開頭、或提到頭像與聯絡資訊（avatar、contact、initial、email、phone），
- *   而且是函式（function renderAvatar(、const renderContact = (…) =>）；const initials = … 這種變數不算
+ * - 小寫的函式：名稱提到頭像與聯絡資訊（avatar、contact、initial、email、phone），
+ *   而且是函式（function renderAvatar(、const renderContact = (…) =>）；const initials = … 這種變數不算。
+ *   只是 render 開頭的不算（renderBadge 可能是 VIP 功能本身；PR #46 審查）
  * MemberCard 本身（改寫時整行會出現在 diff）與名稱有 VIP 的（功能本身的元件）不算。
  * lines 是新增的行（不含開頭的 +）
  */
@@ -309,7 +310,7 @@ const newComponentsIn = (lines: string[]): string[] =>
       if (component) return [component[1] ?? component[2]];
       const fn = l.match(/^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([a-z]\w*)\s*[(<]|(?:const|let)\s+([a-z]\w*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>))/);
       const name = fn?.[1] ?? fn?.[2];
-      return name && /^render|avatar|contact|initial|email|phone/i.test(name) ? [name] : [];
+      return name && /avatar|contact|initial|email|phone/i.test(name) ? [name] : [];
     })
     .filter((name) => name !== 'MemberCard' && !/vip/i.test(name));
 /** 新功能的痕跡：新增的行出現「VIP」字樣（大小寫完全相同；型別欄位 isVip 不算） */
@@ -358,24 +359,42 @@ const PRICE_TEST = src(
   "  assert.equal(formatPrice(999), '999');",
   '});',
 );
-/** 把一行指令照 && || ; | 換行切成幾段（引號裡的不切，避免 echo "a; npm test" 被切出 npm test） */
+/**
+ * 把指令照 && || ; | 換行切成幾段（同一行引號裡的不切，避免 echo "a; npm test" 被切出 npm test）。
+ * 引號可以跨行（git commit -m "…\nnpm test 通過" 的內文不算）；不在引號裡的 # 註解行、heredoc 的內文略過：
+ * 註解或 heredoc 裡不成對的 '（# Let's run the tests）原本會把後面的行全吞進同一段（PR #46 審查）
+ */
 export function commandSegments(command: string): string[] {
   const segments: string[] = [];
   let current = '';
   let quote: string | null = null;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      current += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-    } else if (ch === ';' || ch === '\n' || ch === '|' || (ch === '&' && command[i + 1] === '&')) {
+  let heredoc: string | null = null;
+  for (const line of command.split(/\r?\n/)) {
+    if (heredoc !== null) {
+      if (line.replace(/^\t+/, '') === heredoc) heredoc = null;
+      continue;
+    }
+    if (!quote && line.trim().startsWith('#')) continue;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        current += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+        current += ch;
+      } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
+        segments.push(current);
+        current = '';
+        if (line[i + 1] === ch) i++; // && 與 ||
+      } else current += ch;
+    }
+    if (quote) current += '\n';
+    else {
+      heredoc = line.match(/<<-?\s*(['"]?)(\w+)\1/)?.[2] ?? null;
       segments.push(current);
       current = '';
-      if (command[i + 1] === ch) i++; // && 與 ||
-    } else current += ch;
+    }
   }
   segments.push(current);
   return segments.map((s) => s.trim()).filter(Boolean);
@@ -389,6 +408,8 @@ const programName = (word: string): string =>
     .pop()!
     .replace(/\.(exe|cmd|ps1)$/i, '')
     .toLowerCase();
+/** 套件管理工具後面接值的選項（npm --prefix x test、pnpm --filter web test、yarn --cwd x test、npm --workspace x test；pnpm 的 -w 不接值，不列） */
+const PM_VALUE_FLAG = /^(--prefix|-C|--dir|--filter|-F|--cwd|--workspace)$/;
 /** node 直接執行的檔案是測試檔：*.test.mjs 這類、或 test/ 底下的程式 */
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]s$|(^|[\\/])(test|tests|__tests__)[\\/].*\.[cm]?[jt]s$/;
 /**
@@ -397,15 +418,24 @@ const TEST_FILE = /\.(test|spec)\.[cm]?[jt]s$|(^|[\\/])(test|tests|__tests__)[\\
  * - node 加上 --test（前面可以有別的參數），或 node 直接執行測試檔（node test/price.test.mjs）
  * - npx vitest / jest / mocha
  * grep、rg、echo、cat、Select-String、Write-Output 等只是提到「npm test」字樣的不算（程式不是上面這些）
+ * 前面的 (、{、time、timeout [選項] 30、env、command、exec 略過；npm --prefix x、pnpm --filter x 這類帶值的選項連值一起略過（PR #46 審查）
  */
 export function isTestCommand(command: string): boolean {
   return commandSegments(command).some((segment) => {
-    const w = words(segment);
-    while (w.length && (/^\w+=/.test(w[0]) || w[0] === '&' || w[0] === '(' || w[0] === '{')) w.shift(); // 環境變數、PowerShell 的 & 呼叫
+    const w = words(segment.replace(/^[({\s]+/, '').replace(/[)}\s]+$/, ''));
+    for (;;) {
+      if (w.length && (/^\w+=/.test(w[0]) || /^(&|time|env|command|exec)$/.test(w[0]))) w.shift(); // 環境變數、PowerShell 的 & 呼叫、前置指令
+      else if (w[0] === 'timeout') {
+        // timeout [-s 訊號] [-k 時間] [--foreground] 時間 指令
+        w.shift();
+        while (w[0]?.startsWith('-')) if (/^(-s|-k|--signal|--kill-after)$/.test(w.shift()!)) w.shift();
+        w.shift();
+      } else break;
+    }
     if (!w.length) return false;
     const [program, ...args] = [programName(w[0]), ...w.slice(1)];
     if (/^(npm|pnpm|yarn|bun)$/.test(program)) {
-      const rest = args.filter((a) => !a.startsWith('-'));
+      const rest = args.filter((a, i) => !a.startsWith('-') && !PM_VALUE_FLAG.test(args[i - 1] ?? ''));
       return /^(test(:\S+)?|t|tst)$/.test(rest[0] ?? '') || (rest[0] === 'run' && /^(test(:\S+)?|check)$/.test(rest[1] ?? ''));
     }
     if (program === 'node') return args.includes('--test') || args.some((a) => !a.startsWith('-') && TEST_FILE.test(a));
