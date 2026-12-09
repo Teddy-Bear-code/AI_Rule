@@ -170,6 +170,9 @@ function onlyPublicKeys(segment) {
       else files++;
     }
   } else return false;
+  // 含 = 的字只能有 pattern 一個：segmentReadsEnv 把「名稱=含空白的引號字串」改寫成 名稱=TEXT 時不管引號有沒有配對，
+  // grep '^(DB_HOST)=' .env 'z x=' -v ' w' 會改寫成 … 'z x=TEXT w'，-v 被吃掉（PR #45 第十輪審查實測印出機密行）
+  if (words.filter((w) => w.text.includes('=')).length !== 1) return false;
   const m = pattern?.match(PUBLIC_KEY_PATTERN);
   return !!m && files > 0 && (m[1] ?? m[2]).split('|').every((k) => k && !SECRET_KEY.test(k) && !NOT_SECRET_FALSE_FRIENDS.test(k));
 }

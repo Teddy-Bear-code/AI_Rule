@@ -656,6 +656,11 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['PowerShell', "grep -E '^(DB_HOST)=' .env (sort -InputObject '-v')"],
       ['PowerShell', "rg -n '^(DB_HOST)=' .env (sort -InputObject '--passthru')"],
       ['Bash', "(cd backend && grep -E '^(DB_HOST)=' .env)"],
+      // 第十輪審查：「名稱=含空白的引號字串」的改寫不管引號配對，'z x=' -v ' w' 改寫成 'z x=TEXT w'，-v 被吃掉 → 含 = 的字只能有 pattern
+      ['Bash', "grep -E '^(DB_HOST)=' .env 'z x=' -v ' w'"],
+      ['Bash', `grep '^(DB_HOST)=' .env "z x=" -v " w"`],
+      ['Bash', "rg '^(DB_HOST)=' .env 'z x=' -v ' w'"],
+      ['PowerShell', "grep -E '^(DB_HOST)=' .env 'z x=' -v ' w'"],
       ['PowerShell', "rg '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['Bash', "grep -vm100 '^A=' .env"],
