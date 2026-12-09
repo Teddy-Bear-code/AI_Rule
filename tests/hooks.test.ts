@@ -594,7 +594,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', "grep '^A=' ?v .env"],
       ['PowerShell', "grep '^A=' '-v' .env"],
       ['PowerShell', `rg '^A=' "-v" .env`],
-      // 第三輪審查：含空白的賦值被改寫成 x=TEXT 後選項看不到；| 沒有括號就不是錨定的 key 清單；sed 的 -ie 是 -i 加備份副檔名
+      // 第二輪審查：含空白的賦值被改寫成 x=TEXT 後選項看不到；| 沒有括號就不是錨定的 key 清單；sed 的 -ie 是 -i 加備份副檔名
       ['Bash', "grep -s '^A=' x = '-ve ' .env"],
       ['Bash', "rg '^A=' x = '-e| ' .env"],
       ['PowerShell', "grep '^A=' x = '-ve ' .env"],
@@ -606,7 +606,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', "sed 'w /dev/stdout' -ie .env"],
       ['Bash', "sed p -ie .env"],
       ['PowerShell', "sed 'w /dev/stdout' -ie .env"],
-      // 第四輪審查：rg 的 -re / -Enone / -tmake / -gve 是帶值的選項加上值，不吃下一個參數；PowerShell 5.1 不跳脫引號裡的 "
+      // 第三輪審查：rg 的 -re / -Enone / -tmake / -gve 是帶值的選項加上值，不吃下一個參數；PowerShell 5.1 不跳脫引號裡的 "
       ['Bash', "rg '^' -re .env"],
       ['Bash', "rg '^' -rne .env"],
       ['Bash', "rg . -Enone .env"],
@@ -617,7 +617,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', 'rg -e. .env'],
       ['PowerShell', `grep -E '^(DB_HOST)=' 'a " -v "' .env`],
       ['PowerShell', `rg '^(DB_HOST)=' 'x" -v "y' .env`],
-      // 第五輪審查：-ve 可能是 --label / --exclude-dir 的值或 -- 後面的檔名（不能吃掉下一個參數）；PowerShell 5.1 不跳脫引號裡結尾的 \；--regexp=
+      // 第四輪審查：-ve 可能是 --label / --exclude-dir 的值或 -- 後面的檔名（不能吃掉下一個參數）；PowerShell 5.1 不跳脫引號裡結尾的 \；--regexp=
       ['Bash', 'grep . --label -ve .env'],
       ['Bash', 'grep . --exclude-dir -ve .env'],
       ['Bash', 'grep . -- -ve .env'],
@@ -625,7 +625,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', 'grep x -ie .env'],
       ['Bash', 'grep -e. .env'],
       ['Bash', 'grep --regexp=. .env'],
-      // 第六輪審查：--env-file 先被刪掉、連帶藏住後面的選項；MSYS grep 自己做大括號展開與 @檔案
+      // 第五輪審查：--env-file 先被刪掉、連帶藏住後面的選項；MSYS grep 自己做大括號展開與 @檔案
       ['Bash', "grep -sE '^(DB_HOST)=' .env x--env-file -v"],
       ['Bash', "rg '^(DB_HOST)=' .env x--env-file -v"],
       ['PowerShell', "grep -sE '^(DB_HOST)=' .env x--env-file -v"],
@@ -633,7 +633,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['PowerShell', "grep -E '^(DB_HOST)=' '{-v,x}' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' '@opts.txt' .env"],
       ['PowerShell', "Set-Content o.txt '-v'; grep -E '^(DB_HOST)=' '@o.txt' .env"],
-      // 第七輪審查：同一條指令裡重新定義 grep / Select-String（關鍵字補不完）→ 整條指令只能有搜尋、cd 與管線後的文字處理
+      // 第六輪審查：同一條指令裡重新定義 grep / Select-String（關鍵字補不完）→ 整條指令只能有搜尋、cd 與管線後的文字處理
       ['Bash', `grep() ( command grep -v "$@" ); grep -E '^(DB_HOST)=' .env`],
       ['Bash', `grep() if :; then command grep -v "$@"; fi; grep -E '^(DB_HOST)=' .env`],
       ['Bash', `eval "$(echo Z3JlcCgpIHsgY29tbWFuZCBncmVwIC12ICIkQCI7IH0= | base64 -d)"; grep -E '^(DB_HOST)=' .env`],
@@ -642,6 +642,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['PowerShell', "iex ('fun'+'ction grep { grep.exe -v @args }'); grep -E '^(DB_HOST)=' .env"],
       ['PowerShell', "New-Item -Path ('Func'+'tion:grep') -Value { grep.exe -v @args }; grep -E '^(DB_HOST)=' .env"],
       ['PowerShell', "iex ('fun'+'ction Select-String { Microsoft.PowerShell.Utility'+[char]92+'Select-String @args -NotMatch }'); Select-String -Path .env -Pattern '^(DB_HOST)='"],
+      // 第七輪審查：splitSegments 和 shell 有出入的字元（\' 跳脫、# 註解、PowerShell 彎引號）讓 cd 那一段藏住重新定義
+      ['Bash', `cd \\'; grep() ( cat "$3" ); cd \\'; grep -E '^(DB_HOST)=' .env`],
+      ['Bash', `cd . #'\ngrep() ( cat "$3" )\ncd . #'\ngrep -E '^(DB_HOST)=' .env`],
+      ['PowerShell', `cd '‘; New-Item -Path ("Func"+"tion:grep") -Value {gc $args[-1]}; ’'; grep -E '^(DB_HOST)=' .env`],
       ['PowerShell', "rg '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['Bash', "grep -vm100 '^A=' .env"],
