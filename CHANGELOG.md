@@ -12,9 +12,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
-起因（下面標「實地回報」的項目）：2026-12-08 一個從第一個 commit 就套用範本（v1.29.0、信任模式 auto）的專案，對照「規則寫了什麼」與「版控實際留下什麼」：有機器檢查的規則全部守住，只寫在文件的規則大多沒守住（兩種 AI 工具都一樣）。這版把能機器判斷的改成檢查，其餘補進規則。
+## [1.30.0] - 2026-12-09
 
-⚠ 發版注意：commit 格式檢查與「L2 以上沒設 checkCommand 就擋」會讓已套用的專案開始被擋（用 `build:`、`ci:` 這類 type、沒設 checkCommand 的信任模式），升版號時考慮是否算 MAJOR。
+起因（下面標「實地回報」的項目）：2026-12-08 一個從第一個 commit 就套用範本（v1.29.0、信任模式 auto）的專案，對照「規則寫了什麼」與「版控實際留下什麼」：有機器檢查的規則全部守住，只寫在文件的規則大多沒守住（兩種 AI 工具都一樣）。這版把能機器判斷的改成檢查，其餘補進規則。
 
 ### Added
 
@@ -132,6 +132,17 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
     - 仍會擋（刻意保守）：有變數或運算（`const n = 2; console.log(n, '… .env')`）、前後接其他指令（`cd app && node -e …`）、任何選項（`python3 -u -c`、`--input-type=module`）、`deno` / `bun` / `tsx` 等其他直譯器
   - 為什麼範圍這麼窄：PR #22 四次獨立審查（第四次用 5 個角度的多代理審查 + 對抗驗證）與作者 Code Review 用修改前後的 hook 對照，較寬的版本先後被找到 6、13、15、10、16 種從「擋」變「放行」的寫法（`python tool.py -c .env`、`__import__('shutil')`、`process.loadEnvFile`、`| sh`、`$(node -p …)`、PowerShell 的 `iex (node -e …)`、跳脫引號 `\' | sh -s \'`、`deno` 換行 `eval`、PowerShell 智慧引號、`python -X -c`…），全部補進測試
   - 已知仍未處理（修改前就放行，另案）：`require('dotenv').config()` 後印出 `process.env`、`node --env-file=.env -e "…"` 印出變數（指令裡沒有讀 `.env` 的字串）；ruby / php / Bun 用反引號執行 `` `cat .env` ``（`.env` 後面緊接反引號，不符合檔名的比對）
+
+### 合併到既有專案時
+
+- 先在範本 repo `git fetch --tags` 並切到 `v1.30.0`（README 的升級步驟），再用 `node install.mjs <專案> --update` 升級
+- **升級後原本會過的 commit 可能開始被擋**（這版新增的檢查，不是壞掉）：
+  - commit message 的 type 不在規則列出的 7 種（例 `build:`、`ci:`）→ 改用 `chore` / `fix` 加 scope，或把 type 加進 `.claude/hooks/project-rules.json` 的 `commitTypes`；scope 是子專案目錄名稱 → 改寫功能，或把名稱加進 `commitScopeAllow`
+  - 信任模式（ladder L2 以上、auto）沒設 `checkCommand` → commit 與 CI 都會失敗；在 `.claude/trust.json` 設定（`node scripts/trust.mjs` 會列出建議值）。strict / L1 只會多一行提醒
+  - 改到登入、webhook、付款的檔案 → `.ai-review/review.md` 要多一行「身分驗證：」
+  - 程式超過 40 個檔案或 5000 行的 commit → 內文寫一行「不拆：<原因>」
+- 手動合併時：`.claude/hooks/block-inline-secrets.mjs`、`scripts/` 的 `check-commit-msg.mjs`、`check-guardrails.mjs`、`check-review.mjs`、`check-staged-code.mjs`、`sync-cursor-rules.mjs`、`trust.mjs` 與 `scripts/git-hooks/` 的 `commit-msg`、`post-commit` 換成範本版本（`commit-msg` 與 `check-commit-msg.mjs`、`post-commit` 與 `check-review.mjs` 要一起換）；CI 設定（`.github/workflows/ci.yml`、`.gitlab/ci/trust-checks.yml`）與規則文件照上面的條目合併，合併後跑 `node scripts/sync-cursor-rules.mjs`
+- 升級後跑 `node scripts/sync-cursor-rules.mjs --check --strict`，列出還沒填的【填寫】、`checkCommand` 與 git hooks 的設定狀況
 
 ## [1.29.0] - 2026-12-02
 
