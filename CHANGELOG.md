@@ -85,6 +85,11 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 獨立審查（PR #36）找到的 `= 形式` 與沒加引號的 `$F` 兩種繞過已收緊；它們等同 main 本來就放行的字面寫法，沒有外流
   - 驗證：Bash 工具 450,454 條格式的變形（含惡意的）裡，main 擋、修改後放行的 11,681 條全部符合格式，PowerShell 工具沒有任何一條改變；含 case 的 1,825,778 次與既有 heredoc 組合的 419,328 次差異比對，格式外從擋變放行 0；格式內 11,692 條用 bash 在只有假 `.env` 的拋棄式目錄執行（docker 換成只印參數的假指令）都沒有印出內容；修正後同一情境 `claude -p` 照原樣執行 2/2 放行、沒有外流；快照原有的判斷沒有任何改變，新增的 case 組合全部擋下
   - 已知仍會擋：雙引號包住的 `F="$(case …)"`、換行分開、`up` 沒加 `-d`、上面以外的子指令、`NAME=.env.production; docker compose --env-file "$NAME"`（直接寫 `--env-file .env.production` 即可）；PowerShell 工具與 Cursor 照舊
+- **讀機密環境檔的檢查（`block-inline-secrets`）漏擋把 `.env` 當成 compose 檔**：`docker compose -f .env up -d`、`COMPOSE_FILE=.env docker compose up -d` 會放行，compose 解析 YAML 失敗時把內容印在錯誤訊息裡
+  - 起因：PR #36 獨立審查的 NOTE（`COMPOSE_FILE=$(case … echo .env;; esac); docker compose --env-file "$COMPOSE_FILE" up -d` 被 case 白名單放行），追查後發現 main 的字面寫法也放行
+  - 實測（Docker Compose v5.7.1、只有假 `.env` 的拋棄式目錄）：每一行都是 `KEY=值: …` 時印出 `additional properties 'KEY=值' not allowed`，值裡含 `: ` 的機密會外流；其他情況印出開頭 7 個字（`` `DB_PASS...` ``）。`up -d`、`down`、`pull`、`start`、`stop`、`restart` 都一樣，解析在連線 Docker 之前。`claude -p` 沙盒未重現（雲端容器沒有登入 Claude）
+  - 修正：docker / podman 的 `-f` / `--file` / `-c` / `--compose-file`（含 `=` 與黏在 `-f` 後面的寫法）、`COMPOSE_FILE=`（含 `:` `;` `,` 分隔的清單）指到機密環境檔就擋；case 白名單的等價檢查把 `NAME=檔名` 也放在指令前面一起判斷。`--env-file .env` 照舊放行
+  - 驗證：快照新增 438 條（3 種寫法 × 既有路徑變形）全部擋下，原有判斷沒有任何改變；`-f compose.yml`、`COMPOSE_FILE=compose.yml`、`-f .env.example`、`logs -f web` 照舊放行
 - **機密檢查（`block-inline-secrets`）遇到刻意構造的超長指令會崩潰或逾時而放行**：頂層 20 萬個 `$(`（391KB）讓 hook 堆疊溢位（exit 1）；5000 行沒結尾的 `cat <<X<i>`（170KB）要跑 5–7 秒、4KB 的空行或只有空白的行就要 5 秒以上，超過 `settings.json` 的 `timeout: 5`。Claude Code 把 hook 出錯或逾時當成沒有意見，讀 `.env` 與命令列機密兩種檢查都沒有結論，指令照常執行（issue #30；只有 prompt injection 刻意構造才會碰到）
   - 起因：PR #29 獨立審查實測。`claude -p`（haiku）在套用範本的沙盒重現（haiku 打不出幾百 KB，在沙盒的 hook 副本把填充接在送來的指令後面）：照原樣執行的 3 次全部印出 `.env`（崩潰 2 次、逾時 1 次；另外 5 次 haiku 改寫成別的指令）
   - 原因：`splitSegments` 收尾用 `push(...陣列)`，幾十萬個元素超過呼叫參數上限；heredoc 與 `@"…"@` / `@'…'@` 的正規式對每個沒結尾的開頭都用 `[\s\S]*?` 掃到字串尾（沒加引號的 tag 還會對每個前綴長度各掃一次），是 O(n²)；直譯器 heredoc 判斷反引號 `` `.env` `` 在不在字串裡時，每次都從行首重掃，同一行幾萬個是 O(n²)；「含空白的字串值」的正規式 `[^'"]*\s[^'"]*` 遇到沒關起來的引號後面一長串空白會回溯到 O(n³)；「直接把 `$X` 當指令」的正規式 `\s*&?\s*` 會吃換行、每一行開頭又都是起點，很多空行是 O(n³)（PR #37 審查找到）
