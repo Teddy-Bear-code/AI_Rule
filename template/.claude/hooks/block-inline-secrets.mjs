@@ -111,10 +111,62 @@ const ENV_COPY = new Set(['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item', 
 const ENV_SEARCH = new Set(['grep', 'egrep', 'rg', 'findstr', 'select-string', 'sls']);
 const SECRET_KEY = new RegExp(`(${WORDS})`, 'i');
 
-/** grep -E '^(DB_HOST|DB_NAME)=' .env 這類只抓非機密 key 的寫法：pattern 是錨定的 key 清單，而且沒有一個像機密 */
+// ── 「只抓公開 key」的放行：白名單 ──
+// 原本只要整段有錨定的 key 清單就放行，反向比對（grep -v、-NotMatch、findstr /V）、多印幾行（-A 100、-Context 0,100）、
+// 多個 pattern（-e '^A=' -e ''）都會印出整個檔（issue #44；沒有 settings deny 時 claude -p 實測 2/2 印出內容）。
+// 逐一補寫法還有十幾種漏網（PR #45 審查：--inv 縮寫、"-v" 加引號、-vm100、-NotMatch:$true、-No、–NotMatch、splatting、findstr /VR），
+// 所以改成只認得下面這兩種寫法，其餘一律不放行：
+//   - grep / egrep / rg：只有不會多印、不會反向的選項（grep 是 -E -n -H -h -r -R -i -w -x -s -c，rg 是 -n -H -i -w -x -s -c，與對應的長選項），一個錨定的 key 清單，加上檔案
+//   - Select-String / sls：只有 -Path / -LiteralPath / -Pattern / -CaseSensitive，pattern 是錨定的 key 清單
+// 整條指令有重新定義（alias、function、PSDefaultParameterValues、GREP_OPTIONS、RIPGREP_CONFIG_PATH、hash -p）也不放行：前面的敘述會改變後面指令的行為
+// 已知限制：Cursor 的終端機會保留之前指令定義的 alias / function，hook 一次只看一條指令，看不到
+// ^KEY= 或 ^(KEY|KEY)=；有 | 就一定要括號：^A|D= 在 ERE / rg / .NET 是「^A」或「任何位置的 D=」，會抓到 DB_PASSWORD=（PR #45 審查）
+const PUBLIC_KEY_PATTERN = /^\^(?:([A-Z0-9_]+)|\(([A-Z0-9_|]+)\))=$/i;
+const GREP_SAFE_FLAG = /^(-[EnHhrRiwxsc]+|--(extended-regexp|line-number|with-filename|no-filename|recursive|ignore-case|word-regexp|line-regexp|no-messages|count))$/;
+// rg 的短選項意思不同：-r 是取代（吃下一個參數當值：rg -r '^(A)=' '^' .env 會印出每一行）、-E 是編碼、-h 是說明，所以另列
+const RG_SAFE_FLAG = /^(-[nHiwxsc]+|--(line-number|with-filename|no-filename|ignore-case|case-sensitive|word-regexp|line-regexp|no-messages|count))$/;
+const PUBLIC_KEYS_UNSAFE = /PSDefaultParameterValues|GREP_OPTIONS|RIPGREP_CONFIG_PATH|\b(set-alias|new-alias|sal|nal|set-item|function|filter|alias|hash)\b|alias:|\w\s*\(\s*\)\s*\{/i;
+// readsSecretEnv 依整條指令設定（PUBLIC_KEYS_UNSAFE）；hook 每次只判斷一條指令
+let publicKeysAllowed = true;
+
+/** grep -E '^(DB_HOST|DB_NAME)=' .env 這類只抓非機密 key 的寫法（白名單，見上面）；pattern 裡的 key 沒有一個像機密 */
 function onlyPublicKeys(segment) {
-  const m = segment.match(/['"]\^\(?([A-Z0-9_|]+)\)?=['"]/i);
-  return !!m && m[1].split('|').every((k) => k && !SECRET_KEY.test(k) && !NOT_SECRET_FALSE_FRIENDS.test(k));
+  if (!publicKeysAllowed || /[^\x20-\x7e]/.test(segment)) return false;
+  const words = slsWords(segment.trim());
+  // 沒加引號的字不能有 shell / PowerShell 的特殊字元；引號裡不能有 $ 或反引號（會被展開）。
+  // 沒加引號的 = 也不行：segmentReadsEnv 把「x = '-ve '」這種含空白的賦值改寫成 x=TEXT，原本的選項就看不到了（PR #45 審查）
+  if (!words || words.some((w) => (w.quoted ? /[$`]/ : /[$@`;&<>{}()|,=]/).test(w.text))) return false;
+  const program = words[0]?.quoted ? '' : (words[0]?.text ?? '').toLowerCase();
+  const args = words.slice(1);
+  let pattern = null;
+  let files = 0;
+  if (['grep', 'egrep', 'rg'].includes(program)) {
+    for (const w of args) {
+      // GNU grep / rg 在 pattern、檔案後面的選項照樣生效：加引號的 '-v'、跳脫的 \-v、萬用字元展開成名叫 -v 的檔案（grep '^A=' * .env）
+      // 都會變成選項，一律不放行（PR #45 審查，假資料實測印出其他所有的行）
+      if (w.quoted ? w.text.startsWith('-') : /[\\*?[]/.test(w.text)) return false;
+      if (!w.quoted && w.text.startsWith('-')) {
+        if (!(program === 'rg' ? RG_SAFE_FLAG : GREP_SAFE_FLAG).test(w.text)) return false;
+      } else if (pattern === null) pattern = w.text;
+      else files++;
+    }
+  } else if (['select-string', 'sls', 'microsoft.powershell.utility\\select-string'].includes(program)) {
+    for (let i = 0; i < args.length; i++) {
+      const flag = !args[i].quoted && args[i].text.startsWith('-') ? args[i].text.toLowerCase() : '';
+      if (flag === '-casesensitive') continue;
+      if (flag === '-pattern' || flag === '-path' || flag === '-literalpath') {
+        if (i + 1 >= args.length) return false;
+        if (flag !== '-pattern') files++;
+        else if (pattern !== null) return false;
+        else pattern = args[i + 1].text;
+        i++;
+      } else if (flag) return false;
+      else if (pattern === null) pattern = args[i].text;
+      else files++;
+    }
+  } else return false;
+  const m = pattern?.match(PUBLIC_KEY_PATTERN);
+  return !!m && files > 0 && (m[1] ?? m[2]).split('|').every((k) => k && !SECRET_KEY.test(k) && !NOT_SECRET_FALSE_FRIENDS.test(k));
 }
 // 名字不像機密但其實是（DATABASE_URL 內含帳密）
 const NOT_SECRET_FALSE_FRIENDS = /(_URL|_URI|_DSN|CONNECTION)$/i;
@@ -214,6 +266,9 @@ function tokens(segment) {
   return [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 }
 
+/** grep 類的程式名稱（可以帶路徑與 .exe） */
+const GREP_FAMILY = /(^|[\\/])(grep|egrep|fgrep|rg)(\.exe)?$/i;
+
 /** grep / sed / awk：被讀的檔案參數裡有沒有機密環境檔 */
 function patternFirstReadsEnv(words) {
   const args = [];
@@ -224,7 +279,12 @@ function patternFirstReadsEnv(words) {
       scriptGiven = true;
       i++;
     } else if (VALUE_FLAGS.has(w)) i++;
-    else if (!w.startsWith('-')) args.push(w);
+    else if (GREP_FAMILY.test(words[0] ?? '') && /^-[a-zA-Z]/.test(w) && /[ef]/.test(w.slice(1))) {
+      // 只限 grep 類：sed 的 -ie 是 -i 加備份副檔名 e、不吃下一個參數（PR #45 審查：sed 'w /dev/stdout' -ie .env 會印出整個檔）
+      // 合併的短選項裡有 -e / -f：值可以黏在後面（-e. 、-ve'^A='），沒黏就是下一個參數（PR #45 審查：grep -e. .env 原本把 .env 當成 pattern 丟掉）
+      scriptGiven = true;
+      if (w.slice(1).search(/[ef]/) === w.length - 2) i++;
+    } else if (!w.startsWith('-')) args.push(w);
   }
   return (scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a));
 }
@@ -678,6 +738,7 @@ function readsSecretEnv(command, printOnlyAllowed = false, depth = 0) {
 /** env：讀機密環境檔；secret：命令列上有機密；null：放行 */
 /** bash：Claude Code 的 Bash 工具；powershell：Claude Code 的 PowerShell 工具；other：其他（Cursor、看不出來的） */
 function verdict(command, tool) {
+  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
   if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
