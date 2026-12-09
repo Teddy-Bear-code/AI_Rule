@@ -386,7 +386,7 @@ function wordsReadEnv(s) {
   // -f.env 這種黏在選項後面的檔名 ENV_REF 認不出來，docker 先看（見 dockerReadsEnvAsFile）
   const docker = /^(docker|docker-compose|podman|podman-compose)$/.test(program);
   if (docker && dockerReadsEnvAsFile(s, words)) return true;
-  if (!ENV_SAFE.has(program) && composeFileNamesEnv(s)) return true;
+  if (!ENV_SAFE.has(program) && (composeFileNamesEnv(s) || redirectsFromEnvGlob(s))) return true;
   if (!ENV_REF.test(s)) return false;
   if (ENV_SAFE.has(program)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
@@ -415,37 +415,47 @@ const DOCKER_FILE_OPTIONS = new Set(['-f', '--file', '-c', '--compose-file']);
 const unquote = (w) => w.replace(/^(['"])(.*)\1$/, '$2');
 const envPathList = (v) => unquote(v).split(/[:;,]/).some((p) => ENV_FILE_ARG.test(p));
 const ENV_FILE_ANYWHERE = new RegExp(String.raw`${ENV_FILE}(?=$|[^\w.-])`, 'i');
-const INPUT_REDIRECT = /(?<!<)\d*<>?(?![<&(])\s*(\S+)/g;
-// 萬用字元只看「以 . 開頭的檔名」（bash 的 * ? 不會比對到開頭的 .），拿常見的機密環境檔名來比；* 太多的不比、直接當成會讀到
+// 轉向的來源照 bash 的「一個字」取：到空白或 < > | & ; ( ) 為止，引號裡的照收（<.env>/dev/null 的來源是 .env、< "my dir/.env"）；
+// fd 的數字前面不能再是數字（不然一長串數字每個位置都重試一次，10 萬個數字要 3 秒，PR #53 第二輪審查）
+const INPUT_REDIRECT = /(?<![<\d])\d*<>?(?![<&(])\s*((?:"[^"]*"|'[^']*'|[^\s<>|&;()])+)/g;
+// 比對前拿掉引號；反斜線在 bash 是跳脫（.en\v）、在 Windows 是路徑（backend\.env），兩種都比
+const shellWords = (raw) => {
+  const bare = raw.replace(/["']/g, '');
+  return [bare, bare.replace(/\\(.)/g, '$1')];
+};
+// 萬用字元只看「以 . 開頭的檔名」（bash 的 * ? 不會比對到開頭的 .），拿常見的機密環境檔名來比；太長或 * 太多的不比、直接當成會讀到。
+// 括號（[v]、[!x]、[^x]、[]v]、[[:alpha:]]）一律當成「任一個字」：只會多比對到，不照 bash 的規則一一轉換（第二輪審查：[^x]、[]v]、[[:alpha:]] 轉錯而放行）
 const ENV_NAME_SAMPLES = ['.env', '.env.local', '.env.development', '.env.dev', '.env.test', '.env.staging', '.env.stage', '.env.production', '.env.prod', '.env.development.local', '.env.production.local'];
+const GLOB_BRACKET = /\[[!^]?\]?(?:\[:\w+:\]|[^\]])*\]/g;
 function globNamesEnv(word) {
   const name = word.replace(/^.*[\\/]/, '');
   if (!name.startsWith('.') || !/[*?[]/.test(name)) return false;
-  const glob = name.replace(/\*+/g, '*');
+  if (name.length > 80) return true;
+  const glob = name.replace(GLOB_BRACKET, '?').replace(/\*+/g, '*');
   if (glob.length > 40 || glob.split('*').length > 4) return true;
   const source = glob
-    .replace(/[.+^${}()|\\]/g, (c) => `\\${c}`)
+    .replace(/[.+^${}()|[\]\\]/g, (c) => `\\${c}`)
     .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]')
-    .replace(/\[!/g, '[^');
-  try {
-    const re = new RegExp(`^${source}$`, 'i');
-    return ENV_NAME_SAMPLES.some((n) => re.test(n));
-  } catch {
-    return false;
-  }
+    .replace(/\?/g, '[^/]');
+  const re = new RegExp(`^${source}$`, 'i');
+  return ENV_NAME_SAMPLES.some((n) => re.test(n));
 }
-const redirectsFromEnv = (s) => [...s.matchAll(INPUT_REDIRECT)].some((m) => ENV_FILE_ARG.test(unquote(m[1])) || globNamesEnv(unquote(m[1])));
+const redirectSources = (s) => [...s.matchAll(INPUT_REDIRECT)].flatMap((m) => shellWords(m[1]));
+const redirectsFromEnv = (s) => redirectSources(s).some((w) => ENV_FILE_ARG.test(w) || globNamesEnv(w));
+/** 來源是萬用字元的轉向：程式不是 docker 時（timeout 60 docker …、bash -c '…'、<.en? docker …）一般的判斷看不到檔名，另外看 */
+const redirectsFromEnvGlob = (s) => redirectSources(s).some(globNamesEnv);
 // COMPOSE_FILE 的賦值在整段任何位置都看（bash -c '…'、sh -c "…" 包住時程式不是 docker；+ 不是 ENV_REF 認得的檔名前界，
-// 一般的判斷看不到 compose.yml+.env），只有 echo、git 這類只處理文字或檔名的程式不算
-const COMPOSE_FILE_ASSIGN = /\bCOMPOSE_FILE=(\S+)/gi;
-const COMPOSE_SEPARATOR_ASSIGN = /\bCOMPOSE_PATH_SEPARATOR=(\S+)/i;
+// 一般的判斷看不到 compose.yml+.env），只有 echo、git 這類只處理文字或檔名的程式不算。
+// = 前後可以有空白（PowerShell 的 $env:COMPOSE_FILE = '…'），也認 [Environment]::SetEnvironmentVariable('COMPOSE_FILE', '…') 的逗號
+const COMPOSE_FILE_ASSIGN = /\bCOMPOSE_FILE['"]?\s*[=,]\s*(\S+)/gi;
+const COMPOSE_SEPARATOR_ASSIGN = /\bCOMPOSE_PATH_SEPARATOR['"]?\s*[=,]\s*(\S+)/gi;
+const assignedValues = (raw) => shellWords(raw.replace(/[)\];]+$/, ''));
 function composeFileNamesEnv(s) {
-  const separator = unquote(s.match(COMPOSE_SEPARATOR_ASSIGN)?.[1] ?? '');
-  return [...s.matchAll(COMPOSE_FILE_ASSIGN)].some((m) => {
-    const value = unquote(m[1]);
-    return ENV_FILE_ANYWHERE.test(value) || (separator !== '' && value.split(separator).some((p) => ENV_FILE_ARG.test(p)));
-  });
+  // 同一段寫了幾次就每一個都試（bash 用最後一個，前面放一個別的字元就能騙過「取第一個」，第二輪審查）
+  const separators = [...s.matchAll(COMPOSE_SEPARATOR_ASSIGN)].flatMap((m) => assignedValues(m[1])).filter((v) => v !== '');
+  return [...s.matchAll(COMPOSE_FILE_ASSIGN)].some((m) =>
+    assignedValues(m[1]).some((value) => ENV_FILE_ANYWHERE.test(value) || separators.some((sep) => value.split(sep).some((p) => ENV_FILE_ARG.test(p)))),
+  );
 }
 function dockerReadsEnvAsFile(s, words) {
   if (redirectsFromEnv(s)) return true;

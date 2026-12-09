@@ -15,14 +15,23 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### Fixed
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）漏擋 docker 從 stdin 讀 `.env`、用 `COMPOSE_PATH_SEPARATOR` 換分隔字元**：`docker compose -f - up -d < .env`、`COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env docker compose up -d` 會放行，compose 解析 YAML 失敗時把內容印在錯誤訊息裡（v1.30.0 擋了 `-f .env` 與 `COMPOSE_FILE=.env`，這是同一類的其他寫法）
-  - 起因：PR #52 獨立審查找到（main 也放行、Docker Compose v5.7.1 實測外流）；PR #53 獨立審查再找到轉向與分隔字元的變形，2026-12-10 用 Docker Compose v5.1.4 對拋棄式目錄的假 `.env` 實測，11 種寫法有 10 種印出內容（`/dev/fd/3` 在 Windows 開不了）。`claude -p` 沙盒沒有重現（機器負載高時 hook 會起不來，結果不可信），改成把指令直接餵給 hook 比對修改前後
+  - 起因：PR #52 獨立審查找到（main 也放行、Docker Compose v5.7.1 實測外流）；PR #53 的兩輪獨立審查再找到轉向、萬用字元、分隔字元與 PowerShell 的變形，2026-12-10 用真的 bash / PowerShell + Docker Compose v5.1.4 對拋棄式目錄的假 `.env` 實測都印出內容（第一輪的 11 種寫法有 10 種印出，`/dev/fd/3` 在 Windows 開不了）。`claude -p` 沙盒沒有重現（機器負載高時 hook 會起不來，結果不可信），改成把指令直接餵給 hook 比對修改前後；發版前在機器閒置時補跑
   - 修正：
-    - docker / podman 的輸入轉向來自機密環境檔就擋：`-f - up -d < .env`、`-f /dev/stdin`、`-f /dev/fd/3 … 3< .env`、`docker build - < .env`；轉向照 bash 認，前面不用空白（`up -d<.env`）、來源可以是萬用字元（`< .en?`、`< .en[v]`、`< .e*`：只看以 `.` 開頭的檔名，拿常見的機密環境檔名來比）
+    - docker / podman 的輸入轉向來自機密環境檔就擋：`-f - up -d < .env`、`-f /dev/stdin`、`-f /dev/fd/3 … 3< .env`、`docker build - < .env`。轉向的來源照 bash 的「一個字」取：前面不用空白（`up -d<.env`）、後面黏著別的轉向也認得（`<.env>/dev/null`）、引號裡可以有空白（`< "my dir/.env"`）、反斜線跳脫（`< .en\v`）
+    - 轉向的來源是萬用字元（`< .en?`、`< .en[v]`、`< .[^x]nv`、`< .en[[:alpha:]]`、`< .e*`）：只看以 `.` 開頭的檔名，拿常見的機密環境檔名來比，括號一律當成「任一個字」。這條所有指令都適用（`timeout 60 docker … < .en?`、`bash -c '…'`、`cat < .en?`）
     - `<>`（讀寫轉向）當成 `<` 判斷，所有指令都一樣（`cat <>.env`、`sh -c "docker compose -f - up -d <>.env"`）
-    - `COMPOSE_FILE=` 的值裡任何位置有機密環境檔名就擋（`bash -c '…'` 包住的也擋）；同一段有寫 `COMPOSE_PATH_SEPARATOR` 就照它切開再比（分隔字元是字母、`-`、`_`、`.` 時檔名後面看不出邊界：`COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml`）
-  - 驗證：快照新增 438 條全部擋下，既有的 10142 條決定完全沒變（沒有 `deny` 變 `allow`，也沒有 `allow` 變 `deny`）；`-f - up -d < compose.yml`、`up -d<compose.yml`、`< .env.example`、`< .env.ex*`、`< backups/*.sql`、heredoc、here-string、`3<&0`、`COMPOSE_FILE=compose.env.yml`、`--env-file .env` 照舊放行
-  - 已知會多擋：`COMPOSE_FILE=.env` 出現在搜尋或取代的文字裡（`grep -rn "COMPOSE_FILE=.env" docs/`、`sed -i 's/COMPOSE_FILE=.env/…/' README.md`；`echo`、`git` 這類不算）；docker 把機密環境檔接到 stdin 但不是當成 compose 檔（`docker exec -i app sh -c 'cat > /app/.env' < .env`、`docker secret create x - < .env`、`docker login --password-stdin < .env`）
-  - 已知仍未處理：`COMPOSE_PATH_SEPARATOR` 寫在前一段、分隔字元又是字母或 `-`、`_`、`.`（`export COMPOSE_PATH_SEPARATOR=x; COMPOSE_FILE=.envxcompose.yml docker compose up -d`；同一段的寫法與其他分隔字元會擋）；docker 以外的指令用萬用字元讀檔（`cat .en?`，issue #35 的已知限制）
+    - `COMPOSE_FILE` 的值裡任何位置有機密環境檔名就擋（`bash -c '…'` 包住的也擋）；`=` 前後可以有空白（PowerShell 的 `$env:COMPOSE_FILE = "compose.yml;.env"`），也認 `[Environment]::SetEnvironmentVariable('COMPOSE_FILE', '…')`
+    - 同一段有寫 `COMPOSE_PATH_SEPARATOR` 就照它切開再比（分隔字元是字母、`-`、`_`、`.` 時檔名後面看不出邊界：`COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml`）；寫了幾次就每一個都試（bash 用最後一個）
+  - 驗證：快照相對 v1.30.0 新增 1164 條，1162 條擋下；放行的 2 條是 PowerShell 樣板配上 bash 的 `$'…'` 引號（`'compose.yml;.e$'nv''`），在兩種 shell 都不是機密環境檔。既有的 9850 條決定完全沒變（沒有 `deny` 變 `allow`，也沒有 `allow` 變 `deny`）。`-f - up -d < compose.yml`、`up -d<compose.yml`、`<compose.yml>/dev/null`、`< .env.example`、`< .env.ex*`、`< backups/*.sql`、`cat < .gitignore`、`sort < .n*`、heredoc、here-string、`3<&0`、`exec 3<>lock.file`、SQL 的 `<>`、`COMPOSE_FILE=compose.env.yml`、`[ "$COMPOSE_FILE" = ".env" ]`、`--env-file .env` 照舊放行
+  - 已知會多擋：
+    - `COMPOSE_FILE=` 的值以 `.env` 結尾（`COMPOSE_FILE=prod.env docker compose up -d`、`make up COMPOSE_FILE=deploy/prod.env`）：分隔字元可以是字母，分不出 `prod.env` 與「`prod` 是分隔字元前面的檔名」
+    - `COMPOSE_FILE=.env` 出現在搜尋或取代的文字裡（`grep -rn "COMPOSE_FILE=.env" docs/`、`sed -i 's/COMPOSE_FILE=.env/…/' README.md`；`echo`、`git` 這類不算）
+    - docker 把機密環境檔接到 stdin 但不是當成 compose 檔（`docker exec -i app sh -c 'cat > /app/.env' < .env`、`docker secret create x - < .env`、`docker login --password-stdin < .env`）
+    - 字串裡 `<>` 緊接著機密環境檔名（`npm test -- -t "<>.env"`）；一般的 `<>` 不受影響
+  - 已知仍未處理：
+    - `COMPOSE_PATH_SEPARATOR` 寫在前一段或用變數給值、分隔字元又是字母或 `-`、`_`、`.`，而且機密環境檔不在清單最後（`export COMPOSE_PATH_SEPARATOR=x; COMPOSE_FILE=.envxcompose.yml docker compose up -d`、`S=x; COMPOSE_PATH_SEPARATOR=$S …`）：hook 一次只看一段，看不到實際的分隔字元
+    - 轉向的來源是變數、指令替換或沒加引號的跳脫空白（`< $F`、`< $(echo .env)`、`< my\ dir/.env`）；萬用字元比不到樣本以外的自訂名稱（`< .env.f*` 對 `.env.foo.local`）
+    - 不經過轉向的萬用字元（`cat .en?`、`docker compose -f .en? up -d`，issue #35 的已知限制）
 
 ## [1.30.0] - 2026-12-09
 

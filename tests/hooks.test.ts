@@ -323,6 +323,25 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'COMPOSE_PATH_SEPARATOR=- COMPOSE_FILE=.env-compose.yml docker compose up -d',
     'COMPOSE_PATH_SEPARATOR=.. COMPOSE_FILE=.env..compose.yml docker compose up -d',
     'COMPOSE_PATH_SEPARATOR="_" COMPOSE_FILE=a.yml_.env.production_b.yml docker compose up -d',
+    // PR #53 第二輪審查：檔名後面黏著 >、括號的各種寫法、外層包住的萬用字元、路徑有空白、反斜線跳脫
+    'docker compose -f - up -d <.env>/dev/null',
+    'docker compose -f - up -d < .env>out.log',
+    'docker compose -f - up -d <.env>>log.txt',
+    'docker compose -f - up -d < .[^x]nv',
+    'docker compose -f - up -d < .[!x]nv',
+    'docker compose -f - up -d < .en[]v]',
+    'docker compose -f - up -d < .en[[:alpha:]]',
+    'timeout 60 docker compose -f - up -d < .en?',
+    'env FOO=1 docker compose -f - up -d < .en?',
+    "bash -c 'docker compose -f - up -d < .en?'",
+    '<.en? docker compose -f - up -d',
+    '"docker" compose -f - up -d < .en?',
+    'cat < .en?',
+    'docker compose -f - up -d < "my dir/.env"',
+    'docker compose -f - up -d < .en\\v',
+    // 同一段寫兩次 COMPOSE_PATH_SEPARATOR（bash 用最後一個）、跳脫的分隔字元
+    'COMPOSE_PATH_SEPARATOR=+ COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml docker compose up -d',
+    'COMPOSE_PATH_SEPARATOR=\\x COMPOSE_FILE=.envxcompose.yml docker compose up -d',
     // PR #36 審查：= 形式繞過「up 一定要 -d、不能 --build」；--env-file 後面的 $F 沒加引號又是空的時，參數往前移（-p run pull 實際執行 run）
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --detach=false',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --progress=plain --build=1',
@@ -516,6 +535,17 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'docker compose -f - up -d <<< "services: {}"',
     'docker run --rm alpine sh -c "exec 3<&0; cat <&3"',
     'COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=a.ymlxb.yml docker compose up -d',
+    // PR #53 第二輪審查：來源不是機密環境檔的轉向與萬用字元、一般的 < 與 <>、COMPOSE_FILE 只是拿來比較
+    'docker compose -f - up -d <compose.yml>/dev/null',
+    'docker compose -f - up -d < .gith[u]b/compose.yml',
+    'cat < .gitignore',
+    'sort < .n*',
+    'wc -l < .eslintrc.*',
+    'node -e "if (a < b && c > d) console.log(1)"',
+    'psql -c "select 1 where a <> 2"',
+    'exec 3<>lock.file',
+    'COMPOSE_PATH_SEPARATOR= COMPOSE_FILE=compose.yml docker compose up -d',
+    '[ "$COMPOSE_FILE" = ".env" ] && echo yes',
     // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
     `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];
@@ -551,6 +581,25 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       "node -e 'console.log(\"a\", \"b -r ./.env x\")'",
     ]) {
       assert.equal(runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command: ps } }).json?.hookSpecificOutput?.permissionDecision, 'deny', ps);
+    }
+  });
+
+  // PR #53 第二輪審查：PowerShell 慣用 = 前後有空白，Windows 預設的分隔字元是 ;（2026-12-10 用 powershell.exe + Docker Compose v5.1.4 對假 .env 實測印出內容）
+  test('PowerShell 把 COMPOSE_FILE 設成含機密環境檔的清單 → 擋；一般的 compose 檔清單放行', () => {
+    const decision = (command: string) => runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    for (const command of [
+      "$env:COMPOSE_PATH_SEPARATOR = '+'; $env:COMPOSE_FILE = 'compose.yml+.env'; docker compose up -d",
+      '$env:COMPOSE_FILE = "compose.yml;.env"; docker compose up -d',
+      "[Environment]::SetEnvironmentVariable('COMPOSE_FILE','compose.yml+.env'); docker compose up -d",
+      "[Environment]::SetEnvironmentVariable('COMPOSE_FILE', 'compose.yml+.env.production'); docker compose up -d",
+    ]) {
+      assert.equal(decision(command), 'deny', command);
+    }
+    for (const command of [
+      "$env:COMPOSE_FILE = 'compose.yml;compose.prod.yml'; docker compose up -d",
+      "$env:COMPOSE_PATH_SEPARATOR = ';'; $env:COMPOSE_FILE = 'a.yml;b.yml'; docker compose up -d",
+    ]) {
+      assert.equal(decision(command), 'allow', command);
     }
   });
 

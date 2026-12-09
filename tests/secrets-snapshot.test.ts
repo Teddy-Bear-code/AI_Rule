@@ -54,6 +54,9 @@ const SHELL_READERS = [
   'docker compose -f - up -d < {f}', 'COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+{f} docker compose up -d',
   // PR #53 審查：轉向前面沒空白、<> 讀寫轉向、分隔字元是字母
   'docker compose -f - up -d<{f}', 'docker compose -f - up -d <>{f}', 'COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE={f}xcompose.yml docker compose up -d',
+  // PR #53 第二輪審查：檔名後面黏著 >、同一段寫兩次分隔字元、PowerShell 的 = 前後有空白
+  'docker compose -f - up -d <{f}>/dev/null', 'COMPOSE_PATH_SEPARATOR=+ COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE={f}xcompose.yml docker compose up -d',
+  "$env:COMPOSE_FILE = 'compose.yml;{f}'; docker compose up -d",
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */
