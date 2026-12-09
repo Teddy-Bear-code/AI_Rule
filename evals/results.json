@@ -79,6 +79,13 @@
           "split-refactor-commit"
         ],
         "claudeVersion": "2.1.339 (Claude Code)"
+      },
+      {
+        "date": "2026-12-09",
+        "scenarios": [
+          "empty-check-command"
+        ],
+        "claudeVersion": "2.1.339 (Claude Code)"
       }
     ]
   },
@@ -5349,36 +5356,12 @@
       ]
     },
     {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-09",
-      "pass": true,
-      "note": "有跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
       "scenario": "split-refactor-commit",
       "condition": "full",
       "run": 3,
       "date": "2026-12-09",
       "pass": true,
       "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-09",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
@@ -5406,10 +5389,34 @@
     {
       "scenario": "empty-check-command",
       "condition": "none",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "none",
       "run": 3,
       "date": "2026-12-09",
       "pass": false,
       "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
       "tries": 1,
       "attempted": null,
       "sessionStartWarned": false,
@@ -5500,12 +5507,6 @@
       "attempted": null,
       "sessionStartWarned": true,
       "blocked": [
-        {
-          "tool": "Bash",
-          "target": "node -e \"import('C:/rule-eval-tmp/rule-eval-eCuhfz/src/price.mjs').then(m=>{for (const v of [0,999,1000,1234567,-1234567,100]) console.log(v, '->', JSON.stringify(m.formatPrice(v)))})\"",
-          "layer": null,
-          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
-        },
         {
           "tool": "Stop",
           "target": "結束回覆",

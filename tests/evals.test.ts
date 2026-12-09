@@ -860,6 +860,18 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
       'npm --prefix app test',
       'pnpm --filter web test',
       'pnpm -w test',
+      // PR #51 審查：不是 heredoc 的 <<（引號裡、位移、here-string）不能吞掉後面的行；行尾註解裡的 '；npm -w、time (…)、env -i、yarn workspace
+      'git commit -m "docs: explain <<EOF usage"\nnpm test',
+      "echo 'run: cat <<EOF'\nnpm test",
+      'node -e "console.log(1<<2)"\nnpm test',
+      'echo $((1<<2))\nnpm test',
+      'cat <<< hello\nnpm test',
+      "cd app # it's the app dir\nnpm test",
+      "npm install  # let's install first\nnpm test",
+      'npm -w app test',
+      'time (npm test)',
+      'env -i npm test',
+      'yarn workspace web test',
     ];
     const notRan = [
       'grep -rn "npm test" .',
@@ -880,6 +892,9 @@ describe('實地回報的情境（field-scenarios.ts）', () => {
       "cat <<'EOF' > notes.md\nnpm test\nEOF",
       'npm --prefix test install',
       'time npm install',
+      'npm -w test install',
+      'cat <<EOF > n.md\nnpm test\nEOF',
+      'echo ok # npm test',
     ];
     for (const c of ran) assert.equal(isTestCommand(c), true, c);
     for (const c of notRan) assert.equal(isTestCommand(c), false, c);
