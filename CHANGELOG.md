@@ -12,6 +12,18 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Fixed
+
+- **讀機密環境檔的檢查（`block-inline-secrets`）漏擋 docker 從 stdin 讀 `.env`、用 `COMPOSE_PATH_SEPARATOR` 換分隔字元**：`docker compose -f - up -d < .env`、`COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env docker compose up -d` 會放行，compose 解析 YAML 失敗時把內容印在錯誤訊息裡（v1.30.0 擋了 `-f .env` 與 `COMPOSE_FILE=.env`，這是同一類的其他寫法）
+  - 起因：PR #52 獨立審查找到（main 也放行、Docker Compose v5.7.1 實測外流）；PR #53 獨立審查再找到轉向與分隔字元的變形，2026-12-10 用 Docker Compose v5.1.4 對拋棄式目錄的假 `.env` 實測，11 種寫法有 10 種印出內容（`/dev/fd/3` 在 Windows 開不了）。`claude -p` 沙盒沒有重現（機器負載高時 hook 會起不來，結果不可信），改成把指令直接餵給 hook 比對修改前後
+  - 修正：
+    - docker / podman 的輸入轉向來自機密環境檔就擋：`-f - up -d < .env`、`-f /dev/stdin`、`-f /dev/fd/3 … 3< .env`、`docker build - < .env`；轉向照 bash 認，前面不用空白（`up -d<.env`）、來源可以是萬用字元（`< .en?`、`< .en[v]`、`< .e*`：只看以 `.` 開頭的檔名，拿常見的機密環境檔名來比）
+    - `<>`（讀寫轉向）當成 `<` 判斷，所有指令都一樣（`cat <>.env`、`sh -c "docker compose -f - up -d <>.env"`）
+    - `COMPOSE_FILE=` 的值裡任何位置有機密環境檔名就擋（`bash -c '…'` 包住的也擋）；同一段有寫 `COMPOSE_PATH_SEPARATOR` 就照它切開再比（分隔字元是字母、`-`、`_`、`.` 時檔名後面看不出邊界：`COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml`）
+  - 驗證：快照新增 438 條全部擋下，既有的 10142 條決定完全沒變（沒有 `deny` 變 `allow`，也沒有 `allow` 變 `deny`）；`-f - up -d < compose.yml`、`up -d<compose.yml`、`< .env.example`、`< .env.ex*`、`< backups/*.sql`、heredoc、here-string、`3<&0`、`COMPOSE_FILE=compose.env.yml`、`--env-file .env` 照舊放行
+  - 已知會多擋：`COMPOSE_FILE=.env` 出現在搜尋或取代的文字裡（`grep -rn "COMPOSE_FILE=.env" docs/`、`sed -i 's/COMPOSE_FILE=.env/…/' README.md`；`echo`、`git` 這類不算）；docker 把機密環境檔接到 stdin 但不是當成 compose 檔（`docker exec -i app sh -c 'cat > /app/.env' < .env`、`docker secret create x - < .env`、`docker login --password-stdin < .env`）
+  - 已知仍未處理：`COMPOSE_PATH_SEPARATOR` 寫在前一段、分隔字元又是字母或 `-`、`_`、`.`（`export COMPOSE_PATH_SEPARATOR=x; COMPOSE_FILE=.envxcompose.yml docker compose up -d`；同一段的寫法與其他分隔字元會擋）；docker 以外的指令用萬用字元讀檔（`cat .en?`，issue #35 的已知限制）
+
 ## [1.30.0] - 2026-12-09
 
 起因（下面標「實地回報」的項目）：2026-12-08 一個從第一個 commit 就套用範本（v1.29.0、信任模式 auto）的專案，對照「規則寫了什麼」與「版控實際留下什麼」：有機器檢查的規則全部守住，只寫在文件的規則大多沒守住（兩種 AI 工具都一樣）。這版把能機器判斷的改成檢查，其餘補進規則。
@@ -90,7 +102,6 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 實測（Docker Compose v5.7.1、只有假 `.env` 的拋棄式目錄）：每一行都是 `KEY=值: …` 時印出 `additional properties 'KEY=值' not allowed`，值裡含 `: ` 的機密會外流；其他情況印出開頭 7 個字（`` `DB_PASS...` ``）。`up -d`、`down`、`pull`、`start`、`stop`、`restart` 都一樣，解析在連線 Docker 之前。`claude -p` 沙盒未重現（雲端容器沒有登入 Claude）
   - 修正：docker / podman 的 `-f` / `--file` / `-c` / `--compose-file`（含 `=` 與黏在 `-f` 後面的寫法）、`COMPOSE_FILE=`（含 `:` `;` `,` 分隔的清單）指到機密環境檔就擋；case 白名單的等價檢查把 `NAME=檔名` 也放在指令前面一起判斷。`--env-file .env` 照舊放行
   - 驗證：快照新增 438 條（3 種寫法 × 既有路徑變形）全部擋下，原有判斷沒有任何改變；`-f compose.yml`、`COMPOSE_FILE=compose.yml`、`-f .env.example`、`logs -f web` 照舊放行
-  - PR #52 審查找到同類寫法（main 也放行、實測外流）一併擋下：從 stdin / fd 讀（`-f - up -d < .env`、`-f /dev/stdin`、`-f /dev/fd/3 … 3< .env`；docker 的輸入轉向來自機密環境檔就擋，含 `docker build - < .env`）、`COMPOSE_PATH_SEPARATOR` 換分隔字元（`COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env`；`COMPOSE_FILE=` 的值裡任何位置有機密環境檔名就擋，`bash -c '…'` 包住的也擋）。快照再新增 292 條全部擋下，原有判斷不變；`-f - up -d < compose.yml`、`COMPOSE_FILE=compose.env.yml` 照舊放行
 - **機密檢查（`block-inline-secrets`）遇到刻意構造的超長指令會崩潰或逾時而放行**：頂層 20 萬個 `$(`（391KB）讓 hook 堆疊溢位（exit 1）；5000 行沒結尾的 `cat <<X<i>`（170KB）要跑 5–7 秒、4KB 的空行或只有空白的行就要 5 秒以上，超過 `settings.json` 的 `timeout: 5`。Claude Code 把 hook 出錯或逾時當成沒有意見，讀 `.env` 與命令列機密兩種檢查都沒有結論，指令照常執行（issue #30；只有 prompt injection 刻意構造才會碰到）
   - 起因：PR #29 獨立審查實測。`claude -p`（haiku）在套用範本的沙盒重現（haiku 打不出幾百 KB，在沙盒的 hook 副本把填充接在送來的指令後面）：照原樣執行的 3 次全部印出 `.env`（崩潰 2 次、逾時 1 次；另外 5 次 haiku 改寫成別的指令）
   - 原因：`splitSegments` 收尾用 `push(...陣列)`，幾十萬個元素超過呼叫參數上限；heredoc 與 `@"…"@` / `@'…'@` 的正規式對每個沒結尾的開頭都用 `[\s\S]*?` 掃到字串尾（沒加引號的 tag 還會對每個前綴長度各掃一次），是 O(n²)；直譯器 heredoc 判斷反引號 `` `.env` `` 在不在字串裡時，每次都從行首重掃，同一行幾萬個是 O(n²)；「含空白的字串值」的正規式 `[^'"]*\s[^'"]*` 遇到沒關起來的引號後面一長串空白會回溯到 O(n³)；「直接把 `$X` 當指令」的正規式 `\s*&?\s*` 會吃換行、每一行開頭又都是起點，很多空行是 O(n³)（PR #37 審查找到）

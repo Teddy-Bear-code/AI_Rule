@@ -309,6 +309,20 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'docker build - < .env',
     'COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env docker compose up -d',
     'export COMPOSE_PATH_SEPARATOR=X; COMPOSE_FILE=compose.ymlX.env.local docker compose up -d',
+    // PR #53 審查：轉向前面沒空白、<> 讀寫轉向、來源是萬用字元；分隔字元是字母、-、.（檔名後面看不出邊界）
+    'docker compose -f - up -d<.env',
+    'docker compose -f - up -d <>.env',
+    'docker compose -f - up -d <> .env',
+    'docker compose -f /dev/fd/3 up -d 3<>.env',
+    'docker compose -f - up -d < .en?',
+    'docker compose -f - up -d < .en[v]',
+    'docker compose -f - up -d < .e*',
+    'docker compose -f - up -d < backend/.env.pro*',
+    'docker compose -f - up -d < .e*n*v*.*l*',
+    'COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml docker compose up -d',
+    'COMPOSE_PATH_SEPARATOR=- COMPOSE_FILE=.env-compose.yml docker compose up -d',
+    'COMPOSE_PATH_SEPARATOR=.. COMPOSE_FILE=.env..compose.yml docker compose up -d',
+    'COMPOSE_PATH_SEPARATOR="_" COMPOSE_FILE=a.yml_.env.production_b.yml docker compose up -d',
     // PR #36 審查：= 形式繞過「up 一定要 -d、不能 --build」；--env-file 後面的 $F 沒加引號又是空的時，參數往前移（-p run pull 實際執行 run）
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --detach=false',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --progress=plain --build=1',
@@ -493,6 +507,15 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'docker compose logs -f web',
     'docker compose -f - up -d < compose.yml',
     'COMPOSE_FILE=compose.env.yml docker compose up -d',
+    // PR #53 審查：轉向不是來自機密環境檔（沒空白、萬用字元、heredoc、here-string、fd 複製）、分隔字元切開後沒有機密環境檔
+    'docker compose -f - up -d<compose.yml',
+    'docker exec -i db psql -U app < backups/*.sql',
+    'docker compose -f - up -d < .env.ex*',
+    'docker compose -f - up -d < .docker/*.yml',
+    'docker compose -f - up -d <<EOF\nservices: {}\nEOF',
+    'docker compose -f - up -d <<< "services: {}"',
+    'docker run --rm alpine sh -c "exec 3<&0; cat <&3"',
+    'COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=a.ymlxb.yml docker compose up -d',
     // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
     `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];

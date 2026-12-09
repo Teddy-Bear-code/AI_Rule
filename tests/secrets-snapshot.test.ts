@@ -52,6 +52,8 @@ const SHELL_READERS = [
   'docker compose -f {f} up -d', 'docker compose --file={f} down', 'COMPOSE_FILE={f} docker compose up -d',
   // PR #52 審查：從 stdin 讀、COMPOSE_PATH_SEPARATOR 換分隔字元
   'docker compose -f - up -d < {f}', 'COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+{f} docker compose up -d',
+  // PR #53 審查：轉向前面沒空白、<> 讀寫轉向、分隔字元是字母
+  'docker compose -f - up -d<{f}', 'docker compose -f - up -d <>{f}', 'COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE={f}xcompose.yml docker compose up -d',
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */

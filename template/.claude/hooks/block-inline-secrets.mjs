@@ -311,6 +311,9 @@ const EVALUATES = new RegExp(
 function segmentReadsEnv(segment, textValues) {
   // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
   let s = segment.replace(/--env-file(?:-if-exists)?(?:=|\s+)\S+/gi, ' ');
+  // <> 是讀寫轉向，一樣會把檔案接到 stdin（cat <>.env、docker compose -f - up -d <>.env，PR #53 審查實測印出內容）；
+  // 「>」不是 ENV_REF 認得的檔名前界（> .env 是寫入），先換成 < 再判斷，只會多擋
+  s = s.replace(/<>/g, '<');
   // 賦值的值是含空白的字串＝一段文字（MSG='拿掉讀 .env 的指令'、$msg = "…"，2026-11-30 實測誤擋），不是檔名；X=.env 照樣檢查
   // 「含空白」在函式裡判斷，不寫成 [^'"]*\s[^'"]*：沒關起來的引號後面接一長串空白時那樣寫會回溯成 O(n³)（8KB 就要 0.4 秒，issue #30）。
   // 值裡沒有空白時原樣放回：比對到的範圍內不會有別的起點（起點要空白接名稱），結果與原本的寫法相同
@@ -405,18 +408,47 @@ function wordsReadEnv(s) {
 // 從 stdin / fd 讀也一樣（-f - up -d < .env、-f /dev/stdin、-f /dev/fd/3 3< .env、docker build - < .env，PR #52 審查實測），
 // 所以 docker 的輸入轉向來自機密環境檔就擋。COMPOSE_FILE 的分隔字元可以用 COMPOSE_PATH_SEPARATOR 換成任何字串
 // （COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env，PR #52 審查實測；export 寫在前一段時看不到），
-// 所以值裡任何位置有機密環境檔名就擋
+// 所以值裡任何位置有機密環境檔名就擋；分隔字元是字母、-、_、. 時檔名後面看不出邊界（COMPOSE_PATH_SEPARATOR=x COMPOSE_FILE=.envxcompose.yml），
+// 同一段有寫 COMPOSE_PATH_SEPARATOR 就照它切開再比（PR #53 審查，2026-12-10 用 Docker Compose v5.1.4 對假 .env 實測印出內容）。
+// 轉向照 bash 認：前面不用空白（up -d<.env）、<> 是讀寫、來源可以是萬用字元（< .en?、< .en[v]，同一次實測都印出內容）
 const DOCKER_FILE_OPTIONS = new Set(['-f', '--file', '-c', '--compose-file']);
 const unquote = (w) => w.replace(/^(['"])(.*)\1$/, '$2');
 const envPathList = (v) => unquote(v).split(/[:;,]/).some((p) => ENV_FILE_ARG.test(p));
 const ENV_FILE_ANYWHERE = new RegExp(String.raw`${ENV_FILE}(?=$|[^\w.-])`, 'i');
-const INPUT_REDIRECT = /(?:^|[\s;&|])\d*<(?![<&(])\s*(\S+)/g;
+const INPUT_REDIRECT = /(?<!<)\d*<>?(?![<&(])\s*(\S+)/g;
+// 萬用字元只看「以 . 開頭的檔名」（bash 的 * ? 不會比對到開頭的 .），拿常見的機密環境檔名來比；* 太多的不比、直接當成會讀到
+const ENV_NAME_SAMPLES = ['.env', '.env.local', '.env.development', '.env.dev', '.env.test', '.env.staging', '.env.stage', '.env.production', '.env.prod', '.env.development.local', '.env.production.local'];
+function globNamesEnv(word) {
+  const name = word.replace(/^.*[\\/]/, '');
+  if (!name.startsWith('.') || !/[*?[]/.test(name)) return false;
+  const glob = name.replace(/\*+/g, '*');
+  if (glob.length > 40 || glob.split('*').length > 4) return true;
+  const source = glob
+    .replace(/[.+^${}()|\\]/g, (c) => `\\${c}`)
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]')
+    .replace(/\[!/g, '[^');
+  try {
+    const re = new RegExp(`^${source}$`, 'i');
+    return ENV_NAME_SAMPLES.some((n) => re.test(n));
+  } catch {
+    return false;
+  }
+}
+const redirectsFromEnv = (s) => [...s.matchAll(INPUT_REDIRECT)].some((m) => ENV_FILE_ARG.test(unquote(m[1])) || globNamesEnv(unquote(m[1])));
 // COMPOSE_FILE 的賦值在整段任何位置都看（bash -c '…'、sh -c "…" 包住時程式不是 docker；+ 不是 ENV_REF 認得的檔名前界，
 // 一般的判斷看不到 compose.yml+.env），只有 echo、git 這類只處理文字或檔名的程式不算
 const COMPOSE_FILE_ASSIGN = /\bCOMPOSE_FILE=(\S+)/gi;
-const composeFileNamesEnv = (s) => [...s.matchAll(COMPOSE_FILE_ASSIGN)].some((m) => ENV_FILE_ANYWHERE.test(unquote(m[1])));
+const COMPOSE_SEPARATOR_ASSIGN = /\bCOMPOSE_PATH_SEPARATOR=(\S+)/i;
+function composeFileNamesEnv(s) {
+  const separator = unquote(s.match(COMPOSE_SEPARATOR_ASSIGN)?.[1] ?? '');
+  return [...s.matchAll(COMPOSE_FILE_ASSIGN)].some((m) => {
+    const value = unquote(m[1]);
+    return ENV_FILE_ANYWHERE.test(value) || (separator !== '' && value.split(separator).some((p) => ENV_FILE_ARG.test(p)));
+  });
+}
 function dockerReadsEnvAsFile(s, words) {
-  for (const m of s.matchAll(INPUT_REDIRECT)) if (ENV_FILE_ARG.test(unquote(m[1]))) return true;
+  if (redirectsFromEnv(s)) return true;
   for (let i = 1; i < words.length; i++) {
     const w = words[i];
     if (DOCKER_FILE_OPTIONS.has(w) && envPathList(words[i + 1] ?? '')) return true;
