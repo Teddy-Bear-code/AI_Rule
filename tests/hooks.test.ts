@@ -551,6 +551,97 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     ]) assert.equal(decision(command), 'deny', command);
   });
 
+  // issue #44：只抓公開 key 的放行沒考慮反向比對，印出的是其他所有的行（沒有 settings deny 時 claude -p 實測 2/2 印出內容）
+  test('只抓公開 key 的寫法加上反向比對（-v、--invert-match、-NotMatch、/V）→ 擋；只抓公開 key 照樣放行', () => {
+    const decide = (tool: string, command: string) => runHook(SECRETS_HOOK, { tool_name: tool, tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    for (const [tool, command] of [
+      ['Bash', "grep -v '^A=' .env"],
+      ['Bash', "grep -vn '^A=' .env"],
+      ['Bash', "grep -Ev '^(DB_HOST|DB_NAME)=' .env"],
+      ['Bash', "grep --invert-match '^A=' .env"],
+      ['Bash', "rg -v '^A=' .env"],
+      ['Bash', "cd . && ls | head -3 && (test -f .env && grep -v '^A=' .env | cat)"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' -NotMatch"],
+      ['PowerShell', "sls '^DB_HOST=' .env.local -NotMatch"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' -NotM"],
+      ['PowerShell', 'findstr /V "^A=" .env'],
+    ]) assert.equal(decide(tool, command), 'deny', command);
+    for (const [tool, command] of [
+      ['Bash', "grep -E '^(DB_HOST|DB_NAME)=' .env"],
+      ['Bash', "grep -En '^(DB_HOST|DB_PORT)=' .env"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT|DB_NAME)='"],
+    ]) assert.equal(decide(tool, command), 'allow', command);
+  });
+
+  // PR #45 審查：逐一補反向比對擋不完（--inv、-vm100、-C99、-e ''、alias、GREP_OPTIONS、-NotMatch:$true、splatting…），改成只認得明確安全的寫法
+  test('只抓公開 key 的放行改成白名單：其他旗標、多個 pattern、改寫指令的設定 → 擋', () => {
+    const decide = (tool: string, command: string) => runHook(SECRETS_HOOK, { tool_name: tool, tool_input: { command } }, { env: { CURSOR_AGENT: '' } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    for (const [tool, command] of [
+      ['Bash', "grep --invert '^A=' .env"],
+      ['Bash', "grep --inv '^A=' .env"],
+      ['Bash', `grep "-v" '^A=' .env`],
+      // 選項放在 pattern 或檔案後面：加引號、反斜線跳脫、萬用字元展開成名叫 -v 的檔案
+      ['Bash', `grep -E '^(DB_HOST)=' "-v" .env`],
+      ['Bash', "grep '^A=' .env '-v'"],
+      ['Bash', "grep '^A=' \\-v .env"],
+      ['Bash', "grep '^A=' '-C99' .env"],
+      ['Bash', "grep '^A=' '--invert-match' .env"],
+      ['Bash', "grep '^A=' '-e' '' .env"],
+      ['Bash', `egrep '^A=' "-v" .env`],
+      ['Bash', "rg '^A=' '--passthru' .env"],
+      ['Bash', "rg '^A=' \\-v .env"],
+      ['Bash', "touch ./-v; grep '^A=' * .env"],
+      ['Bash', "grep '^A=' ?v .env"],
+      ['PowerShell', "grep '^A=' '-v' .env"],
+      ['PowerShell', `rg '^A=' "-v" .env`],
+      // 第三輪審查：含空白的賦值被改寫成 x=TEXT 後選項看不到；| 沒有括號就不是錨定的 key 清單；sed 的 -ie 是 -i 加備份副檔名
+      ['Bash', "grep -s '^A=' x = '-ve ' .env"],
+      ['Bash', "rg '^A=' x = '-e| ' .env"],
+      ['PowerShell', "grep '^A=' x = '-ve ' .env"],
+      ['Bash', "grep -E '^DB_HOST|D=' .env"],
+      ['Bash', "egrep '^A|D=' .env"],
+      ['Bash', "rg '^A|D=' .env"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A|D='"],
+      ['PowerShell', "sls '^A|D=' .env"],
+      ['Bash', "sed 'w /dev/stdout' -ie .env"],
+      ['Bash', "sed p -ie .env"],
+      ['PowerShell', "sed 'w /dev/stdout' -ie .env"],
+      ['Bash', "grep -vm100 '^A=' .env"],
+      ['Bash', "grep -vA0 '^A=' .env"],
+      ['Bash', "grep -ve'^A=' .env"],
+      ['Bash', "grep -E '^A=' -A 100 .env"],
+      ['Bash', "grep -E '^A=' -C99 .env"],
+      ['Bash', "grep -e '^A=' -e '' .env"],
+      ['Bash', 'grep -e. .env'],
+      ['Bash', 'grep -fe .env x'],
+      ['Bash', "rg --passthru '^A=' .env"],
+      // rg 的 -r 是取代、吃下一個參數：pattern 變成 '^'，每一行都印出來
+      ['Bash', "rg -r '^(A)=' '^' .env"],
+      ['Bash', "rg -nr '^(A)=' '^' .env"],
+      ['Bash', "rg -E '^(A)=' .env"],
+      ['Bash', "export RIPGREP_CONFIG_PATH=c; rg '^(A)=' .env"],
+      ['Bash', "alias grep='grep -v'; grep -E '^(DB_HOST)=' .env"],
+      ['Bash', "GREP_OPTIONS=-v grep -E '^(DB_HOST)=' .env"],
+      ['Bash', "grep -E '^(DB_PASSWORD)=' .env"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' -NotMatch:$true"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' -No"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' –NotMatch"],
+      ['PowerShell', "$p=@{NotMatch=$true}; Select-String -Path .env -Pattern '^A=' @p"],
+      ['PowerShell', "$PSDefaultParameterValues['Select-String:NotMatch']=$true; Select-String -Path .env -Pattern '^A='"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^A=' -Context 0,100"],
+      ['PowerShell', 'findstr /VR "^A=" .env'],
+      ['PowerShell', 'findstr "^DB_HOST=" .env'],
+    ]) assert.equal(decide(tool, command), 'deny', command);
+    for (const [tool, command] of [
+      ['Bash', "grep -rhE '^(DB_HOST)=' .env"],
+      ['Bash', "rg '^(DB_HOST|DB_NAME)=' .env"],
+      ['Bash', "rg -n '^(DB_HOST|DB_NAME)=' .env"],
+      ['Bash', "cd /v && grep -E '^(DB_HOST|DB_NAME)=' .env"],
+      ['PowerShell', "sls '^DB_HOST=' .env.local"],
+      ['PowerShell', "Select-String -Path .env -Pattern '^(DB_HOST|DB_PORT)=' -CaseSensitive"],
+    ]) assert.equal(decide(tool, command), 'allow', command);
+  });
+
   // PR #40 第五次審查：Bash 工具沒有 Select-String，只有被重新定義過才會執行（sls(){ cat "$1"; }、hash -p）；Cursor 的終端機會保留 function / alias
   test('Select-String 的放寬只在 Claude Code 的 PowerShell 工具；Bash 工具、Cursor 照原本的判斷', () => {
     const command = "Select-String -Path src\\*.ts -Pattern 'process\\.env'";

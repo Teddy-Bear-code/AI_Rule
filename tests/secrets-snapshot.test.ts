@@ -43,6 +43,10 @@ const SHELL_READERS = [
   "Select-String '.’ {f} #'", 'Select-String --env-file=x {f} -NotMatch',
   // PR #40 第四次審查：路徑變形（結尾的 /.）、從管線讀
   "Select-String 'process\\.env' -Path {f}/.", 'Get-Item {f} | Select-String .env -NotMatch',
+  // issue #44：只抓公開 key 的 pattern 加上反向比對，印出的是其他所有的行
+  "grep -v '^A=' {f}", "grep -Ev '^(DB_HOST|DB_NAME)=' {f}", "Select-String -Path {f} -Pattern '^A=' -NotMatch", 'findstr /V "^A=" {f}',
+  // PR #45 審查：選項放在 pattern 後面、沒有括號的 |、sed 的 -ie（-i 加備份副檔名，不吃下一個參數）
+  "grep '^A=' '-v' {f}", "grep -E '^DB_HOST|D=' {f}", "sed 'w /dev/stdout' -ie {f}",
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */

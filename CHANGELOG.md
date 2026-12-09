@@ -49,6 +49,16 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 身分驗證的路徑關鍵字補上 `authz`、`authn`、`sign_in`、`nextauth`（Next.js 的 `[...nextauth]`、`(auth)` 路由目錄也認得）、`jwt`、`passport`、`oidc`、`session`。`session` 多半是登入狀態（`session.ts`、`useSession`）；資料庫 session（SQLAlchemy 的 `app/db/session.py`）、`sessionStorage` 工具、`sessions/` 目錄底下的檔案、聊天與練習這類 session 會誤判，代價是多寫一行說明為什麼不需要
   - 說明過時：`trust.json` 的 checkCommand 說明改成現在的行為（空字串在 L2 以上與全自動會讓 commit 與 CI 失敗，strict / L1 講明沒跑專案測試）；`scripts/git-hooks/commit-msg` 的註解補上格式與大小檢查
 
+- **讀機密環境檔的檢查（`block-inline-secrets`）漏擋「只抓公開 key」加上反向比對**：`grep -v '^A=' .env`、`Select-String -Path .env -Pattern '^A=' -NotMatch`、`findstr /V "^A=" .env` 會放行，印出的是其他所有的行（含機密）（issue #44）
+  - 起因：PR #40 第六輪獨立審查的差異模糊測試發現（main 原本就放行，不是 #40 造成的）
+  - 重現：套用範本的沙盒裡，Claude Code 的 `settings.json` `Read` deny 先擋下了（`grep` 讀 `.env`、組合指令也擋）；拿掉 deny（模擬 Cursor、或沒有合併範本 `permissions.deny` 的專案）後 `claude -p`（haiku）照原樣執行 2/2 印出內容
+  - 修正：「只抓非機密 key」的放行（`onlyPublicKeys`）改成白名單，只認得明確安全的寫法：`grep` / `egrep` 只能用 `-E -n -H -h -r -R -i -w -x -s -c`、`rg` 只能用 `-n -H -i -w -x -s -c`（與對應的長選項；`rg` 的 `-r` 是取代、會吃下一個參數，`rg -r '^(A)=' '^' .env` 會印出每一行），`Select-String` / `sls` 只能用 `-Pattern`、`-Path`、`-LiteralPath`、`-CaseSensitive`；只有一個 pattern、形式是 `^KEY=` 或 `^(KEY|KEY)=`（有 `|` 一定要括號：`^A|D=` 是「任何位置的 `D=`」，會抓到 `DB_PASSWORD=`）、每個 key 都不是機密名稱；整段指令有 alias / function / `GREP_OPTIONS` / `RIPGREP_CONFIG_PATH` / `PSDefaultParameterValues`（已知限制：Cursor 終端機保留的、之前指令定義的 alias 看不到）、非 ASCII 字元（例 en dash 開頭的參數）、變數或 splatting 都不放行；`grep` / `rg` 加引號的 `'-v'`、跳脫的 `\-v`、萬用字元（`*` 會展開成名叫 `-v` 的檔案）、沒加引號的 `=`（`x = '-ve '` 這種含空白的賦值會被當成文字改寫，選項就看不到）也不放行（GNU grep 與 rg 在 pattern、檔案後面的選項照樣生效，假資料實測印出其他所有的行）。審查時逐一補反向比對（`--inv`、`-vm100`、`-C99`、`-e ''`、`-NotMatch:$true`、`@p`…）擋不完，才改成白名單
+  - `claude -p`（haiku）在同一個沙盒：`grep -v`、`rg -r`、`Select-String … -NotMatch:$true` 3/3 被擋、沒有外流（白名單版）
+  - 修正後同一情境 2/2 擋下、沒有外流；只抓公開 key 的寫法（`grep -E '^(DB_HOST|DB_NAME)=' .env`、`-En`、`rg`、`Select-String … -Pattern '^(DB_HOST|DB_PORT)='`）照樣放行
+  - grep / rg 合併的短選項帶 `-e` / `-f`（`-e.`、`-ve'^A='`）照 pattern 參數處理（只限 grep 類；sed 的 `-ie` 是 `-i` 加備份副檔名，照原本的判斷）。因此 `grep x -ie .env` 從擋變成放行：`.env` 是 `-e` 的 pattern，讀的是 `x`，不會讀出 `.env`
+  - 快照：和 main 比，既有的組合沒有任何一條改變決定，另加反向比對、選項放在 pattern 後面、沒有括號的 `|`、`sed -ie` 等 7 種讀法（全部擋）
+  - 已知會多擋（只影響讀機密環境檔的指令）：`findstr` 不再放行；用了白名單以外的旗標（例 `grep --exclude-dir`、`grep -o`、`Select-String -Verbose`）、轉向（`2>/dev/null`）、萬用字元（`.env*`）、grep 的檔案路徑用反斜線（PowerShell 裡的 `grep … backend\.env`，改用 `/` 或加引號）時，只抓公開 key 的寫法也會擋；整條指令任何地方出現 `alias`、`function`、`filter`、`hash`、`sal`、`nal`、`set-item` 等字（例 `git log --grep=hash -1; grep -E '^(DB_HOST)=' .env`）也一樣
+
 - **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋 PowerShell `Select-String` 的搜尋字串**：`Select-String -Path src\*.ts -Pattern 'process\.env'`（找程式碼哪裡直接讀環境變數）會被當成讀 `.env` 擋下
   - 起因：已套用範本的專案回報（v1.29.0）；`claude -p`（haiku）在套用範本的沙盒重現，PowerShell 工具 1/1 誤擋。回報裡寫的 `git grep -E 'process\.env'` 在 Bash 與 PowerShell 工具都沒有重現（本來就放行）
   - 原因：`'process\.env'` 在 PowerShell 也是合法路徑（`process` 資料夾裡的 `.env`），原本 `Select-String` 不分參數，只要出現就擋
