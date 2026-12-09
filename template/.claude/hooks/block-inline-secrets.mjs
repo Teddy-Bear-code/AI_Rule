@@ -744,10 +744,13 @@ function readsSecretEnv(command, printOnlyAllowed = false, depth = 0) {
 
 /** env：讀機密環境檔；secret：命令列上有機密；null：放行 */
 /** bash：Claude Code 的 Bash 工具；powershell：Claude Code 的 PowerShell 工具；other：其他（Cursor、看不出來的） */
-// 「只抓公開 key」只在整條指令沒有別的事時放行：每一段（含 $( … )、反引號裡的）都是搜尋本身、cd，或接在管線後面處理文字的程式。
+// 「只抓公開 key」只在整條指令沒有別的事時放行：每一段（含 $( … )、反引號裡的）都是搜尋本身、cd，或處理文字的程式。
 // 同一條指令裡重新定義 grep / Select-String 的寫法補不完（grep() ( … )、eval base64、改 PATH、BASH_ALIASES、iex 拼字串、
-// New-Item Function:，PR #45 第六輪審查實測印出機密行）；Claude Code 的工具每次呼叫不保留 function 與環境變數，限制段落就封住這一類
-const PUBLIC_KEYS_SEGMENT = /^(grep|egrep|rg|select-string|sls|microsoft\.powershell\.utility\\select-string|cd|set-location|sl|cut|head|tail|sort|uniq|wc)(\s|$)/i;
+// New-Item Function:，PR #45 第六輪審查實測印出機密行）；Claude Code 的工具每次呼叫不保留 function 與環境變數，限制段落就封住這一類。
+// 處理文字的程式只收 cut / head / tail / uniq：sort、wc 的 --files0-from=-（可縮寫成 --fil）把 stdin 當成要讀的檔名，
+// grep -cH … .env | head -c 4 | sort --fil - 會把整個檔印出來（PR #45 第十一輪審查實測）；這四個沒有從 stdin 讀檔名的選項，
+// 直接拿機密環境檔當參數時那一段本身就會擋
+const PUBLIC_KEYS_SEGMENT = /^(grep|egrep|rg|select-string|sls|microsoft\.powershell\.utility\\select-string|cd|set-location|sl|cut|head|tail|uniq)(\s|$)/i;
 const onlySearchSegments = (command) => splitSegments(command, false).every((s) => PUBLIC_KEYS_SEGMENT.test(s));
 // 整條指令只能有這些字元：英數、_、空白、換行與 . / : = , ' " ^ ( ) | & ; -（PowerShell 另加 \，它不是跳脫字元：backend\.env 照樣放行）。
 // 逐一補漏洞補不完：splitSegments 和 shell 有出入的 \' # 彎引號 CR 讓 cd 那一段藏住指令（第七輪）、
