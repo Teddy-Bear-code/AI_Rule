@@ -50,20 +50,20 @@ export function problemsOf(raw: string, { types = TYPES, subprojects = [], stage
   // git 會在 commit-msg 之後才去掉 # 註解行，先排除避免誤判。
   // git commit -v 的 diff 不是 # 開頭，放在 scissors 線（# ------------------------ >8 ------------------------）下面，
   // 用編輯器寫 message 時 git 會把這條線以下全部去掉；但 -m / -F 不經編輯器時 git 只整理空白，線與下面的內容會原樣存進 commit。
-  // 所以主旨與「不拆：原因」只認線以上的；AI 署名線以下也看（否則把署名藏在自己寫的 scissors 線下面就能 commit 進去），
-  // 只略過 -v 產生的 diff 行（+ - 空白開頭、diff --git、@@ 等）：staged 的程式裡有署名的字樣不算 message。
-  // 已知限制：-m 自己寫 scissors 線與 diff --git，再把署名寫成 + 開頭的行，不擋（git 不會把它當成 trailer）（PR #41 審查）
+  // 所以線以下也照樣檢查（否則把署名藏在自己寫的 scissors 線下面就能 commit 進去；--cleanup=strip 時這條線只是註解，
+  // 線以下就是 message，主旨也要檢查），只略過 -v 產生的 diff 行（+ - 空白開頭、diff --git、@@ 等，線以下有 diff --git 才算）：
+  // staged 的程式裡有署名的字樣、diff 裡的「不拆：」不算 message。
+  // 已知限制：-m 自己寫 scissors 線與 diff --git，再把署名寫成 diff 樣式的行（+、-、空白開頭等），不擋（git 不會把它當成 trailer）（PR #41、#47 審查）
   const all = raw.replace(/\r\n/g, '\n').split('\n');
   const cut = all.findIndex((line) => SCISSORS.test(line));
   const above = cut >= 0 ? all.slice(0, cut) : all;
   const below = cut >= 0 ? all.slice(cut) : [];
   const verboseDiff = below.some((line) => line.startsWith('diff --git '));
   const message = [...above, ...below.filter((line) => !(verboseDiff && DIFF_LINE.test(line)))].filter((line) => !line.startsWith('#')).join('\n');
-  const aboveScissors = above.filter((line) => !line.startsWith('#')).join('\n');
   const problems: string[] = [];
   const ai = ATTRIBUTION.filter((r) => r.re.test(message));
   if (ai.length) problems.push(`commit message 含有 AI 署名（${ai.map((h) => h.label).join('、')}）：專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除 / contains AI attribution; remove it`);
-  const lines = aboveScissors.split('\n');
+  const lines = message.split('\n');
   const first = lines.findIndex((l) => l.trim());
   const subject = first >= 0 ? lines[first] : '';
   if (INVISIBLE.test(subject)) problems.push('主旨有看不見的字元（BOM 或零寬字元）：PowerShell 5.1 的 Set-Content / Out-File 寫檔預設帶 BOM，改用 git commit -F 讀不帶 BOM 的檔案，或直接用 -m / the subject has an invisible character (BOM or zero-width); PowerShell 5.1 writes a BOM by default');
@@ -165,6 +165,7 @@ export function stagedSize(root: string): Staged | null {
  * merge / cherry-pick / revert 進行中（MERGE_HEAD、CHERRY_PICK_HEAD、REVERT_HEAD）、merge --squash 之後（SQUASH_MSG）：
  * git diff --cached 是對方分支或原本 commit 帶進來的全部檔案，拆不了（PR #41 審查）。
  * squash 的預設 message「Squashed commit of the following:」不算 git 產生的格式，照樣要改成 type(scope): 主旨
+ * 已知限制：merge --squash 後用 restore --staged 放棄（不是 git reset），SQUASH_MSG 會留著，下一個 commit 也不檢查大小（PR #47 審查）
  */
 export function unsplittable(root: string): string | null {
   for (const ref of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) if (git(root, ['rev-parse', '-q', '--verify', ref]).status === 0) return ref;

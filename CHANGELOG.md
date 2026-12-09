@@ -43,10 +43,10 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### Fixed
 
 - **commit message 檢查與身分驗證的漏洞**（起因：PR #41 第三輪獨立審查的 NOTES，6 項都驗證屬實）：
-  - cherry-pick / revert 進行中（`CHERRY_PICK_HEAD`、`REVERT_HEAD`）與 `merge --squash` 之後（`SQUASH_MSG`）也不檢查 commit 大小：同 merge，暫存的是原本 commit 或整個分支的檔案，拆不了。squash 預設的「Squashed commit of the following:」照樣要改成 `type(scope): 主旨`
+  - cherry-pick / revert 進行中（`CHERRY_PICK_HEAD`、`REVERT_HEAD`）與 `merge --squash` 之後（`SQUASH_MSG`）也不檢查 commit 大小：同 merge，暫存的是原本 commit 或整個分支的檔案，拆不了。squash 預設的「Squashed commit of the following:」照樣要改成 `type(scope): 主旨`。已知限制：`merge --squash` 後用 `restore --staged` 放棄（不是 `git reset`），`SQUASH_MSG` 留著，下一個 commit 也不檢查大小
   - 內容沒變的改名（0 行增刪）不算進 40 個檔案的上限：搬目錄的 commit 原本被當成過大
-  - `git commit -v`：scissors 線（`# ------------------------ >8 ------------------------`）以下的 diff 不算 message（diff 不是 `#` 開頭，staged 的程式有 AI 署名的字樣就被擋、diff 裡的 `不拆：` 被當成原因）。主旨與「不拆：原因」只看線以上；AI 署名只略過 diff 行，線以下其他的行照樣檢查（`-m` / `-F` 不經編輯器時 git 不會去掉線以下的內容，把署名藏在自己寫的 scissors 線下面照擋）
-  - 身分驗證的路徑關鍵字補上 `authz`、`authn`、`sign_in`、`nextauth`（Next.js 的 `[...nextauth]`、`(auth)` 路由目錄也認得）、`jwt`、`passport`、`oidc`、`session`。`session` 多半是登入狀態（`session.ts`、`useSession`）；聊天、練習這類 session 會誤判，代價是多寫一行說明為什麼不需要
+  - `git commit -v`：scissors 線（`# ------------------------ >8 ------------------------`）以下的 diff 不算 message（diff 不是 `#` 開頭，staged 的程式有 AI 署名的字樣就被擋、diff 裡的 `不拆：` 被當成原因）。只略過線以下 diff 樣式的行（`+`、`-`、空白開頭、`diff --git`、`@@` 等，線以下有 `diff --git` 才算），其他的行照樣檢查主旨、「不拆：原因」與 AI 署名（`-m` / `-F` 不經編輯器時 git 不會去掉線以下的內容，`--cleanup=strip` 時這條線只是註解，把署名或主旨藏在自己寫的 scissors 線下面照擋）。已知限制：`-m` 自己寫 scissors 線與 `diff --git`、再把署名寫成 diff 樣式的行，不擋（git 不會把它當成 trailer）
+  - 身分驗證的路徑關鍵字補上 `authz`、`authn`、`sign_in`、`nextauth`（Next.js 的 `[...nextauth]`、`(auth)` 路由目錄也認得）、`jwt`、`passport`、`oidc`、`session`。`session` 多半是登入狀態（`session.ts`、`useSession`）；資料庫 session（SQLAlchemy 的 `app/db/session.py`）、`sessionStorage` 工具、`sessions/` 目錄底下的檔案、聊天與練習這類 session 會誤判，代價是多寫一行說明為什麼不需要
   - 說明過時：`trust.json` 的 checkCommand 說明改成現在的行為（空字串在 L2 以上與全自動會讓 commit 與 CI 失敗，strict / L1 講明沒跑專案測試）；`scripts/git-hooks/commit-msg` 的註解補上格式與大小檢查
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）不再誤擋 PowerShell `Select-String` 的搜尋字串**：`Select-String -Path src\*.ts -Pattern 'process\.env'`（找程式碼哪裡直接讀環境變數）會被當成讀 `.env` 擋下
