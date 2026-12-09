@@ -51,7 +51,8 @@ const hasAspect = (text: string, re: RegExp) =>
 // 登入、webhook、付款相關的檔案：路徑裡有這些字（前後是 / _ . - [ ] ( ) 或開頭結尾；[ ] ( ) 是 Next.js 的 [...nextauth]、(auth) 這類路由目錄）
 // 起因：2026-12-08 已套用範本的專案，登入與 webhook 都沒有驗證對方的身分，兩個都在必讀表裡，6 個面向的審查都沒抓到
 // session 也收（PR #41 審查）：網頁專案的 session.ts、useSession、SessionProvider 多半是登入狀態；
-//   聊天、練習這類「一段時間」的 session 會誤判，代價只是多寫一行「身分驗證：不是對外入口，因為…」
+//   資料庫 session（SQLAlchemy 的 db/session.py）、sessionStorage 工具、聊天與練習這類「一段時間」的 session 會誤判，
+//   代價只是多寫一行「身分驗證：不是對外入口，因為…」（PR #47 審查）
 const IDENTITY_WORDS = /(^|[/_.\-[\]()])(auth\d*|authn|authz|authentication|authorization|nextauth|login|sign[-_]?in|oauth2?|oidc|sso|jwt|passport|sessions?|web-?hooks?|billing|payments?|subscriptions?|checkout)([/_.\-[\]()]|$)/;
 /** 路徑是不是登入、webhook、付款相關：camelCase / PascalCase 先拆成 - 分隔（AuthController、useAuth、stripeWebhook、LoginPage，PR #41 審查） */
 // 縮寫開頭的也拆（JWTAuthGuard → JWT-Auth-Guard、SSOLogin → SSO-Login）；auth 後面可以接數字（auth0、Auth0Provider）

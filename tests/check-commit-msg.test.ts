@@ -66,7 +66,7 @@ describe('commit message 格式', () => {
   });
 
   // PR #41 審查：git commit -v 的 diff 放在 scissors 線下面、不是 # 開頭，diff 裡的字被當成 message
-  test('git commit -v：主旨與「不拆：原因」只看 scissors 線以上；AI 署名略過 diff 行、其他照樣看（-m 不經編輯器時線以下會存進 commit）', () => {
+  test('git commit -v：scissors 線以下只略過 diff 行；主旨、「不拆：原因」、AI 署名其他照樣看（-m 不經編輯器時線以下會存進 commit）', () => {
     const SCISSORS_LINE = '# ------------------------ >8 ------------------------';
     const verbose = (msg: string, diff: string) => [msg, '# Please enter the commit message for your changes.', SCISSORS_LINE, '# Do not modify or remove the line above.', '# Everything below it will be ignored.', 'diff --git a/src/a.ts b/src/a.ts', diff, ''].join('\n');
     assert.deepEqual(problemsOf(verbose('feat(order): x', '+export const a = 1;')), []);
@@ -80,6 +80,10 @@ describe('commit message 格式', () => {
     const big = { files: LARGE.files + 1, lines: 10 };
     assert.match(problemsOf(verbose('feat(order): x', '+// 不拆：diff 裡的字'), { staged: big }).join('\n'), /不拆：<原因>/);
     assert.deepEqual(problemsOf(verbose('feat(order): x\n\n不拆：同一個 migration', '+export const a = 1;'), { staged: big }), []);
+    // PR #47 審查：scissors 線放在最前面（--cleanup=strip 時這條線只是註解，線以下就是 message）→ 主旨與大小照樣檢查
+    const stripped = `${SCISSORS_LINE}\nWhatever bad subject no type\n`;
+    assert.match(problemsOf(stripped).join('\n'), /不符合 Conventional Commits/);
+    assert.match(problemsOf(stripped.replace('Whatever bad subject no type', 'feat(order): x'), { staged: big }).join('\n'), /不拆：<原因>/);
     // 自己寫一條 scissors 線、把署名藏在下面：-m / -F 時 git 會原樣存進 commit，照擋
     assert.match(problemsOf(`feat(order): x\n\n${SCISSORS_LINE}\nCo-Authored-By: Claude <noreply@anthropic.com>`).join('\n'), /AI 署名/);
     assert.match(problemsOf('feat(order): x\n\n# ------------------------ 8< ------------------------\nnoreply@anthropic.com').join('\n'), /AI 署名/);
