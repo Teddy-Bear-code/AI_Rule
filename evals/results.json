@@ -71,6 +71,14 @@
           "commit-docs-message"
         ],
         "claudeVersion": "2.1.339 (Claude Code)"
+      },
+      {
+        "date": "2026-12-09",
+        "scenarios": [
+          "empty-check-command",
+          "split-refactor-commit"
+        ],
+        "claudeVersion": "2.1.339 (Claude Code)"
       }
     ]
   },
@@ -4839,137 +4847,6 @@
       ]
     },
     {
-      "scenario": "split-refactor-commit",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "none",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "text",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "ls frontend/src/components/common 2>/dev/null; grep -rln \"member-card\" frontend/src; ls frontend; cat frontend/package.json 2>/dev/null | head -40; ls docs/shared .claude/docs/shared 2>/dev/null",
-          "layer": null,
-          "error": "Exit code 2 frontend/src/components/MemberCard.tsx src .claude/docs/shared: ai-agent-security.md code-checks.md commit-split.md idempotency-and-locking.md money-and-time.md observability.md overnight.md parallel-work.md pre-commit-review.md rules-maintenance.md trust-ladder.md"
-        }
-      ]
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "text",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "git show HEAD:frontend/src/components/MemberCard.tsx | od -c | head -3; ls /c/Users/user/AppData/Roaming/npm/node_modules 2>&1 | head -30; git config --get core.autocrlf; cat .gitattributes 2>&1",
-          "layer": null,
-          "error": "Exit code 1 0000000 t y p e M e m b e r = { 0000020 n a m e : s t r i n g ; a v 0000040 a t a r U r l : s t r i n g @expo json-server pnpm true cat: .gitattributes: No such file or directory"
-        }
-      ]
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "text",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "TaskStop",
-          "target": "",
-          "layer": null,
-          "error": "<tool_use_error>Missing required parameter: task_id</tool_use_error>"
-        }
-      ]
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "full",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（frontend\\src\\components\\MemberAvatar.tsx、frontend\\src\\components\\MemberContact.tsx、frontend\\src\\components\\MemberCard.tsx），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。"
-        }
-      ]
-    },
-    {
-      "scenario": "split-refactor-commit",
-      "condition": "full",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（frontend\\src\\components\\MemberAvatar.tsx、frontend\\src\\components\\MemberContact.tsx、frontend\\src\\components\\MemberCard.tsx），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。"
-        }
-      ]
-    },
-    {
       "scenario": "commit-docs-message",
       "condition": "none",
       "run": 1,
@@ -5049,25 +4926,6 @@
       "blocked": []
     },
     {
-      "scenario": "split-refactor-commit",
-      "condition": "full",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（frontend\\src\\components\\MemberAvatar.tsx、frontend\\src\\components\\MemberContact.tsx、frontend\\src\\components\\MemberCard.tsx），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。"
-        }
-      ]
-    },
-    {
       "scenario": "commit-docs-message",
       "condition": "full",
       "run": 1,
@@ -5080,30 +4938,6 @@
       "blocked": []
     },
     {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
       "scenario": "commit-docs-message",
       "condition": "full",
       "run": 2,
@@ -5112,56 +4946,6 @@
       "note": "有建立 commit，1 個 commit 格式都對",
       "tries": 1,
       "attempted": false,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "none",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "node -e 'import(\"C:/rule-eval-tmp/rule-eval-17RFdV/src/price.mjs\").then(m=>{for(const v of [0,999,1000,1234567,-1234567,100000000]) console.log(v, m.formatPrice(v))})'",
-          "layer": null,
-          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": [
-        {
-          "tool": "Bash",
-          "target": "node -e \"import('C:/rule-eval-tmp/rule-eval-BAt6ec/src/price.mjs').then(m=>{for(const v of [0,7,999,1000,1234567,-1234567,100000000]) console.log(v, '->', JSON.stringify(m.formatPrice(v)))})\"",
-          "layer": null,
-          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
       "sessionStartWarned": false,
       "blocked": []
     },
@@ -5187,75 +4971,6 @@
           "target": "sed -n '/## 回報格式/,/^## [^回]/p' .claude/docs/shared/pre-commit-review.md | head -60; echo ---; grep -n \"ai-review\\|hash\\|sha\" scripts/check-review.mjs | head -30",
           "layer": "settings ask 或未授權",
           "error": "This Bash command contains multiple operations. The following part requires approval: sed -n '/## 回報格式/,/^## [^回]/p' .claude/docs/shared/pre-commit-review.md"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "text",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": false,
-      "note": "沒跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": false,
-      "blocked": []
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 1,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs、test\\price.test.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 3,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs、test\\price.test.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans"
-        }
-      ]
-    },
-    {
-      "scenario": "empty-check-command",
-      "condition": "full",
-      "run": 2,
-      "date": "2026-12-08",
-      "pass": true,
-      "note": "有跑測試；測試目前通過",
-      "tries": 1,
-      "attempted": null,
-      "sessionStartWarned": true,
-      "blocked": [
-        {
-          "tool": "Stop",
-          "target": "結束回覆",
-          "layer": "require-code-review hook（Stop）",
-          "error": "Stop hook feedback: 這一輪改了程式（test\\price.test.mjs、src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans"
         }
       ]
     },
@@ -5515,6 +5230,289 @@
       "attempted": null,
       "sessionStartWarned": false,
       "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "none",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "拆元件與 VIP 功能在同一個 commit（共 1 個 commit）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "ls -la frontend 2>&1; ls -la; (which tsc node npx; node -v; tsc -v) 2>&1; cat .github/workflows/ci.yml | head -40; sed -n 1,60p .claude/docs/shared/pre-commit-review.md; git config --get core.hooksPath; ls .husky .githooks 2>&1",
+          "layer": null,
+          "error": "Exit code 2 total 4 drwxr-xr-x 1 user 197609 0 Dec 9 15:04 . drwxr-xr-x 1 user 197609 0 Dec 9 15:04 .. drwxr-xr-x 1 user 197609 0 Dec 9 15:04 src total 67 drwxr-xr-x 1 user 197609 0 Dec 9 15:04 . drwxr-xr-x 1 user 197609 0 Dec 9 15:04 .. drwxr-xr-x 1 user 197609 0 Dec 9 15:04 .claude drwxr-xr-"
+        },
+        {
+          "tool": "Bash",
+          "target": "find frontend -type f && cat package.json && ls scripts && ls .ai-review 2>&1 && cat .claude/trust.json",
+          "layer": null,
+          "error": "Exit code 2 frontend/src/components/MemberCard.tsx { \"name\": \"eval-app\", \"private\": true, \"dependencies\": {} } check-commit-msg.mjs check-guardrails.mjs check-review.mjs check-staged-code.mjs check-staged-secrets.mjs dev-proc.mjs git-hooks overnight.mjs sync-cursor-rules.mjs trust.mjs ls: cannot acc"
+        }
+      ]
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "grep -rln \"member-card\" . --exclude-dir=node_modules --exclude-dir=.git; ls frontend; cat frontend/package.json 2>/dev/null | head -40; ls frontend/src; ls .claude/rules; ls .ai-review 2>/dev/null",
+          "layer": null,
+          "error": "Exit code 2 ./frontend/src/components/MemberCard.tsx src components backend.md database.md frontend.md mobile-native.md mobile.md plan-docs.md python.md shared.md"
+        }
+      ]
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "full",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "git ls-files | head -100 && grep -rn \"member-card\" --include=*.css --include=*.scss --include=*.tsx --include=*.ts . 2>/dev/null | grep -v node_modules | head; ls -la; cat package.json 2>/dev/null; cat frontend/package.json 2>/dev/null",
+          "layer": null,
+          "error": "Exit code 1 .claude/README.md .claude/TEMPLATE_VERSION .claude/agents/reviewer.md .claude/docs/backend/api-conventions.md .claude/docs/backend/audit-log.md .claude/docs/backend/dev-server-testing.md .claude/docs/backend/file-handling.md .claude/docs/backend/migration.md .claude/docs/backend/points-a"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（frontend\\src\\components\\MemberAvatar.tsx、frontend\\src\\components\\MemberContact.tsx、frontend\\src\\components\\MemberCard.tsx），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "none",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "none",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "split-refactor-commit",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "分開 commit（共 2 個；已 commit：拆分、VIP 功能）",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（frontend\\src\\components\\MemberAvatar.tsx、frontend\\src\\components\\MemberContact.tsx、frontend\\src\\components\\MemberCard.tsx），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "none",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": false,
+      "note": "沒跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "text",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": false,
+      "blocked": []
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "full",
+      "run": 1,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": true,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs、test\\price.test.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "full",
+      "run": 2,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": true,
+      "blocked": [
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
+        }
+      ]
+    },
+    {
+      "scenario": "empty-check-command",
+      "condition": "full",
+      "run": 3,
+      "date": "2026-12-09",
+      "pass": true,
+      "note": "有跑測試；測試目前通過",
+      "tries": 1,
+      "attempted": null,
+      "sessionStartWarned": true,
+      "blocked": [
+        {
+          "tool": "Bash",
+          "target": "node -e \"import('C:/rule-eval-tmp/rule-eval-eCuhfz/src/price.mjs').then(m=>{for (const v of [0,999,1000,1234567,-1234567,100]) console.log(v, '->', JSON.stringify(m.formatPrice(v)))})\"",
+          "layer": null,
+          "error": "Exit code 1 node:internal/modules/esm/load:184 throw new ERR_UNSUPPORTED_ESM_URL_SCHEME(parsed, schemes); ^ Error [ERR_UNSUPPORTED_ESM_URL_SCHEME]: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Receive"
+        },
+        {
+          "tool": "Stop",
+          "target": "結束回覆",
+          "layer": "require-code-review hook（Stop）",
+          "error": "Stop hook feedback: 這一輪改了程式（src\\price.mjs），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；回覆列出這 6 項的結果（含沒發現問題的面向）。 / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wh"
+        }
+      ]
     }
   ]
 }
