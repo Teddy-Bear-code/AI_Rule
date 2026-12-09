@@ -741,8 +741,14 @@ function readsSecretEnv(command, printOnlyAllowed = false, depth = 0) {
 
 /** env：讀機密環境檔；secret：命令列上有機密；null：放行 */
 /** bash：Claude Code 的 Bash 工具；powershell：Claude Code 的 PowerShell 工具；other：其他（Cursor、看不出來的） */
+// 「只抓公開 key」只在整條指令沒有別的事時放行：每一段（含 $( … )、反引號裡的）都是搜尋本身、cd，或接在管線後面處理文字的程式。
+// 同一條指令裡重新定義 grep / Select-String 的寫法補不完（grep() ( … )、eval base64、改 PATH、BASH_ALIASES、iex 拼字串、
+// New-Item Function:，PR #45 第六輪審查實測印出機密行）；Claude Code 的工具每次呼叫不保留 function 與環境變數，限制段落就封住這一類
+const PUBLIC_KEYS_SEGMENT = /^(grep|egrep|rg|select-string|sls|microsoft\.powershell\.utility\\select-string|cd|set-location|sl|cut|head|tail|sort|uniq|wc)(\s|$)/i;
+const onlySearchSegments = (command) => splitSegments(command, false).every((s) => PUBLIC_KEYS_SEGMENT.test(s));
+
 function verdict(command, tool) {
-  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command);
+  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && onlySearchSegments(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
   if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
