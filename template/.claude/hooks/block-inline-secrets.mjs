@@ -746,13 +746,14 @@ function readsSecretEnv(command, printOnlyAllowed = false, depth = 0) {
 // New-Item Function:，PR #45 第六輪審查實測印出機密行）；Claude Code 的工具每次呼叫不保留 function 與環境變數，限制段落就封住這一類
 const PUBLIC_KEYS_SEGMENT = /^(grep|egrep|rg|select-string|sls|microsoft\.powershell\.utility\\select-string|cd|set-location|sl|cut|head|tail|sort|uniq|wc)(\s|$)/i;
 const onlySearchSegments = (command) => splitSegments(command, false).every((s) => PUBLIC_KEYS_SEGMENT.test(s));
-// splitSegments 和真正的 shell 有出入的字元：bash 的 \' \"（跳脫）與 # 註解、PowerShell 的彎引號與單獨的 CR（都會換段）。
-// 有這些字元時段落可能切錯，cd 那一段可以藏住重新定義 grep 的指令（PR #45 第七輪審查實測），所以不放行。
-// PowerShell 的反斜線不是跳脫字元（backend\.env 照樣放行）；Cursor 看不出是哪種 shell，照 bash
-const splitUnsure = (command, tool) => (tool === 'powershell' ? /[#\r]|[^\x20-\x7e\n]/ : /[\\#\r]|[^\x20-\x7e\n]/).test(command);
+// 整條指令只能有這些字元：英數、_、空白、換行與 . / : = , ' " ^ ( ) | & ; -（PowerShell 另加 \，它不是跳脫字元：backend\.env 照樣放行）。
+// 逐一補漏洞補不完：splitSegments 和 shell 有出入的 \' # 彎引號 CR 讓 cd 那一段藏住指令（第七輪）、
+// cd 的參數用 ${BASH_CMDS[grep]:=…}、{ script block } 改掉 grep（第八輪），PR #45 審查都實測印出機密行。
+// 沒有 $ { } @ ` [ ] * ? # < > 就不能展開、執行或轉向，段落也不會切錯；Cursor 看不出是哪種 shell，照 bash
+const PUBLIC_KEYS_CHARS = (tool) => (tool === 'powershell' ? /^[A-Za-z0-9_ \n./:=,'"^()|&;\\-]*$/ : /^[A-Za-z0-9_ \n./:=,'"^()|&;-]*$/);
 
 function verdict(command, tool) {
-  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && !splitUnsure(command, tool) && onlySearchSegments(command);
+  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && PUBLIC_KEYS_CHARS(tool).test(command) && onlySearchSegments(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
   if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
