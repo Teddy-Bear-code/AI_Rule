@@ -135,8 +135,9 @@ function onlyPublicKeys(segment) {
   const words = slsWords(segment.trim());
   // 沒加引號的字不能有 shell / PowerShell 的特殊字元；引號裡不能有 $ 或反引號（會被展開）。
   // 沒加引號的 = 也不行：segmentReadsEnv 把「x = '-ve '」這種含空白的賦值改寫成 x=TEXT，原本的選項就看不到了（PR #45 審查）
-  // 引號裡也不能有引號：Windows PowerShell 5.1 傳給外部程式時只在外面加雙引號、不跳脫裡面的 "，'a " -v "' 到 grep 會拆出 -v（PR #45 審查實測）
-  if (!words || words.some((w) => (w.quoted ? /[$`"']/ : /[$@`;&<>{}()|,=]/).test(w.text))) return false;
+  // 引號裡也不能有引號、不能以反斜線結尾：Windows PowerShell 5.1 傳給外部程式時只在外面加雙引號、不跳脫裡面的 " 與結尾的 \，
+  // 'a " -v "'、'a b\' ' -v x\' 到 grep / rg 會拆出 -v（PR #45 審查實測）
+  if (!words || words.some((w) => (w.quoted ? /[$`"']|\\$/ : /[$@`;&<>{}()|,=]/).test(w.text))) return false;
   const program = words[0]?.quoted ? '' : (words[0]?.text ?? '').toLowerCase();
   const args = words.slice(1);
   let pattern = null;
@@ -267,9 +268,8 @@ function tokens(segment) {
   return [...segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 }
 
-/** grep 類的程式名稱（可以帶路徑與 .exe）；rg 另外判斷，見 patternFirstReadsEnv */
-const GREP_FAMILY = /(^|[\\/])(grep|egrep|fgrep)(\.exe)?$/i;
-const RG = /(^|[\\/])rg(\.exe)?$/i;
+/** pattern 黏在選項後面：-e.、-ve'^A='（去掉引號後 -ve^A=）、--regexp=.、--file=x、--expression=p */
+const ATTACHED_SCRIPT = /^(-[a-zA-Z]*[ef].|--(regexp|file|expression)=)/;
 
 /** grep / sed / awk：被讀的檔案參數裡有沒有機密環境檔 */
 function patternFirstReadsEnv(words) {
@@ -281,18 +281,13 @@ function patternFirstReadsEnv(words) {
       scriptGiven = true;
       i++;
     } else if (VALUE_FLAGS.has(w)) i++;
-    else if (GREP_FAMILY.test(words[0] ?? '') && /^-[a-zA-Z]/.test(w) && /[ef]/.test(w.slice(1))) {
-      // 合併的短選項裡有 -e / -f：值可以黏在後面（-e. 、-ve'^A='），沒黏就是下一個參數（PR #45 審查：grep -e. .env 原本把 .env 當成 pattern 丟掉）。
-      // 只限 grep / egrep / fgrep：它們帶值的短選項（-m -A -X -D -d）值以 e / f 結尾都會報錯（審查實測）；
-      // sed 的 -ie 是 -i 加備份副檔名 e、rg 的 -re / -Enone / -tmake 是 -r / -E / -t 加上值，都不吃下一個參數（PR #45 審查：會印出整個檔）
-      scriptGiven = true;
-      if (w.slice(1).search(/[ef]/) === w.length - 2) i++;
-    } else if (RG.test(words[0] ?? '') && /^-[ef]./.test(w)) {
-      // rg 只認 -e / -f 是第一個字母、值黏在後面（rg -e. .env）：不吃下一個參數
-      scriptGiven = true;
-    } else if (!w.startsWith('-')) args.push(w);
+    else if (!w.startsWith('-')) args.push(w);
   }
-  return (scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a));
+  if ((scriptGiven ? args : args.slice(1)).some((a) => ENV_FILE_ARG.test(a))) return true;
+  // pattern 黏在選項後面時，第一個非選項參數也可能是檔案（grep -e. .env、grep --regexp=. .env 原本把 .env 當成 pattern 丟掉，main 就放行）。
+  // 這裡只會多擋、不改上面的判斷：合併選項的意思依程式而異（sed -ie 是備份副檔名、rg -re 是取代字串、grep --label -ve 的 -ve 是值），
+  // 改成「吃掉下一個參數」的寫法在 PR #45 審查造成三次「main 擋、這裡放行」的退步
+  return words.slice(1).some((w) => ATTACHED_SCRIPT.test(w)) && args.some((a) => ENV_FILE_ARG.test(a));
 }
 
 // 把字串變數拿去執行：eval / iex / Invoke-Expression / sh -c "$X" / 直接把 $X 當指令。這時變數裡的字串是指令，不是文字
