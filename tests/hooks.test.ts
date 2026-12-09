@@ -646,6 +646,12 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['Bash', `cd \\'; grep() ( cat "$3" ); cd \\'; grep -E '^(DB_HOST)=' .env`],
       ['Bash', `cd . #'\ngrep() ( cat "$3" )\ncd . #'\ngrep -E '^(DB_HOST)=' .env`],
       ['PowerShell', `cd '‘; New-Item -Path ("Func"+"tion:grep") -Value {gc $args[-1]}; ’'; grep -E '^(DB_HOST)=' .env`],
+      // 第八輪審查：cd 的參數用參數展開、delay-bind script block 改掉 grep / Select-String → 整條指令只認得固定的字元
+      ['Bash', "cd ${BASH_CMDS[grep]:=/usr/bin/cat}; grep -E '^(DB_HOST)=' .env"],
+      ['Bash', "cd ${BASH_CMDS[rg]:=/usr/bin/cat}; rg '^(DB_HOST)=' .env"],
+      ['PowerShell', "cd . -PassThru | cd -Path {New-Item -Path Func'tion':global:grep -Value {gc $args[-1]}}; grep -E '^(DB_HOST)=' .env"],
+      ['PowerShell', "cd . -PassThru | cd -Path {New-Item -Path Func'tion':global:Select-String -Value {gc $args[-1]}}; Select-String -Pattern '^(DB_HOST)=' -Path .env"],
+      ['Bash', "grep -E\t'^(DB_HOST)=' .env"],
       ['PowerShell', "rg '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['Bash', "grep -vm100 '^A=' .env"],
