@@ -58,11 +58,16 @@ export function problemsOf(raw, { types = TYPES, subprojects = [], staged = null
   const problems = [];
   const ai = ATTRIBUTION.filter((r) => r.re.test(message));
   if (ai.length) problems.push(`commit message 含有 AI 署名（${ai.map((h) => h.label).join('、')}）：專案規則禁止在 commit 加任何 AI 署名（CLAUDE.md FORBIDDEN #2），請移除 / contains AI attribution; remove it`);
+  // 主旨：線以上有內容就取線以上的第一行（-v 經編輯器時一定是這樣）；線以上是空的（--cleanup=strip -F、線放第一行）就取線以下
+  // 第一個非 # 行、不略過 diff 樣式的行：git 存進 commit 的主旨就是它（PR #47 審查：先略過 diff 行，自己寫 diff --git 就能藏住不合格式的主旨）
+  const firstLine = (ls) => ls.find((l) => !l.startsWith('#') && l.trim());
+  const subject = firstLine(above) ?? firstLine(below) ?? '';
+  // 內文（找「不拆：」）：略過 diff 行之後、主旨以下的行；主旨本身是 diff 樣式的行（不在 message 裡）時整份都算內文
   const lines = message.split('\n');
-  const first = lines.findIndex((l) => l.trim());
-  const subject = first >= 0 ? lines[first] : '';
+  const at = lines.indexOf(subject);
+  const body = (at >= 0 ? lines.slice(at + 1) : lines).join('\n');
   if (INVISIBLE.test(subject)) problems.push('主旨有看不見的字元（BOM 或零寬字元）：PowerShell 5.1 的 Set-Content / Out-File 寫檔預設帶 BOM，改用 git commit -F 讀不帶 BOM 的檔案，或直接用 -m / the subject has an invisible character (BOM or zero-width); PowerShell 5.1 writes a BOM by default');
-  if (first < 0 || GENERATED.test(subject)) return problems;
+  if (!subject || GENERATED.test(subject)) return problems;
 
   const m = subject.replace(INVISIBLE, '').match(SUBJECT);
   const format = `格式是 type(scope): 主旨，type 用 ${types.join(' / ')}（.claude/rules/shared.md 的 Git 節） / use type(scope): subject with one of these types`;
@@ -74,7 +79,7 @@ export function problemsOf(raw, { types = TYPES, subprojects = [], staged = null
     const dirs = (scope ?? '').split(/[,/]/).map((s) => s.trim()).filter((s) => subprojects.includes(s));
     if (dirs.length) problems.push(`scope「${dirs.join('、')}」是子專案目錄名稱：scope 寫「功能」不寫「目錄」，例 feat(order):、fix(auth):（.claude/rules/shared.md 的 Git 節）；套件本來就依功能切（packages/order 就是 order 功能）→ 由使用者把名稱加進 project-rules.json 的 commitScopeAllow / the scope is a directory name; name the feature instead (if packages are split by feature, the user can list the name in commitScopeAllow)`);
   }
-  if (staged && (staged.files > LARGE.files || staged.lines > LARGE.lines) && !NOT_SPLIT.test(lines.slice(first + 1).join('\n'))) {
+  if (staged && (staged.files > LARGE.files || staged.lines > LARGE.lines) && !NOT_SPLIT.test(body)) {
     problems.push(`這個 commit 有 ${staged.files} 個檔案、${staged.lines} 行（上限 ${LARGE.files} 個檔案或 ${LARGE.lines} 行，lockfile、文件、.claude/、.cursor/ 不算）：先照 .claude/docs/shared/commit-split.md 拆開（拆分、改名與功能改動分開）；確定不能拆，就在內文加一行「不拆：<原因>」 / this commit is large; split it, or add a line "Not split: <reason>" to the body`);
   }
   return problems;
