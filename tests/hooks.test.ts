@@ -652,6 +652,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       ['PowerShell', "cd . -PassThru | cd -Path {New-Item -Path Func'tion':global:grep -Value {gc $args[-1]}}; grep -E '^(DB_HOST)=' .env"],
       ['PowerShell', "cd . -PassThru | cd -Path {New-Item -Path Func'tion':global:Select-String -Value {gc $args[-1]}}; Select-String -Pattern '^(DB_HOST)=' -Path .env"],
       ['Bash', "grep -E\t'^(DB_HOST)=' .env"],
+      // 第九輪審查：PowerShell 先執行引號外的 ( … )，結果當成 grep 的參數 → ( ) 只能在引號裡
+      ['PowerShell', "grep -E '^(DB_HOST)=' .env (sort -InputObject '-v')"],
+      ['PowerShell', "rg -n '^(DB_HOST)=' .env (sort -InputObject '--passthru')"],
+      ['Bash', "(cd backend && grep -E '^(DB_HOST)=' .env)"],
       ['PowerShell', "rg '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['PowerShell', "grep -E '^(DB_HOST)=' 'a b\\' ' -v x\\' .env"],
       ['Bash', "grep -vm100 '^A=' .env"],
