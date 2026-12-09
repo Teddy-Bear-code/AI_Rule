@@ -125,7 +125,8 @@ const PUBLIC_KEY_PATTERN = /^\^(?:([A-Z0-9_]+)|\(([A-Z0-9_|]+)\))=$/i;
 const GREP_SAFE_FLAG = /^(-[EnHhrRiwxsc]+|--(extended-regexp|line-number|with-filename|no-filename|recursive|ignore-case|word-regexp|line-regexp|no-messages|count))$/;
 // rg 的短選項意思不同：-r 是取代（吃下一個參數當值：rg -r '^(A)=' '^' .env 會印出每一行）、-E 是編碼、-h 是說明，所以另列
 const RG_SAFE_FLAG = /^(-[nHiwxsc]+|--(line-number|with-filename|no-filename|ignore-case|case-sensitive|word-regexp|line-regexp|no-messages|count))$/;
-const PUBLIC_KEYS_UNSAFE = /PSDefaultParameterValues|GREP_OPTIONS|RIPGREP_CONFIG_PATH|\b(set-alias|new-alias|sal|nal|set-item|function|filter|alias|hash)\b|alias:|\w\s*\(\s*\)\s*\{/i;
+// --env-file：segmentReadsEnv 先把它連同後面一個字刪掉（x--env-file -v 會刪成 x，-v 就看不到，PR #45 第五輪審查實測）
+const PUBLIC_KEYS_UNSAFE = /PSDefaultParameterValues|GREP_OPTIONS|RIPGREP_CONFIG_PATH|--env-file|\b(set-alias|new-alias|sal|nal|set-item|function|filter|alias|hash)\b|alias:|\w\s*\(\s*\)\s*\{/i;
 // readsSecretEnv 依整條指令設定（PUBLIC_KEYS_UNSAFE）；hook 每次只判斷一條指令
 let publicKeysAllowed = true;
 
@@ -145,8 +146,10 @@ function onlyPublicKeys(segment) {
   if (['grep', 'egrep', 'rg'].includes(program)) {
     for (const w of args) {
       // GNU grep / rg 在 pattern、檔案後面的選項照樣生效：加引號的 '-v'、跳脫的 \-v、萬用字元展開成名叫 -v 的檔案（grep '^A=' * .env）
-      // 都會變成選項，一律不放行（PR #45 審查，假資料實測印出其他所有的行）
-      if (w.quoted ? w.text.startsWith('-') : /[\\*?[]/.test(w.text)) return false;
+      // 都會變成選項，一律不放行（PR #45 審查，假資料實測印出其他所有的行）。
+      // 引號裡的 { } , @ * ? [ \ 也不行：PowerShell 5.1 把沒有空白的參數原樣交給 Git 附的 MSYS grep，它自己會做大括號展開（'{-v,x}' → -v x）、
+      // 讀 @檔案 當參數（PR #45 第五輪審查實測印出機密行）
+      if (w.quoted ? w.text.startsWith('-') || /[{},@*?[\\]/.test(w.text) : /[\\*?[]/.test(w.text)) return false;
       if (!w.quoted && w.text.startsWith('-')) {
         if (!(program === 'rg' ? RG_SAFE_FLAG : GREP_SAFE_FLAG).test(w.text)) return false;
       } else if (pattern === null) pattern = w.text;
