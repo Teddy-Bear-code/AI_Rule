@@ -85,9 +85,14 @@ describe('commit message 格式', () => {
     assert.match(problemsOf(stripped).join('\n'), /不符合 Conventional Commits/);
     assert.match(problemsOf(stripped.replace('Whatever bad subject no type', 'feat(order): x'), { staged: big }).join('\n'), /不拆：<原因>/);
     // PR #47 第二輪審查：線以上是空的時，主旨是線以下第一個非 # 行，diff 樣式的行也算（git 存進 commit 的主旨就是它）
-    assert.match(problemsOf(`${SCISSORS_LINE}\ndiff --git a b\nfeat(x): ok\n`).join('\n'), /不符合 Conventional Commits：diff --git a b/);
-    assert.match(problemsOf(`${SCISSORS_LINE}\n+ bad subject here\nfeat(x): ok\ndiff --git a b\n`).join('\n'), /不符合 Conventional Commits：\+ bad subject here/);
-    assert.deepEqual(problemsOf(`${SCISSORS_LINE}\nfeat(x): ok\n\n不拆：同一個 migration\ndiff --git a b\n`, { staged: big }), []);
+    assert.match(problemsOf(`${SCISSORS_LINE}\nfeat(x) bad\n`).join('\n'), /不符合 Conventional Commits：feat\(x\) bad/);
+    // 線以下有 diff --git（-v 在編輯器留空、或 --cleanup=strip -F 自己寫的）→ 擋，訊息是「線以上沒有主旨」，不拿 diff 行當主旨
+    for (const raw of [`${SCISSORS_LINE}\ndiff --git a b\nfeat(x): ok\n`, `${SCISSORS_LINE}\n+ bad subject here\nfeat(x): ok\ndiff --git a b\n`, verbose('', '+export const a = 1;')]) {
+      const p = problemsOf(raw).join('\n');
+      assert.match(p, /scissors 線以上沒有主旨/, raw);
+      assert.doesNotMatch(p, /不符合 Conventional Commits/, raw);
+    }
+    assert.deepEqual(problemsOf(`${SCISSORS_LINE}\nfeat(x): ok\n\n不拆：同一個 migration\n`, { staged: big }), []);
     // 自己寫一條 scissors 線、把署名藏在下面：-m / -F 時 git 會原樣存進 commit，照擋
     assert.match(problemsOf(`feat(order): x\n\n${SCISSORS_LINE}\nCo-Authored-By: Claude <noreply@anthropic.com>`).join('\n'), /AI 署名/);
     assert.match(problemsOf('feat(order): x\n\n# ------------------------ 8< ------------------------\nnoreply@anthropic.com').join('\n'), /AI 署名/);
