@@ -54,6 +54,9 @@ export function problemsOf(raw: string, { types = TYPES, subprojects = [], stage
   // 線以下就是 message，主旨也要檢查），只略過 -v 產生的 diff 行（+ - 空白開頭、diff --git、@@ 等，線以下有 diff --git 才算）：
   // staged 的程式裡有署名的字樣、diff 裡的「不拆：」不算 message。
   // 已知限制：-m 自己寫 scissors 線與 diff --git，再把署名寫成 diff 樣式的行（+、-、空白開頭等），不擋（git 不會把它當成 trailer）（PR #41、#47 審查）
+  // 已知限制：-m / -F 不經編輯器時 git 不去掉 # 開頭的行（cleanup=whitespace），但這裡一律當註解略過：
+  // git commit -m "#bad subject"、-F 檔案裡的 # Co-Authored-By: … 不擋（PR #47 審查）。hook 看不出這次 commit 有沒有經過編輯器；
+  // 改成檢查 # 行會讓編輯器裡 git 預設的說明註解（# Please enter the commit message…）被當成內容
   const all = raw.replace(/\r\n/g, '\n').split('\n');
   const cut = all.findIndex((line) => SCISSORS.test(line));
   const above = cut >= 0 ? all.slice(0, cut) : all;
