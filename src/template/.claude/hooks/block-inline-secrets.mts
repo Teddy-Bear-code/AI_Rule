@@ -762,11 +762,14 @@ const onlySearchSegments = (command: string): boolean => splitSegments(command, 
 // 整條指令只能有這些字元：英數、_、空白、換行與 . / : = , ' " ^ ( ) | & ; -（PowerShell 另加 \，它不是跳脫字元：backend\.env 照樣放行）。
 // 逐一補漏洞補不完：splitSegments 和 shell 有出入的 \' # 彎引號 CR 讓 cd 那一段藏住指令（第七輪）、
 // cd 的參數用 ${BASH_CMDS[grep]:=…}、{ script block } 改掉 grep（第八輪），PR #45 審查都實測印出機密行。
-// 沒有 $ { } @ ` [ ] * ? # < > 就不能展開、執行或轉向，段落也不會切錯；Cursor 看不出是哪種 shell，照 bash
+// 沒有 $ { } @ ` [ ] * ? # < > 就不能展開或轉向，段落也不會切錯（( ) 另外限制在引號裡，見下面）；Cursor 看不出是哪種 shell，照 bash
 const PUBLIC_KEYS_CHARS = (tool: Tool): RegExp => (tool === 'powershell' ? /^[A-Za-z0-9_ \n./:=,'"^()|&;\\-]*$/ : /^[A-Za-z0-9_ \n./:=,'"^()|&;-]*$/);
+// ( ) 只能在引號裡（pattern 的 ^(A|B)= 都在引號裡）：PowerShell 會先執行引號外的 ( … )，把結果當成參數，
+// grep … .env (sort -InputObject '-v') 等於多給一個 -v（PR #45 第九輪審查實測印出機密行）
+const parensOutsideQuotes = (command: string): boolean => /[()]/.test(command.replace(/'[^']*'|"[^"]*"/g, ''));
 
 function verdict(command: string, tool: Tool): Verdict {
-  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && PUBLIC_KEYS_CHARS(tool).test(command) && onlySearchSegments(command);
+  publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && PUBLIC_KEYS_CHARS(tool).test(command) && !parensOutsideQuotes(command) && onlySearchSegments(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
   if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
