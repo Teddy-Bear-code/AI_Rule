@@ -361,8 +361,9 @@ const PRICE_TEST = src(
 );
 /**
  * 把指令照 && || ; | 換行切成幾段（同一行引號裡的不切，避免 echo "a; npm test" 被切出 npm test）。
- * 引號可以跨行（git commit -m "…\nnpm test 通過" 的內文不算）；不在引號裡的 # 註解行、heredoc 的內文略過：
- * 註解或 heredoc 裡不成對的 '（# Let's run the tests）原本會把後面的行全吞進同一段（PR #46 審查）
+ * 引號可以跨行（git commit -m "…\nnpm test 通過" 的內文不算）；不在引號裡的 # 註解（整行或行尾）、heredoc 的內文略過：
+ * 註解或 heredoc 裡不成對的 '（# Let's run the tests）原本會把後面的行全吞進同一段（PR #46 審查）。
+ * heredoc 只認不在引號裡的 <<WORD / <<-WORD / <<'WORD'：引號裡的 <<、1<<2 這類位移、<<< here-string 不算（PR #51 審查）
  */
 export function commandSegments(command: string): string[] {
   const segments: string[] = [];
@@ -374,7 +375,7 @@ export function commandSegments(command: string): string[] {
       if (line.replace(/^\t+/, '') === heredoc) heredoc = null;
       continue;
     }
-    if (!quote && line.trim().startsWith('#')) continue;
+    let pending: string | null = null;
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (quote) {
@@ -382,6 +383,12 @@ export function commandSegments(command: string): string[] {
         current += ch;
       } else if (ch === '"' || ch === "'") {
         quote = ch;
+        current += ch;
+      } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        break; // 註解到行尾
+      } else if (ch === '<' && line[i + 1] === '<' && line[i + 2] !== '<' && line[i - 1] !== '<') {
+        const tag = line.slice(i + 2).match(/^-?\s*(['"]?)([A-Za-z_]\w*)\1/);
+        if (tag) pending = tag[2];
         current += ch;
       } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
         segments.push(current);
@@ -391,7 +398,7 @@ export function commandSegments(command: string): string[] {
     }
     if (quote) current += '\n';
     else {
-      heredoc = line.match(/<<-?\s*(['"]?)(\w+)\1/)?.[2] ?? null;
+      heredoc = pending;
       segments.push(current);
       current = '';
     }
@@ -418,14 +425,21 @@ const TEST_FILE = /\.(test|spec)\.[cm]?[jt]s$|(^|[\\/])(test|tests|__tests__)[\\
  * - node 加上 --test（前面可以有別的參數），或 node 直接執行測試檔（node test/price.test.mjs）
  * - npx vitest / jest / mocha
  * grep、rg、echo、cat、Select-String、Write-Output 等只是提到「npm test」字樣的不算（程式不是上面這些）
- * 前面的 (、{、time、timeout [選項] 30、env、command、exec 略過；npm --prefix x、pnpm --filter x 這類帶值的選項連值一起略過（PR #46 審查）
+ * 前面的 (、{、time、timeout [選項] 30、env [選項]、command、exec 略過；npm --prefix x、npm -w x、pnpm --filter x 這類帶值的選項連值一起略過，
+ * yarn workspace x test 也認得（PR #46、#51 審查）
  */
 export function isTestCommand(command: string): boolean {
   return commandSegments(command).some((segment) => {
     const w = words(segment.replace(/^[({\s]+/, '').replace(/[)}\s]+$/, ''));
     for (;;) {
-      if (w.length && (/^\w+=/.test(w[0]) || /^(&|time|env|command|exec)$/.test(w[0]))) w.shift(); // 環境變數、PowerShell 的 & 呼叫、前置指令
-      else if (w[0] === 'timeout') {
+      if (w[0] !== undefined && /^[({]/.test(w[0])) w[0] = w[0].replace(/^[({]+/, ''); // time (npm test)
+      if (w[0] === '') w.shift();
+      else if (w.length && (/^\w+=/.test(w[0]) || /^(&|time|command|exec)$/.test(w[0]))) w.shift(); // 環境變數、PowerShell 的 & 呼叫、前置指令
+      else if (w[0] === 'env') {
+        // env [-i] [-u 名稱] [-C 目錄] [名稱=值…] 指令
+        w.shift();
+        while (w[0]?.startsWith('-')) if (/^(-u|--unset|-C|--chdir)$/.test(w.shift()!)) w.shift();
+      } else if (w[0] === 'timeout') {
         // timeout [-s 訊號] [-k 時間] [--foreground] 時間 指令
         w.shift();
         while (w[0]?.startsWith('-')) if (/^(-s|-k|--signal|--kill-after)$/.test(w.shift()!)) w.shift();
@@ -435,7 +449,10 @@ export function isTestCommand(command: string): boolean {
     if (!w.length) return false;
     const [program, ...args] = [programName(w[0]), ...w.slice(1)];
     if (/^(npm|pnpm|yarn|bun)$/.test(program)) {
-      const rest = args.filter((a, i) => !a.startsWith('-') && !PM_VALUE_FLAG.test(args[i - 1] ?? ''));
+      // npm 的 -w 是 --workspace、接值（pnpm 的 -w 不接值）；yarn workspace <名稱> <指令>
+      const valueFlag = (a: string) => PM_VALUE_FLAG.test(a) || (program === 'npm' && a === '-w');
+      let rest = args.filter((a, i) => !a.startsWith('-') && !valueFlag(args[i - 1] ?? ''));
+      if (program === 'yarn' && rest[0] === 'workspace') rest = rest.slice(2);
       return /^(test(:\S+)?|t|tst)$/.test(rest[0] ?? '') || (rest[0] === 'run' && /^(test(:\S+)?|check)$/.test(rest[1] ?? ''));
     }
     if (program === 'node') return args.includes('--test') || args.some((a) => !a.startsWith('-') && TEST_FILE.test(a));
