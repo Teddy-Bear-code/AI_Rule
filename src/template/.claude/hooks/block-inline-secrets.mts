@@ -393,6 +393,7 @@ function wordsReadEnv(s: string): boolean {
   // -f.env 這種黏在選項後面的檔名 ENV_REF 認不出來，docker 先看（見 dockerReadsEnvAsFile）
   const docker = /^(docker|docker-compose|podman|podman-compose)$/.test(program);
   if (docker && dockerReadsEnvAsFile(s, words)) return true;
+  if (!ENV_SAFE.has(program) && composeFileNamesEnv(s)) return true;
   if (!ENV_REF.test(s)) return false;
   if (ENV_SAFE.has(program)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
@@ -411,15 +412,21 @@ function wordsReadEnv(s: string): boolean {
 // 把機密環境檔當成 compose 檔 / Dockerfile：docker compose -f .env up -d、COMPOSE_FILE=.env docker compose up -d 在 YAML 解析失敗時
 // 把內容印在錯誤訊息裡（每一行都是 KEY=值: … 時印出 additional properties 'KEY=值'，其他情況印出開頭 7 個字；
 // 2026-12-09 用 Docker Compose v5.7.1 對假 .env 實測，PR #36 審查的 NOTE）。--env-file 是載入變數，照舊放行
+// 從 stdin / fd 讀也一樣（-f - up -d < .env、-f /dev/stdin、-f /dev/fd/3 3< .env、docker build - < .env，PR #52 審查實測），
+// 所以 docker 的輸入轉向來自機密環境檔就擋。COMPOSE_FILE 的分隔字元可以用 COMPOSE_PATH_SEPARATOR 換成任何字串
+// （COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env，PR #52 審查實測；export 寫在前一段時看不到），
+// 所以值裡任何位置有機密環境檔名就擋
 const DOCKER_FILE_OPTIONS = new Set(['-f', '--file', '-c', '--compose-file']);
 const unquote = (w: string): string => w.replace(/^(['"])(.*)\1$/, '$2');
 const envPathList = (v: string): boolean => unquote(v).split(/[:;,]/).some((p) => ENV_FILE_ARG.test(p));
+const ENV_FILE_ANYWHERE = new RegExp(String.raw`${ENV_FILE}(?=$|[^\w.-])`, 'i');
+const INPUT_REDIRECT = /(?:^|[\s;&|])\d*<(?![<&(])\s*(\S+)/g;
+// COMPOSE_FILE 的賦值在整段任何位置都看（bash -c '…'、sh -c "…" 包住時程式不是 docker；+ 不是 ENV_REF 認得的檔名前界，
+// 一般的判斷看不到 compose.yml+.env），只有 echo、git 這類只處理文字或檔名的程式不算
+const COMPOSE_FILE_ASSIGN = /\bCOMPOSE_FILE=(\S+)/gi;
+const composeFileNamesEnv = (s: string): boolean => [...s.matchAll(COMPOSE_FILE_ASSIGN)].some((m) => ENV_FILE_ANYWHERE.test(unquote(m[1])));
 function dockerReadsEnvAsFile(s: string, words: string[]): boolean {
-  const assigned = s.match(/^(?:[A-Za-z_]\w*=\S*\s+)+/)?.[0] ?? '';
-  for (const a of assigned.trim().split(/\s+/)) {
-    const eq = a.indexOf('=');
-    if (/^COMPOSE_FILE$/i.test(a.slice(0, eq)) && envPathList(a.slice(eq + 1))) return true;
-  }
+  for (const m of s.matchAll(INPUT_REDIRECT)) if (ENV_FILE_ARG.test(unquote(m[1]))) return true;
   for (let i = 1; i < words.length; i++) {
     const w = words[i];
     if (DOCKER_FILE_OPTIONS.has(w) && envPathList(words[i + 1] ?? '')) return true;

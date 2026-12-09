@@ -50,6 +50,8 @@ const SHELL_READERS = [
   'grep . --label -ve {f}', 'grep -e. {f}', 'grep --regexp=. {f}',
   // PR #36 審查的 NOTE：當成 compose 檔時 YAML 解析錯誤會印出內容
   'docker compose -f {f} up -d', 'docker compose --file={f} down', 'COMPOSE_FILE={f} docker compose up -d',
+  // PR #52 審查：從 stdin 讀、COMPOSE_PATH_SEPARATOR 換分隔字元
+  'docker compose -f - up -d < {f}', 'COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+{f} docker compose up -d',
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */

@@ -301,6 +301,14 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'podman-compose -f .env up',
     'docker stack deploy -c .env app',
     'docker build -f .env .',
+    // PR #52 審查：從 stdin / fd 讀、COMPOSE_PATH_SEPARATOR 換分隔字元
+    'docker compose -f - up -d < .env',
+    'docker compose -f - up -d <.env',
+    'docker compose -f /dev/stdin up -d < ".env"',
+    'docker compose -f /dev/fd/3 up -d 3< .env',
+    'docker build - < .env',
+    'COMPOSE_PATH_SEPARATOR=+ COMPOSE_FILE=compose.yml+.env docker compose up -d',
+    'export COMPOSE_PATH_SEPARATOR=X; COMPOSE_FILE=compose.ymlX.env.local docker compose up -d',
     // PR #36 審查：= 形式繞過「up 一定要 -d、不能 --build」；--env-file 後面的 $F 沒加引號又是空的時，參數往前移（-p run pull 實際執行 run）
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --detach=false',
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d --progress=plain --build=1',
@@ -483,6 +491,8 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'docker compose -f .env.example up -d',
     'docker compose -fcompose.yml up -d',
     'docker compose logs -f web',
+    'docker compose -f - up -d < compose.yml',
+    'COMPOSE_FILE=compose.env.yml docker compose up -d',
     // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
     `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];
