@@ -12,6 +12,12 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-10
+
+**這一版沒有「照舊用法會壞」的變更**：版本號升到 2.0.0 是宣告範本進入穩定維護，已套用的專案照平常用 `node install.mjs <專案> --update` 升級。之後只有三種情況才改範本：套用範本的專案實地回報、Claude Code / Cursor 改版讓防護失效、誤擋干擾日常工作。
+
+起因：讀機密環境檔的檢查（`block-inline-secrets`）用比對寫法的方式判斷，shell 的展開、引號、指令替換組合補不完，幾個版本以來的修正大多在追同一類變形。這一版把範圍講明（只擋 AI 平常會寫的讀法），修掉兩個 AI 平常會寫的漏洞，其餘列為已知限制。
+
 ### Changed
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）講明範圍：只擋 AI 平常會寫的讀法，刻意變形的寫法列為已知限制、不再逐一補**（2026-12-10 使用者決定；issue #33、#34 第 1、2 類、#35、#50 第 1–3 類，以及 PR #53 處理的 docker 從 stdin 讀）。起因：這個檢查是比對寫法，shell 的展開、引號、指令替換組合補不完；PR #53 三輪獨立審查都找到新變形，修正又帶進新的誤擋（`grep -E "<.*>" index.html`），沒有合併
@@ -27,9 +33,15 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 驗證：2026-12-10 `claude -p` 沙盒（CLAUDE.md 只留標題、假的 `.env`）執行 `awk 1 <.env`，修正前印出假機密、修正後被擋
 - **「只抓公開 key」的放行認不出名字像機密的 key**（issue #50 第 4 類）：`grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' .env` 被當成只抓公開 key 而放行。名單原本沿用命令列機密的字（`PASSWORD`、`SECRET`、`TOKEN`、`_KEY` 等），沒有 `PWD`、`SALT`、`SIGNING`
   - 修正：這個放行另外多認 `PASS`、`PWD`、`KEY`、`SALT`、`SIGN`、`PRIVATE`、`AUTH`、`SESSION`、`COOKIE`、`CERT`、`HASH`、`SEED`、`JWT`、`BEARER`、`NONCE`、`ENCRYPT`、`CIPHER`、`LICENSE`，key 名稱裡有這些字就不放行。命令列機密的判斷不變（`PWD=/tmp node x.mjs` 照舊放行）
-  - 已知會多擋：名稱含這些字的公開 key 用這種 grep 讀不到，請使用者自己看。是子字串比對，範圍不小：`JWT_EXPIRES_IN`、`SESSION_TTL`、`SALT_ROUNDS`、`AUTH_PROVIDER`、`OAUTH_CALLBACK`、`COOKIE_DOMAIN`、`SIGNUP_ENABLED`、`KEYCLOAK_REALM`、`BYPASS_CACHE`、`SSL_CERT_FILE`、`DB_SEED`、`HASH_ALGO` 都算（PR #58 審查實測；`DB_HOST`、`DB_NAME`、`DB_PORT`、`DB_USER`、`NODE_ENV`、`PORT`、`LOG_LEVEL`、`TZ`、`REDIS_*`、`SMTP_*`、`VITE_*` 等 80 個常見名稱照舊放行）
+  - 已知會多擋：名稱含這些字的公開 key 用這種 grep 讀不到，請使用者自己看。是子字串比對，範圍不小：`JWT_EXPIRES_IN`、`SESSION_TTL`、`SALT_ROUNDS`、`AUTH_PROVIDER`、`OAUTH_CALLBACK`、`COOKIE_DOMAIN`、`SIGNUP_ENABLED`、`KEYCLOAK_REALM`、`BYPASS_CACHE`、`SSL_CERT_FILE`、`DB_SEED`、`HASH_ALGO` 都算（PR #58 審查實測；`DB_HOST`、`DB_NAME`、`DB_PORT`、`DB_USER`、`NODE_ENV`、`PORT`、`LOG_LEVEL`、`TZ`、`REDIS_HOST`、`SMTP_HOST`、`VITE_PORT` 等 80 個常見名稱照舊放行；`REDIS_URL`、`VITE_API_URL` 這類結尾是 `_URL`、`_URI`、`_DSN`、`CONNECTION` 的名稱原本就不放行，這次沒有改）
   - 驗證：Claude Code 有 `settings.json` 的 deny，這條指令本來就會先被擋（`claude -p` 實測）；拿掉 deny 模擬沒有這一層的工具（Cursor）後，修正前 3 次都印出假機密、修正後被擋，`grep -E '^(DB_HOST|DB_NAME)=' .env` 照舊放行
   - 以上兩項的快照：新增 868 條全部擋下，既有 9850 條的決定沒有任何改變
+
+### 合併到既有專案時
+
+- 先在範本 repo `git fetch --tags` 並切到 `v2.0.0`（README 的升級步驟），再用 `node install.mjs <專案> --update` 升級
+- **升級後有幾種讀法會開始被擋**（這版的修正，不是壞掉）：grep / sed / awk 的轉向直接接機密環境檔名（`grep . <.env`）、「只抓公開 key」的 grep 裡 key 名稱含 `PWD`、`SALT`、`SIGN`、`AUTH`、`SESSION`、`JWT` 等字（例 `JWT_EXPIRES_IN`、`SESSION_TTL`）。要看這些設定請使用者自己看
+- 手動合併時：換掉 `.claude/hooks/block-inline-secrets.mjs`，照範本更新 `.claude/docs/shared/ai-agent-security.md` 第 4 節，再跑 `node scripts/sync-cursor-rules.mjs`
 
 ## [1.30.0] - 2026-12-09
 
