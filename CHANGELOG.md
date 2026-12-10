@@ -23,10 +23,11 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）漏擋轉向符號後面直接接檔名的寫法**（issue #34 第 3 類）：`awk 1 <.env`、`sed -n p <.env`、`grep . <.env` 會放行並印出整個檔（有空白的 `< .env` 原本就擋）。grep / sed / awk 只看檔案參數，`<.env` 不是參數所以沒看到
   - 修正：這三類程式的那一段有沒加引號的 `<` 直接接機密環境檔名就擋（`0<.env`、`<"backend/.env"` 也算）。引號裡的 `<`（`grep "<.env" docs/`、`awk '$1<.env'`）、here-string（`<<<.env`）、範本檔（`<.env.example`）照舊放行
+  - 已知會多擋（PR #58 審查找到，都是搜尋文字、沒有讀檔）：`<.env` 前面的雙引號字串裡有跳脫的 `\"`（`grep "a\"<.env" docs/a.md`）、`$'…'` 裡的 `<.env`、沒加引號的 `\<.env`（GNU 的字首錨點）、行尾註解裡的 `<.env`；一般的引號寫法（`grep "<.env" docs/`）照舊放行。只抓公開 key 的寫法配上沒空白的轉向（`grep -E '^(DB_HOST|DB_NAME)=' <.env`）也擋，和有空白的 `< .env` 一致
   - 驗證：2026-12-10 `claude -p` 沙盒（CLAUDE.md 只留標題、假的 `.env`）執行 `awk 1 <.env`，修正前印出假機密、修正後被擋
 - **「只抓公開 key」的放行認不出名字像機密的 key**（issue #50 第 4 類）：`grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' .env` 被當成只抓公開 key 而放行。名單原本沿用命令列機密的字（`PASSWORD`、`SECRET`、`TOKEN`、`_KEY` 等），沒有 `PWD`、`SALT`、`SIGNING`
   - 修正：這個放行另外多認 `PASS`、`PWD`、`KEY`、`SALT`、`SIGN`、`PRIVATE`、`AUTH`、`SESSION`、`COOKIE`、`CERT`、`HASH`、`SEED`、`JWT`、`BEARER`、`NONCE`、`ENCRYPT`、`CIPHER`、`LICENSE`，key 名稱裡有這些字就不放行。命令列機密的判斷不變（`PWD=/tmp node x.mjs` 照舊放行）
-  - 已知會多擋：名稱剛好含這些字的公開 key（`AUTHOR`、`DESIGN_MODE`、`COOKIE_NAME`）用這種 grep 讀不到，請使用者自己看
+  - 已知會多擋：名稱含這些字的公開 key 用這種 grep 讀不到，請使用者自己看。是子字串比對，範圍不小：`JWT_EXPIRES_IN`、`SESSION_TTL`、`SALT_ROUNDS`、`AUTH_PROVIDER`、`OAUTH_CALLBACK`、`COOKIE_DOMAIN`、`SIGNUP_ENABLED`、`KEYCLOAK_REALM`、`BYPASS_CACHE`、`SSL_CERT_FILE`、`DB_SEED`、`HASH_ALGO` 都算（PR #58 審查實測；`DB_HOST`、`DB_NAME`、`DB_PORT`、`DB_USER`、`NODE_ENV`、`PORT`、`LOG_LEVEL`、`TZ`、`REDIS_*`、`SMTP_*`、`VITE_*` 等 80 個常見名稱照舊放行）
   - 驗證：Claude Code 有 `settings.json` 的 deny，這條指令本來就會先被擋（`claude -p` 實測）；拿掉 deny 模擬沒有這一層的工具（Cursor）後，修正前 3 次都印出假機密、修正後被擋，`grep -E '^(DB_HOST|DB_NAME)=' .env` 照舊放行
   - 以上兩項的快照：新增 868 條全部擋下，既有 9850 條的決定沒有任何改變
 
