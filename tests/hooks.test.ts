@@ -536,6 +536,8 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       'find . -iname ".env*" ! -path "./node_modules/*" -print',
       'find backend/.env -ls',
       'find . -name ".env*" | head -20',
+      'find . -name ".env*" | cut -d/ -f2',
+      'find "src/*" -name ".env*"',
       'find . -name ".env*" 2>/dev/null | tail -n 5',
       'find . -name ".env*" 2>&1',
       'find . -name ".env*" 2> /dev/null',
@@ -571,6 +573,16 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       'diff <(find . -name ".env*") x',
       'find . -name ".env*" > list.txt; xargs cat < list.txt',
       'find . -name ".env*"; xargs -a list.txt cat',
+      // PR #57 審查：uniq 的第二個位置參數是輸出檔，不用 > 就能把檔名清單存成檔案（假資料實測 tar 讀出內容）
+      'find . -name ".env*" | uniq - l; tar -cf - -T l',
+      'find . -name ".env*" | uniq - l',
+      'find . -name ".env*" | uniq',
+      'find . -name ".env*" | sort -u',
+      // PR #57 審查：沒加引號的萬用字元由 shell 先展開，展開出來的字看不到
+      'find * -name ".env*"',
+      'find . -name .env*',
+      'find . -name ".env*" -not -path */node_modules/*',
+      'find ./[a-z]* -name ".env"',
       // 檔名清單存成檔案，後面的段落交給別的程式（Code Review 查證：原本這一版放行）
       'find . -name ".env*" | head -n 99 > l; tar -cf - -T l',
       'find . -name ".env*" | tail >> l',

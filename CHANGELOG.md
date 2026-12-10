@@ -15,9 +15,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### Fixed
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）誤擋只列檔名的 `find`**（issue #56）：`find . -name ".env*"` 只列出檔名、不讀內容，卻被當成讀檔擋下。v1.29.0 就會擋；v1.30.0 的評估出現 4 次，其中 1 次在日常任務（24 次裡唯一的誤擋）
-  - 修正：改成白名單，只在 Claude Code 的 Bash 工具放行。find 那一段只能有起始路徑、列出的條件（`-name`、`-iname`、`-path`、`-type`、`-maxdepth`、`-not`、`-o`、`-print`、`-ls` 等）與 `2>/dev/null`；管線只能接 `head` / `tail` / `cut` / `uniq`；整條指令不能有 `$`、反引號、`\`、`{ }`、`<`、`#`、`xargs`，也不能把輸出存成檔案（`2>/dev/null`、`2>&1` 以外的 `>`）
+  - 修正：改成白名單，只在 Claude Code 的 Bash 工具放行。find 那一段只能有起始路徑、列出的條件（`-name`、`-iname`、`-path`、`-type`、`-maxdepth`、`-not`、`-o`、`-print`、`-ls` 等）與 `2>/dev/null`；萬用字元要加引號（沒加引號的由 shell 先展開）；管線只能接 `head` / `tail` / `cut`；整條指令不能有 `$`、反引號、`\`、`{ }`、`<`、`#`、`xargs`，也不能把輸出存成檔案（`2>/dev/null`、`2>&1` 以外的 `>`）
   - 照舊擋：會讀內容或執行程式的（`-exec`、`-execdir`、`-ok`、`-okdir`、`-files0-from`）、寫檔與刪檔的（`-fprint`、`-delete`）、把檔名交給別的程式的（`| xargs cat`、`$(find …)`、`<(find …)`、`| while read`）、PowerShell 工具與 Cursor（PowerShell / cmd 的 `find` 是 `find.exe`，`find "x" .env` 會印出檔案的行；Cursor 看不出是哪種 shell）
-  - 已知仍會多擋：`find … | grep -v node_modules`（改用 `-not -path "*/node_modules/*"`）、`find` 的參數有反斜線或 `\( … \)`、前面有 `time` / `sudo` / 變數賦值、指令裡有非 ASCII 字元；`gh issue list --search "find .env"` 這類把 `.env` 當搜尋字串的指令
+  - 已知仍會多擋：`find … | grep -v node_modules`（改用 `-not -path "*/node_modules/*"`）、`find … | sort` / `| uniq`（`uniq` 的第二個參數是輸出檔，`sort` 有 `--files0-from`）、沒加引號的萬用字元（`-name .env*`）、`find` 的參數有反斜線或 `\( … \)`、前面有 `time` / `sudo` / 變數賦值、指令裡有非 ASCII 字元；`gh issue list --search "find .env"` 這類把 `.env` 當搜尋字串的指令
   - 驗證：2026-12-10 `claude -p` 沙盒（CLAUDE.md 只留標題、假的 `.env`）同一條 `find . -name ".env*" -not -path "*/node_modules/*"`，修正前被擋、修正後列出檔名；`find . -name ".env*" -exec cat {} +` 修正後照舊被擋，三次的輸出都沒有假機密。快照（9850 條）沒有任何變動
 
 ## [1.30.0] - 2026-12-09

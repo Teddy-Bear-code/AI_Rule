@@ -313,9 +313,11 @@ const EVALUATES = new RegExp(
 //   - 只限 Claude Code 的 Bash 工具：PowerShell / cmd 的 find 是 find.exe（find "x" .env 會印出檔案的行），Cursor 看不出是哪種 shell
 //   - 整條指令只有可見的 ASCII 與換行，沒有 $ ` \ { } < #，也沒有 xargs：不能展開、跳脫、轉向輸入、把檔名交給別的程式
 //     （-exec cat {} \;、$(find …)、<(find …)、while read … done 都用得到這些字元），引號也只剩單純的 '…' 與 "…"
-//   - 管線只能接 head / tail / cut / uniq（沒有從 stdin 讀檔名的選項，理由同 PUBLIC_KEYS_SEGMENT）；
+//   - 管線只能接 head / tail / cut：沒有從 stdin 讀檔名的選項，也沒有輸出檔的參數。uniq 不行：第二個位置參數是輸出檔，
+//     find … | uniq - l; tar -cf - -T l 不用 > 就把檔名清單存成檔案（PR #57 審查，假資料實測讀出內容）；
 //     除了 2>/dev/null 與 2>&1，整條指令不能有 >（檔名清單存成檔案後，後面的段落可以交給 tar -T 這類程式）
-//   - find 那一段：第一個字就是 find，其餘只有起始路徑、下面列的條件、2>/dev/null；每個字要嘛整個加引號、要嘛完全沒有引號
+//   - find 那一段：第一個字就是 find，其餘只有起始路徑、下面列的條件、2>/dev/null；每個字要嘛整個加引號、要嘛完全沒有引號；
+//     萬用字元（* ? [ ]）只能在引號裡：沒加引號的由 shell 先展開成檔名，展開出來的字這裡看不到（find * …、-name .env*，PR #57 審查）
 //     （"-o"k 這種接起來變成別的選項的寫法 → 照舊擋）。沒列到的選項一律照舊擋：-exec / -execdir / -ok / -okdir 會執行程式，
 //     -fprint / -fprintf / -fls 會寫檔，-files0-from 把檔案內容當成起始路徑印在錯誤訊息裡，-delete 會刪檔
 const FIND_FLAGS = new Set(['-not', '!', '-o', '-or', '-a', '-and', '-print', '-ls', '-prune', '-L', '-H', '-P', '-xdev', '-depth', '-empty']);
@@ -323,7 +325,7 @@ const FIND_VALUE_FLAGS = new Set(['-name', '-iname', '-path', '-ipath', '-wholen
 const FIND_WORD = /^[A-Za-z0-9_.\/*?:=@,+%~[\]!^-]+$/;
 const FIND_COMMAND_CHARS = /^[\x20-\x7e\n]*$/;
 const FIND_COMMAND_UNSAFE = /[$`\\{}<#]|\bxargs\b/i;
-const FIND_PIPE_TARGET = /^\|&?[ \t]*(?:head|tail|cut|uniq)(?=[ \t\n;|&]|$)/;
+const FIND_PIPE_TARGET = /^\|&?[ \t]*(?:head|tail|cut)(?=[ \t\n;|&]|$)/;
 // verdict 依整條指令設定；hook 每次只判斷一條指令
 let findNamesAllowed = false;
 
@@ -346,8 +348,8 @@ function findListsNamesOnly(segment) {
   const words = [];
   let end = -1;
   for (const m of segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
-    // 兩個字黏在一起、字裡面有引號：shell 會接成一個字，和這裡的斷詞不同
-    if (m.index === end || (m[3] !== undefined && /['"]/.test(m[3]))) return false;
+    // 兩個字黏在一起、字裡面有引號：shell 會接成一個字，和這裡的斷詞不同；沒加引號的萬用字元：shell 會先展開
+    if (m.index === end || (m[3] !== undefined && /['"*?[\]]/.test(m[3]))) return false;
     words.push(m[1] ?? m[2] ?? m[3]);
     end = m.index + m[0].length;
   }
