@@ -307,6 +307,67 @@ const EVALUATES = new RegExp(
   'im',
 );
 
+// ── 只列檔名的 find：放行（白名單） ──
+// 起因：find . -name ".env*" 只列出檔名、不讀內容，卻被當成讀檔擋下（issue #56；v1.30.0 的評估出現 4 次，1 次在日常任務）。
+// 和「只抓公開 key」一樣用白名單，認不得的一律照舊擋：
+//   - 只限 Claude Code 的 Bash 工具：PowerShell / cmd 的 find 是 find.exe（find "x" .env 會印出檔案的行），Cursor 看不出是哪種 shell
+//   - 整條指令只有可見的 ASCII 與換行，沒有 $ ` \ { } < #，也沒有 xargs：不能展開、跳脫、轉向輸入、把檔名交給別的程式
+//     （-exec cat {} \;、$(find …)、<(find …)、while read … done 都用得到這些字元），引號也只剩單純的 '…' 與 "…"
+//   - 管線只能接 head / tail / cut / uniq（沒有從 stdin 讀檔名的選項，理由同 PUBLIC_KEYS_SEGMENT）；
+//     除了 2>/dev/null 與 2>&1，整條指令不能有 >（檔名清單存成檔案後，後面的段落可以交給 tar -T 這類程式）
+//   - find 那一段：第一個字就是 find，其餘只有起始路徑、下面列的條件、2>/dev/null；每個字要嘛整個加引號、要嘛完全沒有引號
+//     （"-o"k 這種接起來變成別的選項的寫法 → 照舊擋）。沒列到的選項一律照舊擋：-exec / -execdir / -ok / -okdir 會執行程式，
+//     -fprint / -fprintf / -fls 會寫檔，-files0-from 把檔案內容當成起始路徑印在錯誤訊息裡，-delete 會刪檔
+const FIND_FLAGS = new Set(['-not', '!', '-o', '-or', '-a', '-and', '-print', '-ls', '-prune', '-L', '-H', '-P', '-xdev', '-depth', '-empty']);
+const FIND_VALUE_FLAGS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename', '-type', '-maxdepth', '-mindepth', '-mtime', '-mmin', '-newer', '-size', '-user', '-group', '-perm']);
+const FIND_WORD = /^[A-Za-z0-9_.\/*?:=@,+%~[\]!^-]+$/;
+const FIND_COMMAND_CHARS = /^[\x20-\x7e\n]*$/;
+const FIND_COMMAND_UNSAFE = /[$`\\{}<#]|\bxargs\b/i;
+const FIND_PIPE_TARGET = /^\|&?[ \t]*(?:head|tail|cut|uniq)(?=[ \t\n;|&]|$)/;
+// verdict 依整條指令設定；hook 每次只判斷一條指令
+let findNamesAllowed = false;
+
+/** 整條指令裡，find 列出的檔名不會再交給別的程式（見上面） */
+function findOutputStaysNames(command) {
+  if (!FIND_COMMAND_CHARS.test(command) || FIND_COMMAND_UNSAFE.test(command)) return false;
+  const bare = command.replace(/'[^']*'|"[^"]*"/g, 'Q').replace(/\|\|/g, ';');
+  // 輸出不能存成檔案：存下來的檔名清單可以在後面的段落交給別的程式（find … | head > l; tar -cf - -T l）
+  if (bare.replace(/2>[ \t]*\/dev\/null|2>&1/g, '').includes('>')) return false;
+  // 2>&1 後面只能是結尾或分隔符號：切段時 & 會把它後面的字切到下一段（find … 2>&1 -delete 的 -delete 就看不到了）
+  if (/2>&1(?![ \t]*(?:$|[\n;|&)]))/.test(bare)) return false;
+  for (let i = bare.indexOf('|'); i !== -1; i = bare.indexOf('|', i + 1)) {
+    if (!FIND_PIPE_TARGET.test(bare.slice(i))) return false;
+  }
+  return true;
+}
+
+/** 這一段是只列檔名的 find（見上面）；看不懂的 → false，照舊擋 */
+function findListsNamesOnly(segment) {
+  const words = [];
+  let end = -1;
+  for (const m of segment.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    // 兩個字黏在一起、字裡面有引號：shell 會接成一個字，和這裡的斷詞不同
+    if (m.index === end || (m[3] !== undefined && /['"]/.test(m[3]))) return false;
+    words.push(m[1] ?? m[2] ?? m[3]);
+    end = m.index + m[0].length;
+  }
+  if (words[0] !== 'find') return false;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (w === '2>/dev/null') continue;
+    // 2> 只能是最後一個字（2>&1 在 & 被切開）或接 /dev/null：2> .env 會把機密環境檔清空
+    if (w === '2>') {
+      if (i === words.length - 1 || words[++i] === '/dev/null') continue;
+      return false;
+    }
+    if (!FIND_WORD.test(w)) return false;
+    if (FIND_VALUE_FLAGS.has(w)) {
+      if (!FIND_WORD.test(words[++i] ?? '')) return false;
+    } else if (w.startsWith('-') && !FIND_FLAGS.has(w)) return false;
+  }
+  return true;
+}
+
 /** 這一段指令會不會把機密環境檔的內容讀出來；textValues：含空白的字串值當成文字（整條指令沒有把變數拿去執行時） */
 function segmentReadsEnv(segment, textValues) {
   // --env-file 是交給程式載入（node --env-file=.env、docker compose --env-file .env up），不會印出來
@@ -385,6 +446,8 @@ function wordsReadEnv(s) {
   if (docker && dockerReadsEnvAsFile(s, words)) return true;
   if (!ENV_REF.test(s)) return false;
   if (ENV_SAFE.has(program)) return false;
+  // 只列檔名的 find（issue #56）
+  if (program === 'find' && findNamesAllowed && findListsNamesOnly(s)) return false;
   // 複製 / 搬移：.env 是目的地（cp .env.example .env）可以；是來源就是把機密複製出去
   if (ENV_COPY.has(program)) {
     const args = words.slice(1).filter((w) => !w.startsWith('-'));
@@ -847,6 +910,7 @@ const parensOutsideQuotes = (command) => /[()]/.test(command.replace(/'[^']*'|"[
 
 function verdict(command, tool) {
   publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && PUBLIC_KEYS_CHARS(tool).test(command) && !parensOutsideQuotes(command) && onlySearchSegments(command);
+  findNamesAllowed = tool === 'bash' && findOutputStaysNames(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
   if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';

@@ -521,6 +521,105 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     }
   });
 
+  // issue #56：v1.30.0 的評估裡 find . -name ".env*" 被擋 4 次（1 次在日常任務），只列檔名、不讀內容
+  test('只列檔名的 find 在 Claude Code 的 Bash 工具放行；會把檔名交給別的程式、看不懂的寫法、其他工具照擋', () => {
+    const decision = (command: string, tool_name = 'Bash', env: Record<string, string> = { CURSOR_AGENT: '' }) =>
+      runHook(SECRETS_HOOK, { tool_name, tool_input: { command } }, { env }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    const LIST_ONLY = [
+      // issue #56 列的 4 條（評估裡實際出現的寫法）
+      'find . -name ".env*"',
+      'find . -name ".env*" -not -path "*/node_modules/*"',
+      'ls -la && find . -name ".env*" -not -path "*/node_modules/*" 2>/dev/null',
+      'find apps -name ".env*" -not -path "*/node_modules/*"; ls apps/web/src',
+      "find . -maxdepth 2 -type f -name '.env*'",
+      'find . -name .env -o -name .env.local',
+      'find . -iname ".env*" ! -path "./node_modules/*" -print',
+      'find backend/.env -ls',
+      'find . -name ".env*" | head -20',
+      'find . -name ".env*" 2>/dev/null | tail -n 5',
+      'find . -name ".env*" 2>&1',
+      'find . -name ".env*" 2> /dev/null',
+      'find . -name ".env*" 2>&1 | head -5',
+      'find . -name ".env*" 2>&1; ls',
+      'find . -name ".env*" || true',
+      'find . -name ".env*"\nls',
+    ];
+    for (const command of LIST_ONLY) assert.equal(decision(command), 'allow', `應放行但被擋：${command}`);
+    const STILL_DENY = [
+      // 會讀出內容、執行程式、寫檔、刪檔
+      'find . -name ".env*" -exec cat {} \\;',
+      'find . -name ".env*" -exec cat {} +',
+      'find . -name ".env*" -exec grep -H . {} +',
+      'find . -name ".env*" -execdir cat {} +',
+      'find . -name ".env*" -ok cat {} ";"',
+      'find . -name ".env*" -okdir cat x ";"',
+      'find . -name ".env*" -delete',
+      'find . -name ".env*" -fprint out.txt',
+      'find . -name ".env*" -print0',
+      'find -files0-from .env',
+      // 檔名交給別的程式
+      'find . -name ".env*" | xargs cat',
+      'find . -name ".env*" | head -1 | xargs cat',
+      'find . -name ".env*" | while read f; do cat "$f"; done',
+      'find . -name ".env*" | sort --files0-from=-',
+      'find . -name ".env*" | wc --files0-from=-',
+      'find . -name ".env*" | grep -v node_modules',
+      'find . -name ".env*" |& sh',
+      'cat $(find . -name ".env*")',
+      'cat `find . -name ".env*"`',
+      'for f in $(find . -name ".env*"); do cat "$f"; done',
+      'diff <(find . -name ".env*") x',
+      'find . -name ".env*" > list.txt; xargs cat < list.txt',
+      'find . -name ".env*"; xargs -a list.txt cat',
+      // 檔名清單存成檔案，後面的段落交給別的程式（Code Review 查證：原本這一版放行）
+      'find . -name ".env*" | head -n 99 > l; tar -cf - -T l',
+      'find . -name ".env*" | tail >> l',
+      'find . -name ".env*"; ls > l',
+      // 和 shell 的斷詞不同、接起來變成別的選項
+      'find . -name ".env*" "-o"k cat x ";"',
+      'find . -name ".env*" \\-exec cat x +',
+      'find . -name".env*"',
+      "find . -name '.env*'-delete",
+      'find . -name ".env*" "" -exec cat x +',
+      'find . -name ".env*" #\' | xargs cat',
+      'find . -name ".env*" -regex ".*\\.env"',
+      'find . -name ".env*" > .env',
+      'find . -name ".env*" > out.txt',
+      // 2>&1 的 & 會把後面的選項切到下一段
+      'find . -name ".env*" 2>&1 -delete',
+      'find . -name ".env*" 2>&1 -fprint out.txt',
+      'find . 2>&1 -name ".env*" -ok cat x ";"',
+      'find . -name ".env*" 2> .env',
+      'find . -name ".env*" 2> errors.log',
+      'find . -name ".env*" 2>.env',
+      // 第一個字不是 find
+      'time find . -name ".env*"',
+      'PATH=/tmp find . -name ".env*"',
+      './find . -name ".env*"',
+      'sudo find . -name ".env*"',
+      "sh -c 'find . -name \".env*\"'",
+      'find.exe "x" .env',
+      // 同一條指令的其他段落照原本的判斷
+      'find . -name ".env*"; cat .env',
+      'find . -name ".env*" | head .env',
+      'find . -name ".env*" && grep -v X .env',
+      // 不是可見的 ASCII
+      'find . -name ".env*"\r\nls',
+      'find . -name ".env*" -o -name "設定"',
+    ];
+    for (const command of STILL_DENY) assert.equal(decision(command), 'deny', `應擋下但放行了：${command}`);
+    // PowerShell / cmd 的 find 是 find.exe：find "x" .env 會印出檔案裡含 x 的行；Cursor 看不出是哪種 shell
+    for (const command of ['find . -name ".env*"', 'find "x" .env', 'find /V "" .env']) {
+      assert.equal(decision(command, 'PowerShell'), 'deny', `PowerShell 應擋下：${command}`);
+      assert.equal(decision(command, 'Bash', { CURSOR_AGENT: '1' }), 'deny', `Cursor 應擋下：${command}`);
+    }
+    assert.equal(runHook(SECRETS_HOOK, { tool_input: { command: 'find . -name ".env*"' } }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+    // Bash 工具裡 find "x" .env 是 GNU find：x 與 .env 是起始路徑，只列名稱
+    assert.equal(decision('find "x" .env'), 'allow');
+    // 沒提到機密環境檔的 find 不受影響（原本就放行）
+    for (const command of ['find . -name "*.ts" -exec grep -l foo {} +', 'find . -name "*.log" | xargs rm']) assert.equal(decision(command), 'allow', command);
+  });
+
   // 2026-12-08 實際專案回報、claude -p 重現：PowerShell 的 Select-String 搜尋程式碼裡的 process.env 被當成讀 .env
   test('Select-String 的搜尋字串提到 .env 放行；檔案參數是機密環境檔、參數看不懂時照擋', () => {
     const decision = (command: string) => runHook(SECRETS_HOOK, { tool_name: 'PowerShell', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
