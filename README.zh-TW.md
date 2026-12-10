@@ -503,6 +503,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
   - 搜尋這些字（例：`grep "git commit"`）也可能跳出詢問
   - 有心繞過一定繞得過，真正的底線是權限本身：資料庫唯讀帳號、開發機不放 production 金鑰、main 分支保護
 - **命令列的機密偵測也是列舉清單**：沒列到的工具的密碼參數、沒有固定格式的密碼看不出來
+- **讀機密環境檔的檢查只擋 AI 平常會寫的讀法**：刻意變形的寫法（用 shell 展開或指令替換組出檔名、部分加引號交給 shell、docker 從 stdin 讀、分成兩條指令）擋不完，不再逐一補；`grep -r API_KEY .` 這種遞迴搜尋也會印出 `.env` 裡符合的行。清單見 [ai-agent-security.md](template/.claude/docs/shared/ai-agent-security.md) 第 4 節。真正的機密不要放在 agent 讀得到的地方
 - **hook 出錯時會放行（fail-open）**：hook 跑不起來（找不到 `node`、語法錯誤、逾時）或讀不懂輸入時，指令會照常執行（已在真的 session 實測）。電腦忙到開不了新行程時也一樣（2026-12-02 在 Windows 同時跑大量測試時外流過 1 次），驗證防護時不要和重負載同時跑。這是刻意的取捨，不讓 hook 的 bug 卡住所有工作；`settings.json` 的 `ask` / `deny` 與 git hooks 是另外的機制，不受影響；hook 壞掉時，pre-commit 的自我檢查會擋下 commit（在那之前，壞掉的 hook 會放行所有指令）
 - **會有誤擋**：hook 比對的是文字，有些無害的指令會被問，名字像機密的一般設定可能被拒絕。目前找到的日常情況都已放行，其餘由[各專案在 `project-rules.json` 自己補](template/.claude/docs/shared/ai-agent-security.md)
 - **機密掃描只認得格式明確的金鑰**（AWS、GitHub、Slack、私鑰等），不是 gitleaks 那種完整掃描。
