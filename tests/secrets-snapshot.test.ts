@@ -50,6 +50,10 @@ const SHELL_READERS = [
   'grep . --label -ve {f}', 'grep -e. {f}', 'grep --regexp=. {f}',
   // PR #36 審查的 NOTE：當成 compose 檔時 YAML 解析錯誤會印出內容
   'docker compose -f {f} up -d', 'docker compose --file={f} down', 'COMPOSE_FILE={f} docker compose up -d',
+  // issue #34 第 3 類：轉向符號後面直接接檔名
+  'awk 1 <{f}', 'sed -n p <{f}', 'grep . <{f}', 'grep -c . 0<{f}',
+  // issue #50 第 4 類：名字像機密、但不在命令列機密名單裡的 key
+  "grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' {f}", "rg '^ENCRYPTION_KEY=' {f}",
 ];
 
 /** 直譯器讀法：路徑放在程式的字串裡，所以只用不含引號的路徑 */

@@ -320,6 +320,21 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     '{ cat .env; } > /tmp/x',
     'if true; then sed -n 1p .env; fi',
     '! cat .env.local',
+    // issue #34 第 3 類：轉向符號後面直接接檔名（有空白的 < .env 原本就擋）
+    'awk 1 <.env',
+    'sed -n p <.env',
+    'grep . <.env',
+    'grep -c . 0<.env',
+    'grep . <"backend/.env"',
+    "awk '{print}' <.env.production",
+    'grep <.env .',
+    "grep -E '^(DB_HOST|DB_NAME)=' <.env",
+    // issue #50 第 4 類：名字像機密、但不在命令列機密名單裡的 key 不算「只抓公開 key」
+    "grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' .env",
+    "grep -E '^(DB_HOST|SESSION_SALT)=' .env",
+    "grep '^DB_PWD=' .env",
+    "rg '^ENCRYPTION_KEY=' .env",
+    "grep -E '^(AUTH0_DOMAIN|COOKIE_NAME)=' .env.local",
   ];
 
   const ALLOW = [
@@ -483,6 +498,17 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'docker compose -f .env.example up -d',
     'docker compose -fcompose.yml up -d',
     'docker compose logs -f web',
+    // issue #34 第 3 類的修正不該多擋：引號裡的 < 是文字、here-string、範本檔、其他檔案
+    'grep "<.env" docs/setup.md',
+    "awk '$1<.env' data.txt",
+    'grep x <<<.env',
+    'grep . <.env.example',
+    'sed -n p <compose.yml',
+    'grep -c . <backend/src/env.ts',
+    // issue #50 第 4 類的修正不該多擋：一般的公開 key 照舊放行；PWD 開頭的賦值不是命令列機密
+    "grep -E '^(DB_HOST|DB_NAME)=' .env",
+    "grep -E '^(NODE_ENV|PORT|LOG_LEVEL)=' .env",
+    'PWD=/tmp node x.mjs',
     // 1,000 字以上走 worker 判斷（issue #30），白名單要一樣有效
     `F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d ${Array.from({ length: 200 }, (_, i) => `svc${i}`).join(' ')}`,
   ];

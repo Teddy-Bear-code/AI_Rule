@@ -119,7 +119,9 @@ const ENV_SAFE = new Set(['git', 'ls', 'dir', 'test', '[', '[[', 'test-path', 't
 const SHELL_KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time']);
 const ENV_COPY = new Set(['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item', 'xcopy', 'robocopy']);
 const ENV_SEARCH = new Set(['grep', 'egrep', 'rg', 'findstr', 'select-string', 'sls']);
-const SECRET_KEY = new RegExp(`(${WORDS})`, 'i');
+// 「只抓公開 key」的白名單用：名字像機密的 key 不放行。比命令列機密的 WORDS 寬（PWD、SALT、SIGNING 等，issue #50 第 4 類：
+// grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' .env 原本放行）；這裡多認只會少放行，不影響命令列機密的判斷（PWD=/tmp cmd 照舊放行）
+const SECRET_KEY = new RegExp(`(${WORDS}|PASS|PWD|KEY|SALT|SIGN|PRIVATE|AUTH|SESSION|COOKIE|CERT|HASH|SEED|JWT|BEARER|NONCE|ENCRYPT|CIPHER|LICENSE)`, 'i');
 
 // ── 「只抓公開 key」的放行：白名單 ──
 // 原本只要整段有錨定的 key 清單就放行，反向比對（grep -v、-NotMatch、findstr /V）、多印幾行（-A 100、-Context 0,100）、
@@ -287,6 +289,14 @@ function tokens(segment: string): string[] {
 /** pattern 黏在選項後面：-e.、-ve'^A='（去掉引號後 -ve^A=）、--regexp=.、--file=x、--expression=p */
 const ATTACHED_SCRIPT = /^(-[a-zA-Z]*[ef].|--(regexp|file|expression)=)/;
 
+// 轉向符號後面直接接檔名（awk 1 <.env、sed -n p <.env、grep . <.env，issue #34 第 3 類）：<.env 不是檔案參數，下面的 patternFirstReadsEnv 看不到；
+// 有空白的 < .env 原本就會擋。引號裡的 < 是 pattern 或腳本的文字（awk '$1<.env'）；<< 與 <<< 是 heredoc / here-string，<& 是複製 fd，<( 是行程替換
+const ATTACHED_INPUT = /"[^"]*"|'[^']*'|(?<!<)<(?![<&(])(['"]?)([^\s'"<>|;&]+)\1/g;
+function redirectsFromEnvFile(s: string): boolean {
+  for (const m of s.matchAll(ATTACHED_INPUT)) if (m[2] !== undefined && ENV_FILE_ARG.test(m[2])) return true;
+  return false;
+}
+
 /** grep / sed / awk：被讀的檔案參數裡有沒有機密環境檔 */
 function patternFirstReadsEnv(words: string[]): boolean {
   const args: string[] = [];
@@ -400,7 +410,7 @@ function wordsReadEnv(s: string): boolean {
     const args = words.slice(1).filter((w) => !w.startsWith('-'));
     return args.length > 0 && ENV_REF.test(` ${args[0]}`);
   }
-  if (PATTERN_FIRST.has(program)) return patternFirstReadsEnv(tokens(s)) && !onlyPublicKeys(s);
+  if (PATTERN_FIRST.has(program)) return (patternFirstReadsEnv(tokens(s)) || redirectsFromEnvFile(s)) && !onlyPublicKeys(s);
   if (ENV_SEARCH.has(program)) return !onlyPublicKeys(s);
   // docker / podman 讀 .env 是為了啟動容器；只有 config 會把展開後的值印出來（下面另外擋）。
   // 但把 .env 當成 compose 檔（-f / --file / COMPOSE_FILE）時，解析錯誤會把內容印出來（見 dockerReadsEnvAsFile）
