@@ -333,7 +333,7 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "grep -E '^(DB_PWD|JWT_SIGNING|SESSION_SALT)=' .env",
     "grep -E '^(DB_HOST|SESSION_SALT)=' .env",
     "grep '^DB_PWD=' .env",
-    "rg '^ENCRYPTION_KEY=' .env",
+    "rg '^HASH_SALT=' .env",
     "grep -E '^(AUTH0_DOMAIN|COOKIE_NAME)=' .env.local",
   ];
 
