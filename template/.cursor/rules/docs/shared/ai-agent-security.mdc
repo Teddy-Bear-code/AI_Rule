@@ -3,7 +3,7 @@ description: "詳細指南：AI Agent 安全（提示注入、MCP、新套件、
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:f497b2f56269 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/ai-agent-security.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:2310219d27ec -->
 
 # AI Agent 安全（提示注入、MCP、新套件、機密、危險指令、保護與補充防護機制）
 
@@ -77,6 +77,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 - 金鑰已經外流（進了 commit、對話、log）→ **立刻到該服務撤銷並重新產生**。改寫 git 歷史不夠：fork、快取、別人的 clone 可能已經有了
 - 專案有其他機密檔（例：`credentials.json`、`*.p12`）→ 加進 settings.json 的 `deny`
+- **讀機密環境檔的 hook 只擋 AI 平常會寫的讀法，不是沙盒**。刻意變形的寫法擋不完，以下實測都會放行，不再逐一補：用 shell 展開組出檔名（`cat .en?`、`cat .e${x}nv`、`cat .{e,}nv`）、用指令替換輸出檔名或指令（`F=$(echo .env); cat "$F"`）、部分加引號再交給 shell（`sh -c "cat .e"nv`）、把讀檔指令藏進別的段落（`cd \'; cat .env; cd \'`）、docker 從 stdin 把機密環境檔當成 compose 檔（`docker compose -f - up -d < .env`）、分成兩條指令（先把檔名存成檔案，下一條再讀）。遞迴搜尋也會讀到：`grep -r API_KEY .` 會印出 `.env` 裡符合的行，hook 不擋（擋了所有遞迴搜尋都不能用），改用 `rg`（預設跳過隱藏檔）。所以**真正的機密不要放在 agent 讀得到的地方**：開發機的 `.env` 只放開發用、外流也無妨的值，production 的金鑰放在 secret manager 或 CI
 
 ## 5. 危險指令的防護範圍
 

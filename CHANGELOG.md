@@ -12,6 +12,12 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Changed
+
+- **讀機密環境檔的檢查（`block-inline-secrets`）講明範圍：只擋 AI 平常會寫的讀法，刻意變形的寫法列為已知限制、不再逐一補**（2026-12-10 使用者決定；issue #33、#34 第 1、2 類、#35、#50 第 1–3 類，以及 PR #53 處理的 docker 從 stdin 讀）。起因：這個檢查是比對寫法，shell 的展開、引號、指令替換組合補不完；PR #53 三輪獨立審查都找到新變形，修正又帶進新的誤擋（`grep -E "<.*>" index.html`），沒有合併
+  - `ai-agent-security.md` 第 4 節列出實測會放行的寫法（shell 展開、指令替換、部分加引號、藏進別的段落、docker 從 stdin、分成兩條指令），以及 `grep -r API_KEY .` 這種遞迴搜尋會印出 `.env` 裡符合的行（改用預設跳過隱藏檔的 `rg`）；結論是真正的機密不要放在 agent 讀得到的地方
+  - README「已知限制」、`SECURITY.md` 同步說明：這類變形是已知限制、不算漏洞；一般的日常指令印出機密環境檔才是要回報的問題
+
 ### Fixed
 
 - **讀機密環境檔的檢查（`block-inline-secrets`）漏擋轉向符號後面直接接檔名的寫法**（issue #34 第 3 類）：`awk 1 <.env`、`sed -n p <.env`、`grep . <.env` 會放行並印出整個檔（有空白的 `< .env` 原本就擋）。grep / sed / awk 只看檔案參數，`<.env` 不是參數所以沒看到

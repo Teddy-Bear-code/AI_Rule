@@ -19,6 +19,8 @@
 - 一般開發照 [template/CLAUDE.md](template/CLAUDE.md) 的 4 條最高原則與 FORBIDDEN；這個 repo 沒有 backend / frontend，相關章節不適用
 - **程式用 TypeScript 寫**：範本的 hooks、scripts 與 `install.mjs`、`lib/update.mjs` 都是 `src/**/*.mts` 產生的，改 `src/` 再跑 `npm run build`，產生的 `.mjs` 一起 commit；不要直接改 `.mjs`（🛡️ pre-commit 與 CI 的 `build --check` 擋）。`src/` 只能用擦得掉的型別語法（`erasableSyntaxOnly`），產生的 `.mjs` 要能在 Node 18 跑、不需要安裝套件。tests、evals、tools 直接寫 `.ts`。驗證加跑 `npm run typecheck`
 - **先驗證再修**：修防護缺口前，先在真的 Claude Code（`claude -p` 沙盒）重現問題，屬實才改；改完用同一個情境證明修好，懷疑錯了就照實回報、不改
+- **維護模式（v2.0.0 起）**：只有三種情況才改 `template/`：套用範本的專案實地回報、Claude Code / Cursor 改版讓防護失效、誤擋干擾日常工作。自己想到或審查找到的「理論上可以繞過」只開 issue 記錄，不馬上修；發版累積一批再發（每次發版要跑 1 小時以上的評估）
+- **`block-inline-secrets` 的漏擋回報先問「AI 平常會這樣寫嗎」**：會（一般的讀檔指令、常見的轉向與管線）→ 照「先驗證再修」處理；要刻意變形才寫得出來（shell 展開、指令替換、部分加引號、分成兩條指令）→ 指向 [ai-agent-security.md](template/.claude/docs/shared/ai-agent-security.md) 第 4 節的已知限制，不開 PR（2026-12-10 使用者決定：PR #53 三輪獨立審查都 FAIL，每輪修完都有新變形與新誤擋）。獨立審查找到這類變形寫成 NOTES，不算 FAIL
 - 改了 `block-inline-secrets` → 跑 `tests/secrets-snapshot.test.ts`（一大組讀 `.env` 的指令與快照比對，🛡️ `npm test` 擋）：原本擋、現在放行 = 退步，先找出原因；真的要放寬，逐條確認不會讀出內容後用 `UPDATE_SNAPSHOT=1` 更新快照，PR 說明列出 `deny` 變 `allow` 的指令；擋得更嚴也要更新快照
 - 改了 `template/` 的規則 → 在 `template/` 內跑 `node scripts/sync-cursor-rules.mjs`，並同步改 `i18n/en/` 的英文版（逐行對應，🛡️ `tests/i18n.test.ts` 擋結構不一致；意思要自己核對）
 - 改了 `template/` → 在 [CHANGELOG.md](CHANGELOG.md) 最上面的 `## [Unreleased]` 加條目；**feature 分支不升版**：不動 `template/.claude/TEMPLATE_VERSION`、README 的 e2e / Cursor 紀錄
