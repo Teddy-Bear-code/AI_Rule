@@ -353,6 +353,20 @@ function strictProblems(): string[] {
     if (!/check-staged-secrets/.test(text)) {
       problems.push('git hooks 沒有啟用：git config core.hooksPath scripts/git-hooks（改防護設定，使用者同意才執行） / git hooks are not enabled');
     }
+    // core.hooksPath 是每個 clone 自己的設定：新 clone、雲端 agent（每次重新 clone）都沒有。
+    //   2026-12-17 實地回報：3 個套用範本的專案都沒有 prepare，雲端 agent 的 commit 沒寫「不拆：」也進了版控
+    const pkg = readIfExists(path.join(ROOT, 'package.json'));
+    if (pkg !== null) {
+      let scripts: Record<string, unknown> = {};
+      try {
+        scripts = JSON.parse(pkg).scripts ?? {};
+      } catch {
+        // package.json 壞掉交給專案自己的工具報錯
+      }
+      if (!/core\.hooksPath|husky/.test(`${scripts.prepare ?? ''} ${scripts.postinstall ?? ''}`)) {
+        problems.push('package.json 沒有 prepare 設定 git hooks：新 clone 與雲端 agent 不會啟用，加 "prepare": "git config core.hooksPath scripts/git-hooks || exit 0"（改防護設定，使用者同意才加） / package.json has no prepare script that enables the git hooks, so fresh clones and cloud agents skip them');
+      }
+    }
   }
   return problems;
 }
