@@ -29,12 +29,12 @@ description: Rules shared across all platforms (verification, Git, type sync, se
 
 ## Git
 
-- Branches: `main` (deployable), `feat/*`, `fix/*`, `docs/*`, `chore/*`
+- Branches: `main` (deployable), `feat/*`, `fix/*`, `docs/*`, `chore/*`. If a PR's base is not `main` (e.g. a long-lived integration branch) → confirm with the user first and agree when it merges back into `main`: CI, branch protection and the ask before pushing to `main` all key on `main` and do nothing on an integration branch (field report: work stayed on an integration branch for weeks)
 - Commit messages use Conventional Commits: `feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:` (🛡️ the type, the space after the colon and a BOM in the subject are checked by the commit-msg hook; a commit with more than 40 code files or 5000 lines needs "Not split: reason" in the body)
 - **The scope names the feature, not the directory**: ✅ `feat(order):`, `fix(ci):` ❌ `feat(frontend):`, `fix(backend):` (🛡️ subproject directory names are blocked by the commit-msg hook)
 - Write the body in your team's language; say "what was done" and "why"
 - **Every commit must be revertible on its own with `git revert`**: code + the new files it references, DTO + generated types, migration + its docs go in the same commit; separate different features, deploy scripts, rule docs, and pure dead-code removal. Details in [commit-split.md](../docs/shared/commit-split.md)
-- `git add` files one by one. Don't use `git add -A` / `git add .` (to avoid pulling in mockups and temp files)
+- `git add` files one by one. Don't use `git add -A` / `git add .` (to avoid pulling in mockups and temp files). Chain git writes (`add`, `commit`, `push`) that follow another command with `&&`; if a pipe comes first (`… | tail`), `set -o pipefail` first. ❌ Don't follow a command that can fail with `;` or a new line (field report: pre-commit blocked the commit, and the push on the next line ran anyway)
 - ❌ Don't commit on your own, don't add AI attribution (see FORBIDDEN in CLAUDE.md)
 
 ### Sync with the remote (MANDATORY)
@@ -95,7 +95,7 @@ How to test for real:
 
 - ❌ `any`, `as any`, `as unknown as X` to hide data problems. If the shape is unknown, use `unknown` + validation
 - ❌ Loosen types just to make it compile
-- Before adding a third-party import, confirm `package.json` has the dependency (including `@types`). If not → ask first, per FORBIDDEN
+- Before adding a third-party import, confirm `package.json` has the dependency (including `@types`). If not → ask first, per FORBIDDEN. ❌ Don't hand-write files a framework generates (migration snapshots, generated API types, route / importMap files): if the generate command can't run, stop and list it under "waiting on you", noting it blocks the merge (field report: a hand-written migration snapshot of a few hundred bytes would make the next migration drop tables)
 - Use only one kind of lockfile per package
 
 ## Comments

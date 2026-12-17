@@ -1,5 +1,5 @@
 ---
-description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks, Gradle daemon, os.replace access denied, pythonw hides missing-console problems
+description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not stop everything, heredoc, control characters turn files binary, MSYS path conversion, directory rename blocked by a lock, CRLF line endings, PowerShell encoding and BOM, non-ASCII paths, EPERM file locks, Gradle daemon, os.replace access denied, pythonw hides missing-console problems, removing a worktree with dependencies installed only half-deletes it
 ---
 
 # Windows / Git Bash Gotchas
@@ -43,6 +43,15 @@ description: Windows / Git Bash gotchas: pkill does nothing, TaskStop does not s
 - **Symptom**: `mv` / `Rename-Item` returns `Access denied`
 - **Cause**: the editor's TypeScript server holds a handle on the directory
 - **Fix**: `robocopy 'old' 'new' /E /MOVE`
+
+### Removing a worktree with dependencies installed only half-deletes it
+
+- **Date**: 2026-12-09, 2026-12-10 (field report; one project hit it 5+ times)
+- **Symptom**: `git worktree remove` fails with `Directory not empty` or `Filename too long`; the worktree is already unregistered but the folder is half-deleted
+- **Cause**: pnpm's `node_modules` holds junctions to workspace packages and paths longer than 260 characters; `git worktree remove` unregisters first and deletes files after, so once it fails the folder can only be removed by hand
+- **Fix**: first `git -C <worktree> status --short` to confirm it is clean and `find <worktree> -type l` to confirm every link points inside the worktree, then `cmd /c rmdir /s /q "\\?\<full path>"` (only the `\\?\` prefix handles long paths), then `git worktree prune`
+- **How to tell**: the error is `Directory not empty` or `Filename too long`, and `git worktree list` no longer shows the worktree
+- **Prevention**: if a link points outside the worktree (e.g. to the main checkout), don't delete; report first. Whether `rmdir /s` or `Remove-Item -Recurse` follows a junction and deletes its target is untested, so the link check can't be skipped
 
 ### Line endings (CRLF)
 

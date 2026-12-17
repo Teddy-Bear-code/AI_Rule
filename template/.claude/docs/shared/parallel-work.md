@@ -5,7 +5,10 @@
 
 ## 1. 一個工作一個分支與 worktree
 
-- 每個工作一個分支，從最新的 `origin/main` 開；同時做的工作各用一個 worktree（Claude Code：`claude --worktree <名稱>`；或 `git worktree add ../<專案>-wt/<名稱> -b <分支> origin/main`），做完清掉
+- 每個工作一個分支，從最新的 `origin/main` 開；同時做的工作各用一個 worktree（Claude Code：`claude --worktree <名稱>`；或 `git worktree add ../<專案>-wt/<名稱> -b <分支> origin/main`），做完清掉（Windows 上裝過相依的 worktree 先看 [windows.md](../gotchas/windows.md)「刪除裝過相依的 worktree」）
+- 新的 worktree 沒有 `.env`（不進版控）：❌ AI 不複製 `.env`（裡面是機密）；開工第一步請使用者準備，或先做不需要它的部分
+- commit 前 `git branch --show-current` 確認是自己的分支（實地回報：功能 commit 進了別人的文件分支，事後才 revert）
+- 共用的暫存資料夾（例：Claude Code 的 scratchpad）裡，暫存檔名帶工作名稱（例：`pr-body-timer.md`），不要用 `pr-body.md` 這類通用名稱（實地回報：PR 內文被另一個 agent 的同名檔蓋掉，開出去的是別人的內文）
 - 每個 worktree 的 dev server 用不同的 port（見 [verify-app](../../skills/verify-app/SKILL.md)「Launch」）
 - 開工前先看還有誰在改：`git worktree list`、遠端還沒 merge 的分支與 PR；工具能列出其他 session 時（例：Claude Code 的 `ListAgents`）也看一下
 

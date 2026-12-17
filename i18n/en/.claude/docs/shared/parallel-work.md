@@ -5,7 +5,10 @@
 
 ## 1. One branch and worktree per job
 
-- One branch per job, from the latest `origin/main`; jobs running at the same time each get a worktree (Claude Code: `claude --worktree <name>`; or `git worktree add ../<project>-wt/<name> -b <branch> origin/main`). Remove it when done
+- One branch per job, from the latest `origin/main`; jobs running at the same time each get a worktree (Claude Code: `claude --worktree <name>`; or `git worktree add ../<project>-wt/<name> -b <branch> origin/main`). Remove it when done (on Windows, for a worktree with dependencies installed, first read "Removing a worktree with dependencies installed" in [windows.md](../gotchas/windows.md))
+- A new worktree has no `.env` (it is not in version control): ❌ the AI does not copy `.env` (it holds secrets); as the first step ask the user to provide it, or start with the work that doesn't need it
+- Before committing, run `git branch --show-current` to confirm you are on your own branch (field report: a feature commit landed on someone else's docs branch and was reverted afterwards)
+- In a shared temp folder (e.g. Claude Code's scratchpad), put the job name in temp file names (e.g. `pr-body-timer.md`), not a generic name like `pr-body.md` (field report: a PR body was overwritten by another agent's file of the same name, and the PR went out with someone else's text)
 - Each worktree's dev server uses a different port (see "Launch" in [verify-app](../../skills/verify-app/SKILL.md))
 - Before starting, check who else is working: `git worktree list`, unmerged remote branches and PRs; if your tool can list other sessions (e.g. Claude Code's `ListAgents`), check those too
 

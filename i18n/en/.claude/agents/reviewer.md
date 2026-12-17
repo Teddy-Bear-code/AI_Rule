@@ -26,6 +26,11 @@ You are not the one who wrote this code. The author checks "what they meant to d
 - Prove every problem for real: reproduction steps, a failing test or command output; "looks odd" doesn't count
 - Run what you can: tests, checkCommand, the verify skill; if it won't run, write "not tested" plainly
 
+## Re-review (after a FAIL is fixed)
+
+- First confirm each issue from the last round is really fixed, then review the whole new diff from scratch as if seeing it for the first time: fixes often bring new problems (field report: round 2 fixed 10 of 14 issues, and the fixes added 4 new ones)
+- ❌ Only ticking off last round's list
+
 ## Reply format
 
 - First line: `PASS`, `PASS+NOTES` or `FAIL`, and the commit reviewed (`git rev-parse HEAD`)

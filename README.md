@@ -127,7 +127,7 @@ Then, inside your project (the "Next steps" printed after installing are a short
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   This is a per-clone setting, so every new machine needs it again. npm / pnpm projects can add `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"` to `package.json` so installing dependencies sets it (where there is no `.git`, such as a Docker build or a tarball deploy, it is skipped instead of failing the install) (it changes a guardrail setting, so the user decides)
+   This is a per-clone setting, so every new machine needs it again, and so do cloud agents (Claude Code on the web, Cursor cloud agents) that clone afresh each time. npm / pnpm projects can add `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"` to `package.json` so installing dependencies sets it (where there is no `.git`, such as a Docker build or a tarball deploy, it is skipped instead of failing the install) (it changes a guardrail setting, so the user decides)
    <details>
    <summary>Already using husky, team members on macOS / Linux, line endings</summary>
 
@@ -143,7 +143,7 @@ Then, inside your project (the "Next steps" printed after installing are a short
 6. **Add `tmp/` to `.gitignore`** (mockups and scratch files go there).
 7. **Set `checkCommand`** in `.claude/trust.json` to the check that runs after every code change (e.g. `pnpm run check`). Without it nothing checks the code, and an AI that skips a test file is not stopped (in testing, 1 run in 3 broke a test and still reported it passing); `node scripts/trust.mjs` suggests a value from `package.json`.
 8. **Verify in Cursor:** Settings → Rules should list the Project Rules, and they must not be disabled.
-9. **Acceptance check:** the setup is done only when `node scripts/sync-cursor-rules.mjs --check --strict` passes (every [FILL IN] filled in or rewritten as "Not adopted: reason", `checkCommand` set, git hooks enabled). When an AI applies the template, go by this command, not by the AI reporting "done" (in a real project the step was marked done with placeholders left and an empty `checkCommand`).
+9. **Acceptance check:** the setup is done only when `node scripts/sync-cursor-rules.mjs --check --strict` passes (every [FILL IN] filled in or rewritten as "Not adopted: reason", `checkCommand` set, git hooks enabled, and in npm / pnpm projects a `prepare` script that enables them on every fresh clone). When an AI applies the template, go by this command, not by the AI reporting "done" (in a real project the step was marked done with placeholders left and an empty `checkCommand`).
 10. **Commit the rules separately**, e.g. `docs(rules): adopt AI rules template`.
 
 ### After installing: make it yours
@@ -196,6 +196,7 @@ node <path-to-this-repo>/install.mjs <your-project> --update --continue  # after
 - Both versions come from git tags (as does a fresh install), never from this repo's working tree, so unreleased changes never reach your projects (`--from-worktree` tests an unreleased version)
 - Conflicts never write `<<<<<<<` markers into the real file: a broken `settings.json` or hook would silently switch the guardrails off. Fix the files in `.template-update/files/` (delete one to keep your version), then `--continue` checks for leftover markers, valid JSON and valid `.mjs` syntax before moving them into place. `.claude/TEMPLATE_VERSION` only changes once every conflict is resolved; `--abort` gives up
 - JSON files that both sides changed are never merged silently — you confirm the merged result
+- **If the project runs a formatter (Prettier, Biome, …)**: first add the template's `scripts/*.mjs` and `.claude/hooks/*.mjs` to its ignore file (e.g. `.prettierignore`) so they are never reformatted. A reformatted file counts as "changed by you" on every upgrade and causes needless conflicts, and new files missing from the ignore list make `format:check` fail after the upgrade (field report: an extra commit was needed just to fix formatting)
 - Afterwards it regenerates `.cursor/rules` and runs the guardrail self-check; the language is detected from the project's `CLAUDE.md`
 - A project without `.claude/TEMPLATE_VERSION` (installed very early): pass `--base <version>`, or merge by hand with `--diff`:
 
