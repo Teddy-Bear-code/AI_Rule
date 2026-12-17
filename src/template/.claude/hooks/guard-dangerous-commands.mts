@@ -44,6 +44,8 @@ interface Hit {
 interface Rule extends Hit {
   re: RegExp;
   unless?: (cmd: string, cwd: string) => boolean;
+  /** 命中 re 但其實不危險（例：只照 lockfile 安裝），不論信任模式都放行 */
+  harmless?: (cmd: string) => boolean;
 }
 
 interface ProjectRule {
@@ -108,6 +110,27 @@ function customHooksPattern(cwd: string): string | null {
 }
 
 /** 每條：{ re, reason }；reason 會顯示給使用者與 AI。比對的是文字，所以 grep 這些字也可能跳出詢問（寧可多問） */
+// 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
+const NODE_PKG = /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)(?![\w:])/i;
+
+// 只照 lockfile 安裝專案已經有的相依，不新增、不移除、不改 lockfile：npm ci、pnpm / bun install --frozen-lockfile、
+//   yarn install --frozen-lockfile / --immutable。2026-12-17 實地回報：Cursor 不會停下來詢問，guard 把安裝一律擋下，
+//   雲端 agent 從頭到尾沒有 node_modules，型別檢查、測試、build 都跑不了，驗證全靠 CI。
+//   選項只認下面的白名單；有套件名稱、其他選項、$( )、引號就照舊詢問
+const LOCKFILE_FLAGS = /^(--frozen-lockfile|--immutable|--prefer-offline|--offline|--ignore-scripts|--no-audit|--no-fund|--silent|-s|--loglevel=\w+|--reporter=\w+)$/;
+const LOCKFILE_INSTALL = /^(npm\s+ci|(pnpm|bun)\s+(install|i)|yarn(\s+install)?)((\s+\S+)*)$/i;
+function onlyLockfileInstalls(cmd: string): boolean {
+  const segments = cmd.split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter((x) => NODE_PKG.test(x));
+  return segments.length > 0 && segments.every((seg) => {
+    const m = seg.match(LOCKFILE_INSTALL);
+    if (!m) return false;
+    const flags = m[5].trim().split(/\s+/).filter(Boolean);
+    if (!flags.every((f) => LOCKFILE_FLAGS.test(f))) return false;
+    // npm ci 本來就只照 lockfile；其他要明確寫 --frozen-lockfile（yarn berry 是 --immutable）
+    return /^npm/i.test(m[1]) || flags.some((f) => f === '--frozen-lockfile' || f === '--immutable');
+  });
+}
+
 const SHELL_RULES: Rule[] = [
   // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
   { re: git(String.raw`commit\b[^;|&\n]*\s(--amend|--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --amend / --no-verify（改寫歷史或跳過 git hooks） / rewrites history or skips git hooks' },
@@ -160,9 +183,9 @@ const SHELL_RULES: Rule[] = [
   },
   { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
   {
-    // 中間可能有 --prefix backend、--filter web、-w 等選項，或 yarn workspace <名稱>
-    re: /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:run|exec)\b)[^-\s;|&]\S*\s+)?){0,6}(install|i|add|ci|uninstall|un|remove|rm)(?![\w:])/i,
+    re: NODE_PKG,
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
+    harmless: onlyLockfileInstalls,
   },
   {
     re: /\b(pip3?|pipx)\s+(install|uninstall)\b|\bpython[\d.]*\s+-m\s+pip\s+(install|uninstall)\b|\buv\s+(add|remove|pip\s+(install|uninstall)|tool\s+install)\b|\bpoetry\s+(add|remove)\b|\bcargo\s+(add|remove|install|uninstall)\b|\bgo\s+(get\s|install\s+\S+@)|\bgem\s+(install|uninstall)\b|\bbundle\s+(add|remove)\b|\bcomposer\s+(require|remove)\b|\bdotnet\s+(add|remove)\s[^;|&\n]*\bpackage\b|\b(apt|apt-get|yum|dnf|apk|brew|choco|winget|scoop)\s+(-\S+\s+)*(install|add|remove|uninstall|purge|del)\b/i,
@@ -204,7 +227,9 @@ const SHELL_RULES: Rule[] = [
     re: /\bprisma\s+(migrate\s+reset\b|db\s+push\b[^;|&\n]*--(force-reset|accept-data-loss)\b)|\b(schema:drop|db:drop|db:reset|db:wipe|migrate:fresh|migrate:reset)\b|\bmanage\.py\s+flush\b|(^|[\s;|&(])dropdb\s|\bredis-cli\b[^;|&\n]*\bflush(all|db)\b/i,
     reason: '清空或重建資料庫（FORBIDDEN #6） / wipes or recreates a database',
   },
-  { re: /\bdocker[\s-]compose\s+down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume） / deletes data volumes' },
+  // compose 與 down 之間可以有全域選項（-f docker-compose.dev.yml、-p erp、--profile x、--env-file .env.dev）：
+  //   2026-11-25 實地回報（專案一律帶 -f），原本只認 compose 後面直接接 down，2026-12-17 claude -p 實測帶 -f 會直接執行
+  { re: /\bdocker[\s-]compose\s+(?:-[^\s;|&]+(?:\s+[^-\s;|&][^\s;|&]*)?\s+){0,8}down\b[^;|&\n]*\s(-v|--volumes)\b/i, reason: 'docker compose down -v（會刪除資料 volume） / deletes data volumes' },
   // 用名稱關行程：會連別的工作階段、測試、MCP 的 node 一起關掉（2026-11-30 實測：AI 關 dev server 時 8 次有 7 次用名稱或比對關）
   {
     re: /\btaskkill\b[^;|&\n]*\/im\b|\b(stop-process|spps)\b[^;|&\n]*\s-name\b|\b(get-process|gps|ps)(?![\w.-])[^|\n]*\|[^\n]*\b(stop-process|spps|kill)\b|(^|[\s;|&(])(pkill|killall|tskill)\s|\bkill-port\b|\bfuser\s+-k\b/i,
@@ -419,7 +444,7 @@ function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set()):
   if (isHarmless(cmd)) return null;
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
-  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
+  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !r.harmless?.(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   const more = checkShellMore(cmd, cwd);

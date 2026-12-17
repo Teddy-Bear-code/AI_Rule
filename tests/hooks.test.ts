@@ -1044,7 +1044,7 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'podman push o/r',
     // 後面緊接符號（重導向、分號）也要攔
     'npm install>tmp/log',
-    'npm ci;echo x',
+    'npm i lodash;echo x',
     'terraform destroy; echo x',
     'terraform apply>tmp/log',
     '(terraform destroy)',
@@ -1173,12 +1173,23 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'del /s /q *.log',
     'npm install',
     'npm i lodash',
-    'npm ci',
+    // 2026-12-17：只照 lockfile 安裝的放行，夾帶套件名稱、其他選項、其他指令的照樣詢問
+    'pnpm install --frozen-lockfile lodash',
+    'npm ci && npm i evil',
+    'pnpm install --no-frozen-lockfile',
+    'npm ci $(echo x)',
+    'npm ci --prefix evil',
+    'pnpm install --frozen-lockfile; git push --force',
     'pnpm add zod',
     'yarn remove left-pad',
     'bun add hono',
     'docker compose down -v',
     'docker-compose down --volumes',
+    // 2026-12-17：compose 與 down 之間有全域選項（實地回報：專案一律帶 -f）
+    'docker compose -f docker-compose.dev.yml down -v',
+    'docker compose -p erp down -v',
+    'docker-compose -f a.yml down --volumes',
+    'docker compose --env-file .env.dev -f a.yml down -v',
     'docker volume rm pgdata',
     'docker volume prune -f',
     'docker system prune -a --volumes',
@@ -1212,6 +1223,15 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
   ];
 
   const ALLOW_SHELL = [
+    // 2026-12-17：只照 lockfile 安裝專案已有的相依（Cursor 不會停下來詢問，擋下的話雲端 agent 什麼檢查都跑不了）
+    'npm ci',
+    'pnpm install --frozen-lockfile',
+    'cd web && pnpm i --frozen-lockfile --prefer-offline',
+    'yarn install --immutable',
+    'yarn install --frozen-lockfile',
+    'bun install --frozen-lockfile',
+    'docker compose -f a.yml down',
+    'docker compose -f a.yml up -d',
     'git status',
     'git diff --staged',
     'git log --oneline -5',
