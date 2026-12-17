@@ -328,6 +328,12 @@ describe('--strict：套用範本的驗收', { skip: !gitAvailable() && '沒有 
     write(dir, '.claude/trust.json', JSON.stringify({ mode: 'strict', checkCommand: 'node -e 0' }));
     git(dir, 'config', 'core.hooksPath', 'scripts/git-hooks');
     sync(dir);
+    // 2026-12-17 實地回報：有 package.json 卻沒有 prepare → 新 clone、雲端 agent 不會啟用 git hooks
+    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node -e 0' } }));
+    const noPrepare = sync(dir, '--check', '--strict');
+    assert.equal(noPrepare.code, 1, noPrepare.out);
+    assert.match(noPrepare.out, /沒有 prepare/);
+    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { prepare: 'git config core.hooksPath scripts/git-hooks || exit 0' } }));
     const ok = sync(dir, '--check', '--strict');
     assert.equal(ok.code, 0, ok.out);
     assert.match(ok.out, /套用完成/);
