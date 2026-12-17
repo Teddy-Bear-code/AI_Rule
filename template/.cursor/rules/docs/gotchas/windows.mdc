@@ -1,9 +1,9 @@
 ---
-description: "Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖、Gradle daemon、os.replace 被拒、pythonw 測不出無主控台"
+description: "Windows / Git Bash 的坑：pkill 無效、TaskStop 關不乾淨、heredoc、控制字元使檔案變 binary、MSYS 路徑轉換、目錄改名被鎖、CRLF 換行符、PowerShell 編碼與 BOM、非 ASCII 路徑、EPERM 檔案鎖、Gradle daemon、os.replace 被拒、pythonw 測不出無主控台、刪除裝過相依的 worktree 只刪一半"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/windows.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:93f262bfb0f7 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/windows.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:08766322e5e5 -->
 
 # Windows / Git Bash 的坑
 
@@ -46,6 +46,15 @@ alwaysApply: false
 - **症狀**：`mv` / `Rename-Item` 回 `Access denied`
 - **原因**：編輯器的 TypeScript server 握著目錄 handle
 - **解法**：`robocopy 'old' 'new' /E /MOVE`
+
+### 刪除裝過相依的 worktree 只刪一半
+
+- **日期**：2026-12-09、2026-12-10（實地回報，同一個專案踩了 5 次以上）
+- **症狀**：`git worktree remove` 回 `Directory not empty` 或 `Filename too long`；worktree 的登記已經移除，資料夾卻刪一半
+- **原因**：pnpm 的 `node_modules` 裡有指向 workspace 套件的 junction，以及超過 260 字元的路徑；`git worktree remove` 先移除登記才刪檔，失敗後只能手動刪資料夾
+- **解法**：先 `git -C <worktree> status --short` 確認乾淨、`find <worktree> -type l` 確認連結都指向 worktree 自己，再 `cmd /c rmdir /s /q "\\?\<完整路徑>"`（`\\?\` 開頭才吃得下長路徑），最後 `git worktree prune`
+- **判斷方式**：錯誤訊息是 `Directory not empty` 或 `Filename too long`，`git worktree list` 已經沒有這個 worktree
+- **防再犯**：連結指向 worktree 以外（例：主目錄）時不要刪，先回報；`rmdir /s`、`Remove-Item -Recurse` 遇到指向外面的 junction 會不會連目標一起刪沒有實測，所以連結檢查不能省
 
 ### 換行符（CRLF）
 

@@ -1,5 +1,5 @@
 ---
-description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap, build reuses old artifacts, artifacts in git history, a .gitignore rule without a leading slash ignoring deeper folders, CI checks that run empty
+description: Deploy and script gotchas: set -e swallows error messages, CLI usage changed but docs not updated, auto-rollback does not roll back config, resources released on connection close, rate limiting vs idempotent resends, systemd MemoryHigh without swap, build reuses old artifacts, artifacts in git history, a .gitignore rule without a leading slash ignoring deeper folders, CI checks that run empty, git runs even though the step before failed, cloud agents without node_modules
 ---
 
 # Deploy and Script Gotchas
@@ -71,3 +71,20 @@ description: Deploy and script gotchas: set -e swallows error messages, CLI usag
 - **Symptom**: you assumed CI would block it, and only found out when something broke that the step had always run empty
 - **Cause**: the directory or file path being checked is mistyped or does not exist, and the script passes when it finds nothing
 - **Fix**: every CI check needs proof that it fails when something is deliberately broken; scripts must error when a path they reference does not exist
+
+### git runs even though the step before it failed
+
+- **Date**: 2026-12-13 (field report; the second time for this kind of mistake)
+- **Symptom**: `git commit -F - <<'EOF' … EOF` was blocked by pre-commit, and the `git push` on the next line still pushed an empty branch; in `node scripts/sync-cursor-rules.mjs | tail -3 && …; git add …` the sync actually failed, and files with conflict markers were added anyway
+- **Cause**: commands after `;` or a new line run whether or not the earlier ones succeeded; a pipeline's exit code is the last command's (`tail`), so `&&` never sees the earlier failure
+- **Fix**: chain every git write with `&&`; with a pipe, `set -o pipefail` first
+- **Prevention**: "Git" in [shared.md](../../rules/shared.md)
+
+### Cloud agents have no `node_modules`, so typecheck, tests and build never ran
+
+- **Date**: 2026-12-17 (field report: every PR from Cursor cloud agents in one project said "not run", all verification was left to CI, and since the generate command could not run, migration snapshots were hand-written as stubs)
+- **Symptom**: the PR description says "typecheck / build not run"; pre-commit prints "node_modules missing, skipping checkCommand"
+- **Cause**: cloud agents clone afresh every time; Cursor does not stop to ask, and the guard hook used to block every install command
+- **Fix**: install dependencies in the cloud environment's setup (Cursor: `install` in `.cursor/environment.json`; Claude Code on the web: the environment's setup script); inside a session you can also run a lockfile-only install directly, `npm ci` or `pnpm install --frozen-lockfile` (the guard hook allows it)
+- **How to tell**: `ls node_modules` finds nothing; the `trust.mjs check` output says "skipping"
+- **Prevention**: git hooks don't enable themselves either → add `prepare` to `package.json` (step 5 of "Quick Start" in the README; `sync-cursor-rules.mjs --check --strict` checks it)

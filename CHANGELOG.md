@@ -12,6 +12,30 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+起因（下面標「實地回報」的項目）：2026-12-17 巡查 3 個套用範本的專案（其中 2 個已升到 v2.0.0，主要由 Cursor 雲端 agent 開發）的版控紀錄、踩坑紀錄與 PR 審查，找出範本沒涵蓋、實際出過事的地方。
+
+### Fixed
+
+- **guard hook 漏擋 `docker compose -f <檔> down -v`**（實地回報：專案一律帶 `-f`，自己在 `project-rules.json` 補了一條）：規則要求 `compose` 後面直接接 `down`，中間有 `-f`、`-p`、`--env-file`、`--profile` 等全域選項就放行。2026-12-17 `claude -p` 沙盒（假的 docker）實測：修正前 `docker compose -f docker-compose.dev.yml down -v` 直接執行，修正後先詢問；`docker compose -f … ps` 照常執行
+- **Cursor 裡連只照 lockfile 安裝都被擋，雲端 agent 跑不了任何檢查**（實地回報：Cursor 不會停下來詢問，guard hook 把安裝一律改成擋下；雲端 agent 從頭到尾沒有 `node_modules`，PR 一再寫 typecheck / build「未取得」，還因為跑不了產生指令而手寫 migration 快照）：只照 lockfile 安裝專案已有的相依（`npm ci`、`pnpm` / `bun install --frozen-lockfile`、`yarn install --frozen-lockfile` / `--immutable`）放行；夾帶套件名稱、白名單以外的選項（`--prefix` 等）、`$( )`，或同一行還有其他安裝 / 危險指令就照舊詢問。FORBIDDEN #5 同步寫明
+  - Claude Code 的 `settings.json` 的 `ask`（`pnpm install:*` 等前綴）不變：Claude Code 裡 `pnpm install --frozen-lockfile` 照舊詢問，`npm ci` 不再詢問
+- **`weakened-checks` 擋下時，訊息叫人加 `code-check:allow`，但這條規則不接受**（實地回報：AI 照做後還是被擋，白試一輪）：只有不接受標記的規則擋下時，改說「加了也一樣擋，拿掉放寬的寫法，或由使用者加進 `codeDisable`」；同時有其他規則擋下才另外說明標記的用法
+
+### Added
+
+- **`sync-cursor-rules.mjs --check --strict` 檢查 `package.json` 有沒有啟用 git hooks 的 `prepare`**（實地回報：3 個專案都沒有。`core.hooksPath` 是每個 clone 自己的設定，新 clone 與每次重新 clone 的雲端 agent 都沒啟用；雲端 agent 的大 commit 沒寫「不拆：」也進了版控）：有 `package.json`、`prepare` / `postinstall` 裡沒有 `core.hooksPath` 或 `husky` 就列出。`install.mjs` 的下一步與 README 同步提醒
+- 規則（實地回報）：
+  - `shared.md`：git 寫入接在別的指令後面一律用 `&&`、有管線先 `set -o pipefail`（commit 被擋了 push 照樣執行，同類兩次）；PR 的 base 不是 `main` 先確認並講好合回時間（工作幾週都留在整合分支，CI、branch protection 只認 `main`）；不手寫框架產生的檔案（手寫的 migration 快照會讓下一支 migration 刪掉資料表）
+  - `parallel-work.md`：暫存檔名帶工作名稱（PR 內文被別的 agent 的同名檔蓋掉）、commit 前確認分支（功能 commit 進了別人的分支）、新 worktree 沒有環境檔時請使用者準備
+  - `reviewer.md`：複審要對整份新 diff 從頭審（修正輪帶進 4 個新問題）
+  - gotchas：Windows 刪除裝過相依的 worktree 只刪一半（踩了 5 次以上）、前一步失敗 git 照樣執行、雲端 agent 沒有 `node_modules`
+  - README 升級說明：專案有 formatter 時，先把範本的 `.mjs` 加進 ignore（升級後得另外補 commit 修格式）
+
+### 合併到既有專案時
+
+- `--check --strict` 會多列出「`package.json` 沒有 `prepare`」：加 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"`（改防護設定，使用者同意才加）；已經用 husky 的不受影響
+- 用 Cursor 雲端 agent 的專案：在 Cursor 雲端環境設定的 install 步驟先裝好相依
+
 ## [2.0.0] - 2026-12-10
 
 **這一版沒有「照舊用法會壞」的變更**：版本號升到 2.0.0 是宣告範本進入穩定維護，已套用的專案照平常用 `node install.mjs <專案> --update` 升級。之後只有三種情況才改範本：套用範本的專案實地回報、Claude Code / Cursor 改版讓防護失效、誤擋干擾日常工作。

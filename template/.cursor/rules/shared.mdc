@@ -3,7 +3,7 @@ description: "全平台共用規則（驗證、Git、型別同步、安全、時
 globs:
 alwaysApply: true
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:6472a9c7c910 -->
+<!-- 自動產生，請勿直接修改：來源 .claude/rules/shared.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:52990a0b3399 -->
 
 # Shared Development Rules
 
@@ -32,12 +32,12 @@ alwaysApply: true
 
 ## Git
 
-- Branch：`main`（可上線）、`feat/*`、`fix/*`、`docs/*`、`chore/*`
+- Branch：`main`（可上線）、`feat/*`、`fix/*`、`docs/*`、`chore/*`；PR 的 base 不是 `main`（例：長期的整合分支）→ 先跟使用者確認，並講好什麼時候合回 `main`：CI、branch protection、push 到 `main` 的詢問都只認 `main`，在整合分支上全部沒作用（實地回報：工作幾週都留在整合分支）
 - Commit message 用 Conventional Commits：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` / `perf:`（🛡️ type、冒號後的空格、主旨的 BOM 由 commit-msg hook 擋；程式超過 40 個檔案或 5000 行要在內文寫「不拆：原因」）
 - **scope 寫「功能」不寫「目錄」**：✅ `feat(order):`、`fix(ci):` ❌ `feat(frontend):`、`fix(backend):`（🛡️ 子專案目錄名稱由 commit-msg hook 擋）
 - 內文用繁體中文，寫「做了什麼」與「為什麼」
 - **每個 commit 都要能單獨 `git revert`**：程式＋它引用的新檔、DTO＋產生的型別、migration＋對應文件放同一個；不同功能、部署腳本、規則文件、純刪死碼分開。細節見 [commit-split.md](docs/shared/commit-split.mdc)
-- `git add` 逐一指定檔案，不用 `git add -A` / `git add .`（避免帶進 mockup、暫存檔）
+- `git add` 逐一指定檔案，不用 `git add -A` / `git add .`（避免帶進 mockup、暫存檔）；git 寫入（`add`、`commit`、`push`）接在別的指令後面一律用 `&&`；前面有管線（`… | tail`）先 `set -o pipefail`。❌ 用 `;` 或換行接在可能失敗的指令後面（實地回報：commit 被 pre-commit 擋下，下一行的 push 照樣執行）
 - ❌ 不自行 commit、不加 AI 署名（見 CLAUDE.md FORBIDDEN）
 
 ### 與遠端同步（MANDATORY）
@@ -98,7 +98,7 @@ alwaysApply: true
 
 - ❌ `any`、`as any`、`as unknown as X` 掩蓋資料問題；形狀不明用 `unknown` + 驗證
 - ❌ 為了讓編譯過而放寬型別
-- 新增第三方 import 前確認 `package.json` 有該依賴（含 `@types`）；沒有 → 照 FORBIDDEN 先問
+- 新增第三方 import 前確認 `package.json` 有該依賴（含 `@types`）；沒有 → 照 FORBIDDEN 先問；❌ 手寫框架產生的檔案（migration 快照、產生的 API 型別、路由 / importMap）：產生指令跑不了就停下，列進「等你決定」並註明會擋住 merge（實地回報：手寫的 migration 快照只有幾百 bytes，下一支 migration 會把資料表刪掉）
 - 每個 package 只用一種 lockfile
 
 ## 註解

@@ -1,9 +1,9 @@
 ---
-description: "部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法沒改文件、自動回退沒回退設定、資源在連線 close 時歸還、限流與冪等重送、systemd MemoryHigh 無 swap、建置沿用舊產物、產物進 git 歷史、.gitignore 沒有開頭斜線忽略到深層資料夾、CI 空跑"
+description: "部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法沒改文件、自動回退沒回退設定、資源在連線 close 時歸還、限流與冪等重送、systemd MemoryHigh 無 swap、建置沿用舊產物、產物進 git 歷史、.gitignore 沒有開頭斜線忽略到深層資料夾、CI 空跑、前一步失敗 git 照樣執行、雲端 agent 沒有 node_modules"
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/deploy-and-scripts.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:c1d2f5ea8d6d -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/gotchas/deploy-and-scripts.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:12098dcd5d62 -->
 
 # 部署與腳本的坑
 
@@ -74,3 +74,20 @@ alwaysApply: false
 - **症狀**：以為 CI 會擋，出事才發現那個步驟一直是空跑
 - **原因**：檢查的目錄或檔案路徑打錯、不存在，腳本找不到東西就直接通過
 - **解法**：每個 CI 檢查都要有一個「故意弄壞時會失敗」的證明；腳本引用的路徑不存在時要報錯
+
+### 前一步失敗了，後面的 git 照樣執行
+
+- **日期**：2026-12-13（實地回報，同類第二次）
+- **症狀**：`git commit -F - <<'EOF' … EOF` 被 pre-commit 擋下，下一行的 `git push` 還是推出一個空分支；`node scripts/sync-cursor-rules.mjs | tail -3 && …; git add …` 同步其實失敗，含衝突標記的檔照樣被 add
+- **原因**：`;` 與換行後面的指令不管前面成敗都會跑；管線的結束碼是最後一個指令（`tail`）的，`&&` 看不到前面的失敗
+- **解法**：git 寫入前一律用 `&&` 串；有管線先 `set -o pipefail`
+- **防再犯**：[shared.md](../../shared.mdc)「Git」
+
+### 雲端 agent 沒有 `node_modules`，型別檢查、測試、build 都沒跑
+
+- **日期**：2026-12-17（實地回報：Cursor 雲端 agent 一整個專案的 PR 都寫「未取得」，驗證全靠 CI；跑不了產生指令，還手寫了 migration 快照的存根）
+- **症狀**：PR 說明寫「typecheck / build 未執行」，pre-commit 印「缺 node_modules，略過 checkCommand」
+- **原因**：雲端 agent 每次重新 clone；Cursor 不會停下來詢問，guard hook 以前把所有安裝指令一律擋下
+- **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（guard hook 放行）
+- **判斷方式**：`ls node_modules` 不存在；`trust.mjs check` 的輸出有「略過」
+- **防再犯**：git hooks 也不會自己啟用 → `package.json` 加 `prepare`（README「快速開始」第 5 步，`sync-cursor-rules.mjs --check --strict` 會檢查）

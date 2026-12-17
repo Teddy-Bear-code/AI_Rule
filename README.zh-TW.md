@@ -127,7 +127,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
-   這是每個 clone 各自的設定，換一台電腦就要再設一次。用 npm / pnpm 的專案可以在 `package.json` 加 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"`，裝相依時自動設定（沒有 `.git` 的地方，例如 Docker 建置、tarball 部署，會略過而不是讓安裝失敗）（改防護設定，由使用者決定）
+   這是每個 clone 各自的設定，換一台電腦就要再設一次，每次重新 clone 的雲端 agent（Claude Code 雲端、Cursor 雲端）也沒有。用 npm / pnpm 的專案可以在 `package.json` 加 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"`，裝相依時自動設定（沒有 `.git` 的地方，例如 Docker 建置、tarball 部署，會略過而不是讓安裝失敗）（改防護設定，由使用者決定）
    <details>
    <summary>已經用 husky、團隊有人用 macOS / Linux、換行符</summary>
 
@@ -143,7 +143,7 @@ node <本 repo 路徑>/install.mjs <新專案路徑> --lang en   # 英文版規�
 6. **`.gitignore` 加 `tmp/`**（mockup、測試暫存檔放這裡）
 7. **設定 `checkCommand`**：在 `.claude/trust.json` 填改完程式要自動跑的檢查（例 `pnpm run check`）。沒設就沒有機器檢查，AI 漏跑測試也不會被擋下（實測 3 次有 1 次改壞了還回報通過）；`node scripts/trust.mjs` 會依 `package.json` 列出建議值
 8. **確認 Cursor**：Settings → Rules 看得到 Project Rules，且沒被手動關閉
-9. **驗收**：`node scripts/sync-cursor-rules.mjs --check --strict` 通過才算裝好（【填寫】都填完或改寫成「不採用：原因」、`checkCommand` 已設定、git hooks 已啟用）。交給 AI 套用時以這個指令的結果為準，不只看 AI 回報「完成」（實際專案：步驟被標成完成，還有【填寫】沒填、`checkCommand` 是空的）
+9. **驗收**：`node scripts/sync-cursor-rules.mjs --check --strict` 通過才算裝好（【填寫】都填完或改寫成「不採用：原因」、`checkCommand` 已設定、git hooks 已啟用；npm / pnpm 專案還要有啟用它的 `prepare`，新 clone 才會自動設好）。交給 AI 套用時以這個指令的結果為準，不只看 AI 回報「完成」（實際專案：步驟被標成完成，還有【填寫】沒填、`checkCommand` 是空的）
 10. **規則檔獨立一個 commit**：`docs(rules): 導入通用 AI 規則範本`
 
 ### 裝好之後：變成你自己的規則
@@ -196,6 +196,7 @@ node <本 repo 路徑>/install.mjs <專案路徑> --update --continue  # 衝突�
 - 舊版、新版都從 git tag 取（第一次安裝也是），不讀這個 repo 的工作區，還沒發布的修改不會裝進你的專案（測試未發布版本用 `--from-worktree`）
 - 衝突不會把 `<<<<<<<` 標記寫進原檔：`settings.json` 或 hook 壞掉，防護會在不知不覺中失效。改好 `.template-update/files/` 裡的檔案（想保留專案版本就刪掉那個檔案），`--continue` 會檢查沒有殘留標記、JSON 能解析、`.mjs` 語法正確，才搬回原位。所有衝突都解完才會更新 `.claude/TEMPLATE_VERSION`；`--abort` 放棄
 - 兩邊都改過的 JSON 不會悄悄合併，一律交給你確認合併結果
+- **專案有 formatter（Prettier、Biome 等）**：先把範本的 `scripts/*.mjs`、`.claude/hooks/*.mjs` 加進它的 ignore（例 `.prettierignore`），範本檔案不要被格式化。格式化過的檔案每次升級都會被當成「你改過」，產生不必要的衝突；ignore 沒列到的新檔案升級後會讓 `format:check` 失敗（實地回報：升級後得另外補一個 commit 修格式）
 - 完成後重新產生 `.cursor/rules`、跑防護自我檢查；語言依專案的 `CLAUDE.md` 自動判斷
 - 沒有 `.claude/TEMPLATE_VERSION` 的專案（很早期安裝的）：用 `--base <版本>` 指定，或用 `--diff` 手動合併：
 
