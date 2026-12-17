@@ -180,6 +180,23 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     assert.notEqual(blocked.code, 0);
     assert.match(blocked.out, /放寬檢查/);
   });
+
+  // 2026-12-09 實地回報：weakened-checks 擋下時，訊息叫人加 code-check:allow，但這條規則不接受，AI 照做後白試一輪
+  test('信任模式：只有 weakened-checks 擋下時，訊息不叫人加 code-check:allow；混了其他規則才兩種都講', (t) => {
+    const dir = setup(t);
+    write(dir, '.claude/trust.json', JSON.stringify({ mode: 'ladder', level: 1 }));
+    git(dir, 'add', '.claude/trust.json');
+    assert.equal(git(dir, 'commit', '-qm', 'chore(trust): ladder').code, 0);
+    const only = commitFile(dir, 'src/c.ts', '// eslint-disable-next-line no-console\nconsole.info(1);\n');
+    assert.notEqual(only.code, 0);
+    assert.match(only.out, /weakened-checks 不接受 code-check:allow/);
+    assert.doesNotMatch(only.out, /同意後才在該行加 code-check:allow/);
+    git(dir, 'reset', '-q');
+    const mixed = commitFile(dir, 'src/d.ts', "// eslint-disable-next-line no-console\nconsole.info(1);\napp.enableCors({ origin: '*' });\n");
+    assert.notEqual(mixed.code, 0);
+    assert.match(mixed.out, /weakened-checks 不接受 code-check:allow/);
+    assert.match(mixed.out, /其他問題確定是誤判/);
+  });
 });
 
 describe('自我檢查驗證專案的 code 規則', () => {

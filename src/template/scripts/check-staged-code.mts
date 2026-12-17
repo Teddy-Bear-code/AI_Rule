@@ -205,15 +205,24 @@ if (isMain()) {
   const { disable, own } = projectConfig();
   const trusting = (await trustMode()) !== 'strict';
   const rules = [...BUILTIN.filter((r) => !disable.includes(r.id) && (trusting || !r.trustOnly)), ...own.map(compile).filter(Boolean) as CodeRule[]];
-  const problems = findProblems(stagedFiles(), rules);
+  const files = stagedFiles();
+  const problems = findProblems(files, rules);
   if (problems.length) {
     console.error('✗ 即將 commit 的程式碼有問題，commit 已取消 / Problems in the staged code. Commit cancelled:');
     [...new Set(problems)].forEach((p) => console.error(`  - ${p}`));
     // 先寫怎麼修、再寫例外：只寫例外時，AI 被擋下 5 次有 4 次直接加例外繞過（2026-11-30 實測）
     console.error('  → 照上面「→」後面的做法修正程式，修完重新 git add 再 commit');
     console.error('    Fix the code as described after "→", then git add and commit again');
-    console.error(`  確定是誤判（不是為了讓 commit 過）→ 先問使用者；同意後才在該行加 ${ALLOW_MARKER} 並寫原因，整條規則不適用則加進 project-rules.json 的 codeDisable`);
-    console.error(`    Only if it is a false positive (not just to get the commit through) → ask the user first; with their OK, add ${ALLOW_MARKER} with a reason on that line, or add the rule id to codeDisable in project-rules.json`);
+    // 不接受 code-check:allow 的規則（weakened-checks）另外講：原本一律叫人加標記，AI 照做後還是被擋，白試一輪（2026-12-09 實地回報）
+    const strict = [...new Set(rules.filter((r) => r.noAllowMarker && findProblems(files, [r]).length).map((r) => r.id))];
+    if (strict.length) {
+      console.error(`  ${strict.join('、')} 不接受 ${ALLOW_MARKER}（加了也一樣擋）：拿掉放寬的寫法；真的需要就先問使用者，由使用者把規則 id 加進 project-rules.json 的 codeDisable`);
+      console.error(`    ${strict.join(', ')} ignores ${ALLOW_MARKER} (adding it changes nothing): remove the weakening; if it is really needed, ask the user, who can add the rule id to codeDisable in project-rules.json`);
+    }
+    if (problems.length > findProblems(files, rules.filter((r) => r.noAllowMarker)).length) {
+      console.error(`  ${strict.length ? '其他問題' : ''}確定是誤判（不是為了讓 commit 過）→ 先問使用者；同意後才在該行加 ${ALLOW_MARKER} 並寫原因，整條規則不適用則加進 project-rules.json 的 codeDisable`);
+      console.error(`    ${strict.length ? 'For the other problems: ' : ''}Only if it is a false positive (not just to get the commit through) → ask the user first; with their OK, add ${ALLOW_MARKER} with a reason on that line, or add the rule id to codeDisable in project-rules.json`);
+    }
     process.exit(1);
   }
 }
