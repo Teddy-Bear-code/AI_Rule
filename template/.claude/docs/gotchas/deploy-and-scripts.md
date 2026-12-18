@@ -85,6 +85,6 @@ description: 部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法�
 - **日期**：2026-12-17（實地回報：Cursor 雲端 agent 一整個專案的 PR 都寫「未取得」，驗證全靠 CI；跑不了產生指令，還手寫了 migration 快照的存根）
 - **症狀**：PR 說明寫「typecheck / build 未執行」，pre-commit 印「缺 node_modules，略過 checkCommand」
 - **原因**：雲端 agent 每次重新 clone；Cursor 不會停下來詢問，guard hook 以前把所有安裝指令一律擋下
-- **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（guard hook 放行；要寫成單獨一條指令，接 `2>&1 | tail`、`--filter` 等在 Cursor 仍會被擋）
+- **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（Cursor 的 guard hook 放行，Claude Code 仍會詢問確認；要寫成單獨一條指令，接 `2>&1 | tail`、`--filter` 等在 Cursor 仍會被擋）
 - **判斷方式**：`ls node_modules` 不存在；`trust.mjs check` 的輸出有「略過」
 - **防再犯**：git hooks 也不會自己啟用 → `package.json` 加 `prepare`（README「快速開始」第 5 步，`sync-cursor-rules.mjs --check --strict` 會檢查）
