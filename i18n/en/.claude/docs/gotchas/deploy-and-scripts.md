@@ -88,3 +88,19 @@ description: Deploy and script gotchas: set -e swallows error messages, CLI usag
 - **Fix**: install dependencies in the cloud environment's setup (Cursor: `install` in `.cursor/environment.json`; Claude Code on the web: the environment's setup script); inside a session you can also run a lockfile-only install directly, `npm ci` or `pnpm install --frozen-lockfile` (the guard hook allows it in Cursor, while Claude Code still asks to confirm; you can add `2>&1 | tail`, prefix `CI=true`, or use pnpm's `--filter` / `-C` / `-r`, while package names or other options such as `--legacy-peer-deps` are still blocked in Cursor. Forms with the options before `install`, such as `pnpm --filter web install --frozen-lockfile`, do not match Claude Code's ask list and follow the permission mode)
 - **How to tell**: `ls node_modules` finds nothing; the `trust.mjs check` output says "skipping"
 - **Prevention**: git hooks don't enable themselves either → add `prepare` to `package.json` (step 5 of "Quick Start" in the README; `sync-cursor-rules.mjs --check --strict` checks it)
+
+### The local commit-msg hook blocks AI attribution, but `main` still has it after a squash merge
+
+- **Date**: 2026-12-23 (field report: 4 squash commits on the same day all carry `Co-authored-by: Cursor Agent`, with GitHub as the committer)
+- **Symptom**: every commit on the branch passed commit-msg, yet the commit on `main` has AI attribution
+- **Cause**: GitHub creates the squash commit on its servers, so local git hooks never run; GitHub lists the author of every commit in the PR as `Co-authored-by` (since 2019-12). A cloud agent that commits under its own identity (e.g. the author is `Cursor Agent`) gets listed, even when the messages themselves have no attribution
+- **Fix**: on Squash and merge, delete the `Co-authored-by` lines from the message box before confirming; in the cloud environment's setup step, run `git config user.name` / `user.email` with your own identity so the agent is not the commit author (inferred from GitHub's behavior, not tested on a real cloud agent). Do not rewrite history for commits already on `main`
+- **How to tell**: after opening the PR, run `git log --format='%an <%ae>' origin/main..HEAD | sort -u` and look for an agent among the authors
+
+### `git lfs install` says `Hook already exists: post-commit`
+
+- **Date**: 2026-12-23 (field report: a project using LFS had to add the hooks itself; reproduced with the template's hooks)
+- **Symptom**: with `core.hooksPath` set, `git lfs install` fails, and untracked `pre-push` and `post-checkout` files appear in `scripts/git-hooks/`
+- **Cause**: LFS writes its 4 hooks (`pre-push`, `post-checkout`, `post-commit`, `post-merge`) into the folder `core.hooksPath` points to; the template already has a different `post-commit`, so it stops
+- **Fix**: add the line `git lfs post-commit "$@"` before `exit 0` in the template's `post-commit`, create the other LFS hooks from what `git lfs update --manual` prints, and commit them together (this changes the guardrails, so the user must agree). After merging, `git lfs install` still reports the same error; on a new machine use `git lfs install --skip-repo`, which sets up the filters without touching the hooks. ❌ Following the hint to run `git lfs update --force`: it overwrites the template's `post-commit`, losing the trust ladder's commit records and the archived reviews
+- **How to tell**: `git status --short scripts/git-hooks` shows no untracked files; after pushing, `git lfs pull` in another clone gives images that open

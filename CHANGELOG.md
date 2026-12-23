@@ -23,8 +23,14 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - Claude Code：pnpm 的選項寫在 `install` 前面時（`pnpm --filter web install --frozen-lockfile`、`-C`、`-r`），不符合 `settings.json` 的 `pnpm install:*` 前綴，guard hook 也不再詢問，改由 Claude Code 的權限模式決定；`npm ci 2>&1 | tail`、`CI=true npm ci` 照舊詢問（2.1.356 實測）
 - **`weakened-checks` 擋下時，訊息叫人加 `code-check:allow`，但這條規則不接受**（實地回報：AI 照做後還是被擋，白試一輪）：只有不接受標記的規則擋下時，改說「加了也一樣擋，拿掉放寬的寫法，或由使用者加進 `codeDisable`」；同時有其他規則擋下才另外說明標記的用法
 
+- **Cursor 自己加的 AI 署名：`Co-authored-by: Cursor` 讓 commit 一直失敗，`Made-with: Cursor`、`Generated-by: Cursor` 則放行**（2026-12-23 實地回報：兩個專案各自在 `commit-msg` 加了移除步驟）：這些行是 Cursor 的工具在 git hook 之前加的，不是模型寫的，改 message 重試還是會再加；設定可以關，但雲端 agent 與部分 CLI 版本不理會
+  - 修正：`check-commit-msg.mjs` 把整行完全相同的這 3 種署名（含 `Cursor Agent <cursoragent@cursor.com>`）從 message 移除再檢查，並印出已移除；其他 AI 的 `Co-Authored-By`、`Generated with …` 照擋，另外多擋 `Made-with:` / `Generated-by:` 接 AI 工具名稱
+  - 驗證：2026-12-23 用真的 `git commit` 走 hook 測試；沒有用真的 Cursor 跑。雲端 agent 若在 repo 的 hook 之後才加署名，這裡移除不到（未確認）
+- **用 `for` 迴圈檢查 `.env` 在不在，被當成讀取內容擋下**（2026-12-23 實地回報）：`for f in .env backend/.env; do test -f "$f" && echo "$f 有"; done` 現在放行。整條指令只能有 `test -f` / `[ -f ]` 與印檔名的 `echo`（含 `if … then … else … fi`）才放行，迴圈裡有其他指令、`$( )`、轉向照擋
+
 ### Added
 
+- gotchas（2026-12-23 實地回報）：squash merge 由 GitHub 建立 commit、不跑本機 hook，會把雲端 agent 列成 `Co-authored-by`；`git lfs install` 因範本的 `post-commit` 失敗時怎麼合併（不要用 `--force`）
 - **`sync-cursor-rules.mjs --check --strict` 檢查 `package.json` 有沒有啟用 git hooks 的 `prepare`**（實地回報：3 個專案都沒有。`core.hooksPath` 是每個 clone 自己的設定，新 clone 與每次重新 clone 的雲端 agent 都沒啟用；雲端 agent 的大 commit 沒寫「不拆：」也進了版控）：有 `package.json`、`prepare` / `postinstall` 裡沒有 `core.hooksPath` 或 `husky` 就列出。`install.mjs` 的下一步與 README 同步提醒
 - 規則（實地回報）：
   - `shared.md`：git 寫入接在別的指令後面一律用 `&&`、有管線先 `set -o pipefail`（commit 被擋了 push 照樣執行，同類兩次）；PR 的 base 不是 `main` 先確認並講好合回時間（工作幾週都留在整合分支，CI、branch protection 只認 `main`）；不手寫框架產生的檔案（手寫的 migration 快照會讓下一支 migration 刪掉資料表）
@@ -36,6 +42,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### 合併到既有專案時
 
 - `--check --strict` 會多列出「`package.json` 沒有 `prepare`」：加 `"prepare": "git config core.hooksPath scripts/git-hooks || exit 0"`（改防護設定，使用者同意才加）；已經用 husky 的不受影響
+- 自己在 `scripts/git-hooks/commit-msg` 加過移除 Cursor 署名的步驟：升級後可以拿掉，範本已內建
 - 用 Cursor 雲端 agent 的專案：在 Cursor 雲端環境設定的 install 步驟先裝好相依
 
 ## [2.0.0] - 2026-12-10

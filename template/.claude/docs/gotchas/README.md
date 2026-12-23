@@ -16,7 +16,7 @@ description: 踩坑紀錄索引：依主題找對應檔案、新增紀錄的格�
 | [nestjs.md](nestjs.md) | NestJS / class-validator / Swagger |
 | [postgresql.md](postgresql.md) | PostgreSQL：bigint、字串比較、function overload、snake_case |
 | [frontend.md](frontend.md) | React / Radix / React Hook Form / TanStack Query / i18n |
-| [deploy-and-scripts.md](deploy-and-scripts.md) | 部署、shell 腳本、設定回退、併發與資源歸還、建置產物、`.gitignore` 規則、CI 空跑、git 指令的串接、雲端 agent 的相依 |
+| [deploy-and-scripts.md](deploy-and-scripts.md) | 部署、shell 腳本、設定回退、併發與資源歸還、建置產物、`.gitignore` 規則、CI 空跑、git 指令的串接、雲端 agent 的相依、squash merge 帶進 AI 署名、Git LFS 的 hook |
 
 新主題放不進上面任何一份 → 開新檔（檔名用主題英文 kebab-case），並**在這張表加一列**。
 
