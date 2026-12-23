@@ -39,7 +39,7 @@ Claude Code and Cursor share the same rule set. **Edit only here (and the root `
 └── skills/
     ├── validate-plan/     # /validate-plan <plan file>
     ├── verify-app/        # starts the app, drives it, collects evidence (a skeleton: done only once every placeholder is filled in)
-    ├── trust/             # /trust: view or switch the trust mode (only the user runs it), /trust sample to spot-check
+    ├── trust/             # /trust: view or switch the trust mode (only the user runs it), /trust sample to spot-check, /trust open for time-limited wide open
     └── scan-findings/     # /scan-findings: background scan, findings are only appended to the findings file, no code changes
 ```
 

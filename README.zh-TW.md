@@ -274,6 +274,7 @@ flowchart LR
 - 信任模式下，碰到 one-way door 不卡住整個任務：先做完其他工作，最後列在「等你決定」
 - 放手不等於不看：人的工作從「每筆都看」變成「每天抽樣、出錯就 revert 並把那類錯誤寫成檢查」
 - 切換：`node scripts/trust.mjs ladder | up | down | auto | strict`（AI 執行會先問你，Cursor 擋下）；細節見 [trust-ladder.md](template/.claude/docs/shared/trust-ladder.md)
+- **全開（限時）**：在自己的終端機執行 `node scripts/trust.mjs open 4`，4 小時內 commit、push 到非 main 分支、開 PR，以及測試、CI、獨立審查都過的 merge 與發版都不再詢問；force push、刪資料、正式環境、安裝新套件仍然會問。AI 開不了，時間到自動關閉，`node scripts/trust.mjs log` 可以事後查
 
 ## 專案結構
 

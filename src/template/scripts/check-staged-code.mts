@@ -180,11 +180,11 @@ function stagedFiles(): StagedFile[] {
   return [...byPath.values()];
 }
 
-/** 信任模式（ladder / auto）才套用 trustOnly 的規則；trust.mjs 不存在（舊專案只升級了部分檔案）就當作 strict */
+/** 信任模式（ladder / auto）與全開才套用 trustOnly 的規則；trust.mjs 不存在（舊專案只升級了部分檔案）就當作 strict */
 async function trustMode(): Promise<string> {
   try {
-    const { readConfig } = await import('./trust.mjs');
-    return readConfig(ROOT).config.mode;
+    const { activeConfig } = await import('./trust.mjs');
+    return activeConfig(ROOT).config.mode;
   } catch {
     return 'strict';
   }

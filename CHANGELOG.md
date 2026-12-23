@@ -16,6 +16,13 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 - **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在每個 push 都看，push 之前換到 main 的也詢問（Cursor 擋下）；`git push origin 2>&1` 的重導向不再被當成目的地。main 有 branch protection 的專案原本就會被平台擋下
 
+### Added
+
+- **全開（限時）：`node scripts/trust.mjs open [小時]`**（2026-12-23 使用者要求：一天內被權限提示打斷太多次）：使用者在自己的終端機開啟，預設 4 小時、最多 24 小時，時間到自動關閉，只對這個 repo 有效；`close` 立刻關閉，`log` 查期間做了什麼
+  - 直接做：commit、rebase、push 到非 main 分支（含 `--force-with-lease`）、開 PR、只照 lockfile 安裝、刪除可以重新產生的資料夾；`trust.mjs merge` 不限低風險，但仍要 required checks 與獨立審查 PASS；新的 `trust.mjs release <tag>` 確認 CI 與獨立審查才打 tag
+  - 仍然詢問（Cursor 擋下）：push 到 main、`--force`、刪除沒有備份的檔案或資料、production、安裝新套件、對外發訊息、改防護本身；機密檢查不受影響
+  - `settings.json` 新增 `PermissionRequest` hook：Claude Code 的 `ask` 規則不管 PreToolUse 回什麼都會詢問（官方文件），改由這個 hook 在全開時代替使用者同意認得的寫法。**已套用的專案更新時要合併這一段**，沒合併的話 `npm ci`、`rm -rf dist` 等仍會詢問
+
 ## [2.1.0] - 2026-12-23
 
 起因（下面標「實地回報」的項目）：2026-12-23 巡查 8 個套用範本的專案，以及 2026-12-17 巡查 3 個套用範本的專案（其中 2 個已升到 v2.0.0，主要由 Cursor 雲端 agent 開發）的版控紀錄、踩坑紀錄與 PR 審查，找出範本沒涵蓋、實際出過事的地方。

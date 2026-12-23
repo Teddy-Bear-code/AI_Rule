@@ -136,7 +136,33 @@ Daily sampling (the human's job changes from "look at every one" to "sample, fix
 
 L3's permissions, plus: when `mainAutoDeploys` is `false` (main does not deploy automatically), PRs with ordinary code can merge too (a reviewer PASS is still required). No evidence needs to be collected, but unmet prerequisites are listed so the user decides knowing what is missing.
 
+## Wide open (time-limited)
+
+When you don't want to be interrupted, turn it on in **your own terminal** (the AI can't, and neither can Claude Code's `!`):
+
+```bash
+node scripts/trust.mjs open 4          # wide open for 4 hours (default 4, at most 24), closes by itself
+node scripts/trust.mjs close           # close now
+node scripts/trust.mjs log             # afterwards: what was done without asking while open
+```
+
+| While open | Operations |
+|---|---|
+| Done directly | commit (including `--amend`), rebase, push to non-main branches (including `--force-with-lease`), opening PRs, `trust.mjs merge`, `trust.mjs release`, lockfile-only installs, deleting folders that `.gitignore` ignores and that can be regenerated (`node_modules`, `dist`…) |
+| Still asks (Cursor blocks) | push to main, `--force`, deleting other files or data, production and deploys, operations that cost money, installing new packages, messages to others, changing the guardrails, switching the trust mode |
+| Always blocked | Secrets on the command line, reading out `.env` contents (same as usual; wide open doesn't affect it) |
+
+- To open: `checkCommand` is set and passes now, and the git hooks are enabled. Without tests nothing holds the line
+- Applies to this repo only (including its worktrees); the state is in `.git/trust-open.json`, not under version control, and `trust.json` is not changed; overnight runs don't use it
+- Checks at commit time are as strict as in full auto (`weakened-checks`; `checkCommand` can't be skipped)
+- Merge: allowed once the required checks pass and an independent reviewer gave the current head a PASS, not only for low-risk PRs; touching CI, guardrail settings, rule files or `protectedPaths`, or a migration that may deploy to production, still needs a human review. If main deploys automatically, ordinary code goes live once merged; if you don't want that, don't open it. If you deploy from another branch (e.g. pushing to `production`), add a rule for it to `guard` in `project-rules.json`
+- Release: `node scripts/trust.mjs release v1.2.3` tags and pushes only when the latest commit on main has passed all CI, came from a PR with an independent PASS, and there is no migration since the last version (GitHub only); a plain `git push` of a tag still asks
+- The AI isn't sure whether it is open → run `node scripts/trust.mjs` to see the status; wide open is not permission to do things nobody asked for
+- In Claude Code, `ask` in `settings.json` always prompts, even when a hook answers "allow" ([official docs](https://code.claude.com/docs/en/permissions)), so a `PermissionRequest` hook approves on the user's behalf and only recognizes the fixed forms in the table above; prompts not listed in `ask` depend on Claude Code's own auto mode. In Cursor, turn on Run Everything yourself; a hook can't turn its prompts off
+
 ## Limits
+
+- Wide open holds against an AI in ordinary use, not against a deliberately forged state file (writing a script first and running it can't be seen); what actually holds is the platform's branch protection
 
 - The verdict is recorded by an agent; the hook can't tell whether the reviewer is the one that wrote the code; what actually holds is the platform's settings (GitHub's required checks and CODEOWNERS, GitLab's Pipelines must succeed)
 - The GitHub flow was tested on real GitHub on 2026-11-30 (a low-risk PR merged, a code PR refused, a commit pushed while waiting for checks refused); the GitLab flow was tested only against a fake `glab` and has not merged anything on a real GitLab, and whether its auto-merge also merges commits pushed afterwards is not known yet

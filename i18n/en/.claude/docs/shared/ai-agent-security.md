@@ -85,7 +85,7 @@ Before proposing a new package:
 | Publishing | `npm publish`, `cargo publish`, `twine upload`, `gem push`, `docker push`; `gh` `pr merge`, `repo delete`, `release create`, `secret set`, `api -X DELETE`, etc. |
 | Messages to others | `gh issue create` / `comment`, `gh pr comment` / `review`, `glab issue` / `glab mr note`, Slack / Discord webhooks, MCP tools named send / post / reply or that create issues or comments |
 | Approvals and merges | `gh pr review --approve`, `glab mr approve`, `glab mr merge`, writes like `glab api -X POST`, MCP tools that merge PRs / MRs (the L3 merge is decided by `node scripts/trust.mjs merge`) |
-| Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` (only the user may switch, see [trust-ladder.md](trust-ladder.md)) |
+| Trust mode | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` / `open` (only the user may switch; `open` runs only in the user's own terminal, see [trust-ladder.md](trust-ladder.md)) |
 | Infrastructure | `kubectl delete` / `drain`, `helm uninstall`, `terraform apply` / `destroy`, deletes in `aws` / `gcloud` / `az` |
 | Deploys | `vercel --prod`, `netlify deploy --prod`, `fly deploy`, `helm install` / `upgrade` / `rollback`, `kubectl apply`, `kubectl rollout restart` / `undo` (queries such as `kubectl get`, `rollout status`, `helm list` are not blocked) |
 | Stopping processes by name | `taskkill /IM`, `Stop-Process -Name`, `Get-Process … | Stop-Process`, `pkill`, `killall`, `kill-port`, `fuser -k` (they also stop node from other sessions and tests; use `node scripts/dev-proc.mjs stop <name>` instead; stopping by PID and only listing processes are not blocked; 🛡️ dev servers started in the background without dev-proc are blocked by `require-dev-proc.mjs`) |
@@ -97,7 +97,7 @@ Before proposing a new package:
 
 **Follows Claude Code's mode**: in auto, acceptEdits and bypassPermissions modes a plain `git commit` no longer asks (a mistake can still be reset, and the git hooks still check secrets and AI attribution). Everything else still asks, including `commit --amend` / `--no-verify` and package installs (AI can hallucinate package names). To always ask, set `"guardMode": "strict"` in `project-rules.json`. The text rule does not change: the AI still commits only when the user asks.
 
-**Follows the trust mode** (`.claude/trust.json`, see [trust-ladder.md](trust-ladder.md)): ladder L2 and above and auto no longer ask for a plain `git commit`, a push to a non-main branch, or opening a PR; force push, push to main, `--no-verify`, merges, deletes, package installs and messages to others still ask in every mode. 🛡️ The self-check confirms, mode by mode, that none of these are relaxed.
+**Follows the trust mode** (`.claude/trust.json`, see [trust-ladder.md](trust-ladder.md)): ladder L2 and above and auto no longer ask for a plain `git commit`, a push to a non-main branch, or opening a PR; force push, push to main, `--no-verify`, merges, deletes, package installs and messages to others still ask in every mode. 🛡️ The self-check confirms, mode by mode, that none of these are relaxed. What the user's time-limited "wide open" relaxes on top is in the same document, "Wide open".
 
 **Not covered** (still relies on text rules and the user's review):
 - **Tools and commands not listed above**: this is an enumerated list and can't cover every tool. If the project uses other package manager, cloud, deployment, or database tools → add them to `project-rules.json` per section 7

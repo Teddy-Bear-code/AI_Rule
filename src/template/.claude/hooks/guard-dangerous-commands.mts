@@ -25,6 +25,8 @@
 //     其他全是 one-way door，任何模式都詢問（Cursor 擋下）。force push、push 到 main、--no-verify 永遠不放寬。
 //   - Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，一般的 git commit 也不再詢問（relax: 'commit'）；
 //     project-rules.json 的 guardMode: "strict" 可以關掉這一項（信任階梯的設定優先）。
+//   - 全開（使用者執行 node scripts/trust.mjs open，限時）：規則的 open 說可以的才放行，並記進 .git/trust-ledger.jsonl。
+//     settings.json 的 ask 不管 PreToolUse 怎麼回都會詢問，所以同一支 hook 也註冊在 PermissionRequest，代替使用者按同意（只認得白名單的寫法）。
 // 這是列舉常見指令的清單，沒列到的工具不會攔；專案用到別的工具就加進 project-rules.json 的 guard。也是比對文字的盡力防護，不是沙盒：SQL 寫在檔案裡（psql -f x.sql）、先寫成腳本檔再執行、
 // 程式碼裡呼叫 git（node -e "execSync('git commit')"）都看不到。
 import { spawnSync } from 'node:child_process';
@@ -44,6 +46,8 @@ interface Hit {
 interface Rule extends Hit {
   re: RegExp;
   unless?: (cmd: string, cwd: string) => boolean;
+  /** 全開時可不可以直接做（只看命中的那一段指令）；沒寫 ＝ 全開也要詢問 */
+  open?: (segment: string, cwd: string, all: string[]) => boolean;
   /** 命中 re 但其實不危險（例：只照 lockfile 安裝），不論信任模式都放行 */
   harmless?: (cmd: string) => boolean;
 }
@@ -61,6 +65,7 @@ interface ToolInput {
 }
 
 interface HookInput {
+  hook_event_name?: string;
   tool_name?: string;
   tool_input?: ToolInput;
   cwd?: string;
@@ -69,7 +74,7 @@ interface HookInput {
 }
 
 // 防護機制本身的檔案（範本的 git hooks、檢查腳本、Claude 設定；.githooks/ 是範本 repo 自己用的）
-const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/]))`;
+const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts[\\/](check-staged-secrets|check-staged-code|check-review|check-commit-msg|check-guardrails|sync-cursor-rules|trust|dev-proc|overnight)\.mjs|\.claude[\\/](settings(\.local)?\.json|trust\.json|hooks[\\/])|trust-open\.json)`;
 
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
@@ -137,18 +142,73 @@ function onlyLockfileInstalls(cmd: string): boolean {
   });
 }
 
+// ── 全開時可以直接做的寫法（規則的 open）──
+const always = () => true;
+const PUSH_FLAGS = String.raw`(\s+(-u|--set-upstream|-q|--quiet|-v|--verbose|--progress|--force-with-lease|--force-if-includes))*`;
+const DEFAULT_REMOTE_PUSH = new RegExp(String.raw`^git\s+push${PUSH_FLAGS}(\s+origin${PUSH_FLAGS}(\s+(?<ref>[\w./][\w./-]*(:[\w./][\w./-]*)?)${PUSH_FLAGS})?)?$`);
+// 沒寫目的地的 push 之前，同一行只能有這些：不會切換分支。用白名單，因為會切換分支的寫法太多（git rebase feat/x main、gh pr checkout、alias…）
+const KEEPS_BRANCH = [
+  /^git\s+(status|fetch|pull|diff|log|add|show|commit|push)\b/,
+  /^git\s+rebase(\s+--?[\w-]+)*(\s+[^-\s]\S*)?$/,
+  /^gh\s+pr\s+create\b/,
+  /^(npm|pnpm|yarn|bun)\s+(test|run)\b/,
+  /^(echo|head|tail)\b/,
+];
+/**
+ * push 到 origin 的一個非 main 分支；可以加 --force-with-lease。推 tag 不算（發版用 trust.mjs release，會檢查 CI 與獨立審查）。
+ * all：整條指令的每一段。hook 執行時指令還沒跑，同一行先切換分支、先建 tag 的，要當作已經發生：
+ *   git checkout main && git merge feat/x && git push 會推到 main（獨立審查實測，真的推上去）
+ */
+function openPush(segment: string, cwd: string, all: string[]): boolean {
+  const m = segment.match(DEFAULT_REMOTE_PUSH);
+  if (!m || pushesToDefaultBranch(segment, cwd) || all.some((x) => /^git\s+(tag|remote|config)\b/.test(x))) return false;
+  // 這兩個設定會讓 push 多推別的東西：tag、其他同名分支（可能有 main）
+  if (gitOut(cwd, ['config', '--type=bool', '--get', 'push.followTags']) === 'true' || gitOut(cwd, ['config', '--get', 'push.default']) === 'matching') return false;
+  const target = m.groups?.ref?.split(':').pop();
+  if (!target || /^HEAD$/i.test(target)) {
+    if (!all.every((x) => KEEPS_BRANCH.some((re) => re.test(x)))) return false;
+    // 沒寫目的地、而且上游設成 main 的分支
+    const upstream = target ? null : gitOut(cwd, ['rev-parse', '--abbrev-ref', '@{push}']);
+    return !upstream || !pushesToDefaultBranch(`git push origin ${upstream.replace(/^[^/]+\//, '')}`, cwd);
+  }
+  return !/^(refs|heads|tags)\//.test(target) && !/^v?\d+\.\d+/.test(target) && gitOut(cwd, ['rev-parse', '--verify', '--quiet', `refs/tags/${target}`]) === null;
+}
+/** 開 PR：只限這個 repo（-R / --repo 可以指到別的） */
+const openPr = (segment: string) => !/\s(-R|--repo)/.test(segment);
+const REBUILDABLE = /^(?:\.\/)?(?:[\w@.-]+\/)*(?:node_modules|dist|build|out|coverage|\.next|\.nuxt|\.turbo|\.vite|\.cache|\.parcel-cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache)$/;
+/** rm -rf / Remove-Item -Recurse 的對象全是可以重新產生的資料夾：名稱在清單裡、被 .gitignore 忽略、沒有進版控的檔案、不是 symlink */
+function openDelete(segment: string, cwd: string, all: string[]): boolean {
+  const m = segment.match(/^(?:rm((?:\s+-[rRfv]+)+)|remove-item((?:\s+-(?:recurse|force))+))((?:\s+[^\s-]\S*)+)$/i);
+  // 同一行先搬東西進去再刪（mv src dist && rm -rf dist）：hook 執行時還看不到，照舊詢問
+  if (!m || all.some((x) => /^(mv|cp|ln|rsync|move-item|copy-item|git\s+(clone|mv|worktree))\b/i.test(x))) return false;
+  const ignored = (p: string) => gitOut(cwd, ['check-ignore', '--', p]) !== null;
+  if (ignored('.')) return false;
+  return m[3].trim().split(/\s+/).map((p) => p.replace(/\/$/, '')).every((p) => {
+    if (!REBUILDABLE.test(p) || p.split('/').includes('..')) return false;
+    const stat = fs.lstatSync(path.resolve(cwd, p), { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) return false;
+    if (!stat) return true;
+    // 整個上層都被忽略的（uploads/out）是使用者的資料夾剛好叫這個名字，不算可以重新產生
+    const parts = p.replace(/^\.\//, '').split('/');
+    const first = parts.map((_, i) => parts.slice(0, i + 1).join('/')).find(ignored);
+    return first !== undefined && REBUILDABLE.test(first) && gitOut(cwd, ['ls-files', '--', p]) === '';
+  });
+}
+
 const SHELL_RULES: Rule[] = [
   // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
-  { re: git(String.raw`commit\b[^;|&\n]*\s(--amend|--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --amend / --no-verify（改寫歷史或跳過 git hooks） / rewrites history or skips git hooks' },
+  { re: git(String.raw`commit\b[^;|&\n]*\s(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --no-verify（跳過 git hooks） / skips git hooks' },
+  { re: git(String.raw`commit\b[^;|&\n]*\s--amend(?=[\s;|&)]|$)`), reason: 'git commit --amend（改寫歷史） / rewrites history', open: always },
   { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*-c\s+\S+\s+(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
-  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit' },
+  { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit', open: always },
   // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
   {
     re: git(String.raw`push\b[^;|&\n]*\s(--force(-with-lease|-if-includes)?(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|--delete|-d|--mirror|--all|--tags|--prune|--no-verify|[+:]\S+)(?=[\s;|&)]|$)`),
     reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
+    open: openPush,
   },
-  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push', relax: 'push', unless: pushesToDefaultBranch },
-  { re: /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/i, reason: '開 PR / MR（團隊看得到） / opens a pull / merge request others can see', relax: 'push' },
+  { re: git(String.raw`push\b`), reason: 'git push（FORBIDDEN #1） / git push', relax: 'push', unless: pushesToDefaultBranch, open: openPush },
+  { re: /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/i, reason: '開 PR / MR（團隊看得到） / opens a pull / merge request others can see', relax: 'push', open: openPr },
   // 核准：agent 核准自己的 PR / MR 等於繞過人工審查（GitLab 的 approval 規則就是靠這一步把關）
   { re: /\bglab\s+mr\s+approve\b|\bgh\s+pr\s+review\b[^;|&\n]*(--approve|-a)(?![\w-])/i, reason: '核准 PR / MR（等於繞過人工審查） / approves a pull / merge request, which bypasses human review' },
   { re: /\bglab\s+api\b[^;|&\n]*(-X|--method)[\s=]*(DELETE|PUT|PATCH|POST)\b/i, reason: 'GitLab API 的寫入（建立、修改、刪除） / writes through the GitLab API' },
@@ -162,6 +222,7 @@ const SHELL_RULES: Rule[] = [
     reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
+  { re: /\btrust\.mjs\b[^;|&\n]*\sopen(?![\w-])|\btrust-open\.json\b/i, reason: '開啟全開或動到它的狀態檔（只有使用者可以，在自己的終端機執行） / turns on wide open mode (only the user may, in their own terminal)' },
   { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
@@ -169,15 +230,16 @@ const SHELL_RULES: Rule[] = [
   { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits' },
   { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
-  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history' },
+  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exec|-c)(?![\w-])/.test(segment) },
   { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
   { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改） / loses stashed changes' },
   {
     re: /\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|(-[a-z]+\s+)*(-r|--recursive)\s+(-[a-z]+\s+)*(-f|--force)|(-[a-z]+\s+)*(-f|--force)\s+(-[a-z]+\s+)*(-r|--recursive))\b/i,
     reason: 'rm -rf（遞迴強制刪除） / recursive forced delete',
+    open: openDelete,
   },
   // 沒有 -f 也是遞迴刪除；git rm -r 可從 git 還原（有未 commit 的修改時 git 會拒絕），不算
-  { re: new RegExp(segment(String.raw`(?<![\w-])(?=rm\s)(?<!\bgit\s+(?:-c\s+\S+\s+)*)rm\s`, String.raw`(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])`), 'i'), reason: 'rm -r（遞迴刪除） / recursive delete' },
+  { re: new RegExp(segment(String.raw`(?<![\w-])(?=rm\s)(?<!\bgit\s+(?:-c\s+\S+\s+)*)rm\s`, String.raw`(?:[^;|&\n]*\s)?(-[dfiv]*r[dfivr]*|--recursive)(?![\w-])`), 'i'), reason: 'rm -r（遞迴刪除） / recursive delete', open: openDelete },
   { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])find\s`, String.raw`[^;|&\n]*\s(-delete\b|-exec(dir)?\s+(\S*\/)?rm\b)`)), reason: 'find -delete（遞迴刪除） / recursive delete' },
   {
     re: anyOf(
@@ -186,6 +248,7 @@ const SHELL_RULES: Rule[] = [
       segment(String.raw`(?<=^|[\s;|&(])(remove-item|ri|del|erase|rd)\s`, String.raw`(?:[^;|&\n]*\s)?-re?(?![\w-])`),
     ),
     reason: 'Remove-Item -Recurse（遞迴刪除） / recursive delete',
+    open: openDelete,
   },
   { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
   {
@@ -519,12 +582,47 @@ function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
   return !seen;
 }
 
-/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
-function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set()): Hit | null {
+// 開頭的 cd <路徑> &&：AI 常這樣寫；拿掉之後用那個路徑當工作目錄
+const LEADING_CD = /^\s*cd\s+("[^"$`]*"|'[^']*'|[^\s;&|"'`$()<>]+)\s*&&\s*/;
+/** 全開判斷用的指令與工作目錄 */
+function openTarget(cmd: string, cwd: string): { cmd: string; cwd: string } {
+  const m = cmd.match(LEADING_CD);
+  if (!m) return { cmd, cwd };
+  let dir = m[1].replace(/^["']|["']$/g, '');
+  if (process.platform === 'win32') dir = dir.replace(/^\/([a-z])(?=\/|$)/i, '$1:'); // Git Bash 的 /d/code
+  return { cmd: cmd.slice(m[0].length), cwd: path.resolve(cwd, dir) };
+}
+
+// "$(cat <<'EOF' … EOF)"：AI 寫多行 commit message、PR 說明的固定寫法；結尾標記有引號，內容不會被展開
+const HEREDOC_TEXT = /"\$\(cat <<-?\s*'(\w+)'\r?\n[\s\S]*?\r?\n\s*\1\r?\n?\s*\)"/g;
+const TEXT_COMMAND = /^(git\s+(commit|add)|gh\s+pr\s+create|glab\s+mr\s+create|echo)\s/;
+/**
+ * 引號裡的文字換成 Q 再切成一段一段，commit message 裡的 ; | & 才不會被當成指令。
+ * 看不懂的寫法 → null（照常詢問）：$( )、反引號、換目錄、重導到檔案，以及引號不是出現在 commit message / PR 說明 / 檔名 / echo（例：bash -c "rm -rf src"）
+ */
+function plainSegments(cmd: string): string[] | null {
+  const plain = cmd.replace(HEREDOC_TEXT, "'Q'");
+  if (/`|\$\(|<\(/.test(plain.replace(/'[^']*'/g, ''))) return null;
+  const text = plain.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '\u0001').replace(QUIET_REDIRECT, ' ');
+  if (/["'<>(){}\\]/.test(text) || /(^|[\s;|&])(cd|pushd|chdir|set-location|sl)\s/i.test(text) || /\bgit\s+-[cC]\s/.test(text)) return null;
+  const segments = text.split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter(Boolean);
+  return segments.some((x) => x.includes('\u0001') && !TEXT_COMMAND.test(x)) ? null : segments.map((x) => x.replace(/\u0001/g, 'Q'));
+}
+
+/** 全開時，這條規則命中的每一段都可以直接做 */
+function openAllows(rule: Rule, segments: string[] | null, cwd: string): boolean {
+  const hit = segments?.filter((x) => rule.re.test(x)) ?? [];
+  return !!rule.open && hit.length > 0 && hit.every((x) => rule.open!(x, cwd, segments!));
+}
+
+/** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類；opened：全開中 */
+function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set(), opened = false): Hit | null {
   if (isHarmless(cmd)) return null;
+  const target = openTarget(cmd, cwd);
+  const segments = opened ? plainSegments(target.cmd) : null;
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
-  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !r.harmless?.(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)));
+  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !r.harmless?.(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   const more = checkShellMore(cmd, cwd);
@@ -580,6 +678,7 @@ function checkMcp(tool: string, toolInput: unknown, relaxed: Set<string> = new S
 
 // Cursor 的寫檔工具（2026-11-29 實測：編輯既有檔案也叫 Write）；Claude Code 的 Edit 由 settings.json 的 Edit ask 負責
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'StrReplace', 'Delete', 'ApplyPatch']);
+const OPEN_STATE_FILE = /(^|[\\/])trust-open\.json$/i;
 const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
 
 function checkEdit(toolInput: ToolInput | undefined): Hit | null {
@@ -587,11 +686,55 @@ function checkEdit(toolInput: ToolInput | undefined): Hit | null {
   return file && PROTECTED_FILE.test(file) ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
 }
 
-/** Claude Code 詢問；Cursor 的「詢問」在全自動時不會停，所以 one-way door 一律擋下，信任階梯模式下沒放寬的也擋下 */
-function decide(hit: Hit, cursor: boolean, trust: Trust): Decision {
+/** Claude Code 詢問；Cursor 的「詢問」在全自動時不會停，所以 one-way door 一律擋下，信任階梯模式、全開時沒放寬的也擋下 */
+function decide(hit: Hit, cursor: boolean, trust: Trust, opened: boolean): Decision {
   if (!cursor) return 'ask';
-  return hit.relax && trust.mode === 'strict' ? 'ask' : 'deny';
+  return hit.relax && trust.mode === 'strict' && !opened ? 'ask' : 'deny';
 }
+
+// PermissionRequest 代替使用者按同意時，整條指令只能由這些組成；其他寫法照常詢問
+const ANSWERABLE = [
+  /^git\s+add(\s+(-A|-u|--all|Q|[\w@.\/~^][\w@.\/~^-]*))+$/,
+  /^git\s+(status|fetch|diff|log|show|branch\s+--show-current)(\s+(?!--?(upload-pack|output|ext-diff|textconv|exec)\b)[\w@.\/~^:=-]+)*$/,
+  /^git\s+commit(\s+(--amend|--no-edit|-a|-q|-s|--signoff|-a?m\s+Q))+$/,
+  /^git\s+rebase(\s+(--onto|--autostash|--continue|--abort|--skip|[\w@.\/~^][\w@.\/~^-]*))+$/,
+  /^(echo|head|tail)(\s+(Q|-n|-?\d+|[\w.:-]+))*$/,
+];
+
+// 碰到機密檔的指令不代替使用者同意（git show HEAD:.env）
+const SECRET_FILE = /\.env\b|\.(pem|key)\b|\bid_(rsa|ecdsa|ed25519)\b/i;
+
+/** 全開時，settings.json 的 ask 跳出來的詢問可不可以代替使用者同意：每一段都認得，而且 guard 自己也不攔 */
+function canAnswer(cmd: string, cwd: string): boolean {
+  const target = openTarget(cmd, cwd);
+  const segments = plainSegments(target.cmd);
+  if (!segments?.length || SECRET_FILE.test(cmd) || checkShell(cmd, cwd, new Set(), true)) return false;
+  return segments.every((x) => ANSWERABLE.some((re) => re.test(x)) || openPush(x, target.cwd, segments) || openDelete(x, target.cwd, segments) || (NODE_PKG.test(x) && onlyLockfileInstalls(x)));
+}
+
+/** 全開中，而且指令是在這個 repo（含它的 worktree）裡執行；TRUST_CONFIG 是自我檢查與測試，由 TRUST_OPEN 決定，不看真正的狀態 */
+async function isOpen(cwd: string): Promise<boolean> {
+  if (process.env.TRUST_CONFIG) return process.env.TRUST_OPEN === '1';
+  try {
+    const { openUntil, ledgerPath }: typeof import('../../scripts/trust.mjs') = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
+    return openUntil() !== null && ledgerPath() !== null && ledgerPath() === ledgerPath(cwd);
+  } catch {
+    return false;
+  }
+}
+
+/** 全開期間沒有詢問就放行的操作，使用者事後用 node scripts/trust.mjs log 查 */
+async function recordAllowed(input: HookInput, tool: string, reason: string) {
+  if (process.env.TRUST_CONFIG) return;
+  try {
+    const { appendLedger }: typeof import('../../scripts/trust.mjs') = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
+    appendLedger({ type: 'allowed', command: String(input.tool_input?.command ?? tool).slice(0, 300), reason, agent: input.cursor_version === undefined ? 'claude' : 'cursor' });
+  } catch {
+    // 記不下來不影響判斷結果
+  }
+}
+
+const OPEN_HINT = '\n全開中，但這一步不在可以直接做的範圍：merge 用 node scripts/trust.mjs merge <PR>、發版用 node scripts/trust.mjs release <tag>（會檢查 CI 與獨立審查）；其他先做完別的工作再問。\nWide open is on, but this step still needs the user. Merge with node scripts/trust.mjs merge <PR>, release with node scripts/trust.mjs release <tag>.';
 
 function message(decision: Decision, reason: string, trust: Trust): string {
   const later = trust.mode === 'strict' ? '' : '\n信任模式：先完成不依賴這一步的工作，這一步留到最後，並列進回報的「等你決定」（附建議、證據、風險）。\nTrust mode: finish the work that does not depend on this step first, leave it for last, and list it under "waiting on you" (with your pick, evidence and risk).';
@@ -620,27 +763,55 @@ function recordForMorning(input: HookInput, tool: string, hit: Hit, decision: De
   }
 }
 
+/** MCP 開 PR 的 owner / repo 就是 origin；看不出來 → false */
+function targetsThisRepo(toolInput: ToolInput | undefined, cwd: string): boolean {
+  const { owner, repo } = (toolInput ?? {}) as { owner?: unknown; repo?: unknown };
+  const url = gitOut(cwd, ['remote', 'get-url', 'origin'])?.replace(/\/?(\.git)?\/?$/, '').toLowerCase();
+  return !!url && typeof owner === 'string' && typeof repo === 'string' && !!owner && !!repo && (url.endsWith(`/${owner}/${repo}`.toLowerCase()) || url.endsWith(`:${owner}/${repo}`.toLowerCase()));
+}
+
+/** 這次呼叫命中的規則；沒命中（可以直接做）→ null */
+function check(input: HookInput, tool: string, cwd: string, relaxed: Set<string>, opened: boolean): Hit | null {
+  const cursor = input.cursor_version !== undefined;
+  if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
+    const cmd = String(input.tool_input?.command ?? '');
+    return cmd ? checkShell(cmd, cwd, relaxed, opened) : null;
+  }
+  // 全開：MCP 只多放行對這個 repo 開 PR
+  if (tool.startsWith('mcp__')) return checkMcp(tool, input.tool_input ?? {}, opened && targetsThisRepo(input.tool_input, cwd) ? new Set([...relaxed, 'push']) : relaxed);
+  if (!EDIT_TOOLS.has(tool)) return null;
+  // Claude Code 的其他防護檔由 settings.json 的 Edit ask 負責；全開的狀態檔在 .git/ 底下（worktree 時在專案外），那裡寫不到
+  return cursor || OPEN_STATE_FILE.test(String(input.tool_input?.file_path ?? '')) ? checkEdit(input.tool_input) : null;
+}
+
 let output = null;
 try {
   const input: HookInput = JSON.parse(readStdin() || '{}');
   const tool = String(input.tool_name ?? '');
-  // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
-  const cursor = input.cursor_version !== undefined;
-  const trust = trustConfig();
-  const relaxed = relaxedKinds(trust, input.permission_mode);
-  let hit = null;
-  if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
+  const cwd = String(input.cwd || process.cwd());
+  if (input.hook_event_name === 'PermissionRequest') {
     const cmd = String(input.tool_input?.command ?? '');
-    if (cmd) hit = checkShell(cmd, String(input.cwd || process.cwd()), relaxed);
-  } else if (tool.startsWith('mcp__')) {
-    hit = checkMcp(tool, input.tool_input ?? {}, relaxed);
-  } else if (cursor && EDIT_TOOLS.has(tool)) {
-    hit = checkEdit(input.tool_input);
-  }
-  if (hit) {
-    const decision = decide(hit, cursor, trust);
-    output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) } };
-    recordForMorning(input, tool, hit, decision);
+    if (['Bash', 'PowerShell'].includes(tool) && cmd && (await isOpen(openTarget(cmd, cwd).cwd)) && canAnswer(cmd, cwd)) {
+      output = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
+      await recordAllowed(input, tool, 'settings ask');
+    }
+  } else {
+    // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
+    const cursor = input.cursor_version !== undefined;
+    const trust = trustConfig();
+    const relaxed = relaxedKinds(trust, input.permission_mode);
+    let hit = check(input, tool, cwd, relaxed, false);
+    const opened = hit !== null && (await isOpen(openTarget(String(input.tool_input?.command ?? ''), cwd).cwd));
+    if (hit && opened) {
+      const still = check(input, tool, cwd, relaxed, true);
+      if (!still) await recordAllowed(input, tool, hit.reason);
+      hit = still;
+    }
+    if (hit) {
+      const decision = decide(hit, cursor, trust, opened);
+      output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) + (opened ? OPEN_HINT : '') } };
+      recordForMorning(input, tool, hit, decision);
+    }
   }
 } catch {
   process.exit(0);
