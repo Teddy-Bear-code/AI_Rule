@@ -116,12 +116,18 @@ const NODE_PKG = /\b(npm|pnpm|yarn|bun)\s+(?:workspace\s+\S+\s+|-\S+\s+(?:(?!(?:
 // 只照 lockfile 安裝專案已經有的相依，不新增、不移除、不改 lockfile：npm ci、pnpm / bun install --frozen-lockfile、
 //   yarn install --frozen-lockfile / --immutable。2026-12-17 實地回報：Cursor 不會停下來詢問，guard 把安裝一律擋下，
 //   雲端 agent 從頭到尾沒有 node_modules，型別檢查、測試、build 都跑不了，驗證全靠 CI。
-//   選項只認下面的白名單；有套件名稱、其他選項、$( )、引號就照舊詢問
+//   選項只認下面的白名單；有套件名稱、其他選項、$( )、引號就照舊詢問。
+//   先拿掉不影響「裝什麼」的部分再比對：2>&1 與導到 /dev/null 的輸出、前面的 CI=true、pnpm 選 workspace 的選項
+//   （npm ci 2>&1 | tail、pnpm --filter web install --frozen-lockfile；PR #61 審查找到這些 AI 常見寫法在 Cursor 仍被擋）
 const LOCKFILE_FLAGS = /^(--frozen-lockfile|--immutable|--prefer-offline|--offline|--ignore-scripts|--no-audit|--no-fund|--silent|-s|--loglevel=\w+|--reporter=\w+)$/;
 const LOCKFILE_INSTALL = /^(npm\s+ci|(pnpm|bun)\s+(install|i)|yarn(\s+install)?)((\s+\S+)*)$/i;
+const QUIET_REDIRECT = /(?<=\s)(?:2>&1|(?:[12]|&)?>\s*\/dev\/null)(?=[\s;|&]|$)/g;
+const PNPM_WORKSPACE = /\s(?:(?:--filter|-F|--dir|-C)(?:\s+|=)[\w@.\/][\w@.\/-]*|--recursive|-r|--workspace-root|-w)(?=\s|$)/g;
 function onlyLockfileInstalls(cmd: string): boolean {
-  const segments = cmd.split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter((x) => NODE_PKG.test(x));
-  return segments.length > 0 && segments.every((seg) => {
+  const segments = cmd.replace(QUIET_REDIRECT, ' ').split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter((x) => NODE_PKG.test(x));
+  return segments.length > 0 && segments.every((segment) => {
+    const bare = segment.replace(/^CI=(?:true|1)\s+/, '');
+    const seg = /^pnpm\s/.test(bare) ? bare.replace(PNPM_WORKSPACE, '') : bare;
     const m = seg.match(LOCKFILE_INSTALL);
     if (!m) return false;
     const flags = m[5].trim().split(/\s+/).filter(Boolean);
