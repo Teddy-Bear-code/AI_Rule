@@ -88,3 +88,19 @@ description: 部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法�
 - **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（Cursor 的 guard hook 放行，Claude Code 仍會詢問確認；可以接 `2>&1 | tail`、前面加 `CI=true`、用 pnpm 的 `--filter` / `-C` / `-r`，夾帶套件名稱或 `--legacy-peer-deps` 等其他選項在 Cursor 仍會被擋。`pnpm --filter web install --frozen-lockfile` 這種選項寫在 `install` 前面的，Claude Code 的詢問清單比對不到，由權限模式決定）
 - **判斷方式**：`ls node_modules` 不存在；`trust.mjs check` 的輸出有「略過」
 - **防再犯**：git hooks 也不會自己啟用 → `package.json` 加 `prepare`（README「快速開始」第 5 步，`sync-cursor-rules.mjs --check --strict` 會檢查）
+
+### 本機 commit-msg 擋了 AI 署名，squash merge 之後 main 還是有
+
+- **日期**：2026-12-23（實地回報：同一天 4 個 squash commit 都帶 `Co-authored-by: Cursor Agent`，committer 是 GitHub）
+- **症狀**：分支上的 commit 都通過 commit-msg，`main` 的 commit 卻有 AI 署名
+- **原因**：squash commit 是 GitHub 在伺服器上建立的，不會跑本機的 git hooks；GitHub 會把 PR 裡每個 commit 的作者都列成 `Co-authored-by`（2019-12 起）。雲端 agent 用自己的身分 commit（例：作者是 `Cursor Agent`）就會被列進去，message 本身沒有署名也一樣
+- **解法**：按 Squash and merge 時，在確認前把訊息框裡的 `Co-authored-by` 行刪掉；雲端環境的設定步驟先跑 `git config user.name` / `user.email` 設成自己的，commit 作者就不會是 agent（從 GitHub 的規則推論，沒有在真的雲端 agent 實測）。已經進 `main` 的不改寫歷史
+- **判斷方式**：開 PR 後跑 `git log --format='%an <%ae>' origin/main..HEAD | sort -u`，看作者有沒有 agent
+
+### `git lfs install` 說 `Hook already exists: post-commit`
+
+- **日期**：2026-12-23（實地回報用 LFS 的專案要自己補 hook；用範本的 hooks 實測重現）
+- **症狀**：設了 `core.hooksPath` 之後跑 `git lfs install` 失敗，`scripts/git-hooks/` 多出沒進版控的 `pre-push`、`post-checkout`
+- **原因**：LFS 把自己的 4 個 hook（`pre-push`、`post-checkout`、`post-commit`、`post-merge`）寫進 `core.hooksPath` 指的資料夾；範本已經有 `post-commit`，內容不同就停下來
+- **解法**：在範本的 `post-commit` 的 `exit 0` 前面加一行 `git lfs post-commit "$@"`，其他 LFS hook 用 `git lfs update --manual` 印出的內容建立，一起 commit（改防護機制本身，要使用者同意）。合併後再跑 `git lfs install` 還是會報同一個錯；新電腦用 `git lfs install --skip-repo`，只設定 filter、不碰 hook。❌ 照提示跑 `git lfs update --force`：會蓋掉範本的 `post-commit`，信任階梯的 commit 紀錄與審查紀錄的存檔就沒了
+- **判斷方式**：`git status --short scripts/git-hooks` 沒有未追蹤的檔案；推送後在另一個 clone 跑 `git lfs pull`，圖片打得開
