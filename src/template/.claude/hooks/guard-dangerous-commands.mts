@@ -150,6 +150,7 @@ const DEFAULT_REMOTE_PUSH = new RegExp(String.raw`^git\s+push${PUSH_FLAGS}(\s+or
 const KEEPS_BRANCH = [
   /^git\s+(status|fetch|pull|diff|log|add|show|commit|push)\b/,
   /^git\s+rebase(\s+--?[\w-]+)*(\s+[^-\s]\S*)?$/,
+  /^git\s+(switch\s+-c|checkout\s+-b)\s+(?!(main|master)(\s|$))[\w.\/-]+$/, // 建新分支：失敗時停在原本的分支，後面照樣檢查
   /^gh\s+pr\s+create\b/,
   /^(npm|pnpm|yarn|bun)\s+(test|run)\b/,
   /^(echo|head|tail)\b/,
@@ -357,6 +358,8 @@ const OPEN_RULES: Rule[] = [
   { re: git(String.raw`worktree\s+remove\b[^;|&\n]*\s(-f|--force)(?![\w-])`), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
+const RECURSIVE = /^(-[dfiv]*r[dfivr]*|--recursive|-rec\w*|\/s)$/i; // 遞迴刪除由 SHELL_RULES 詢問
+const PLAIN_PATH = /^[\p{L}\p{N}_.\/-][\p{L}\p{N}_.\/ :+=@%#-]*$/u; // 沒有萬用字元、變數、展開
 const REMOVER = /^(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate)$/;
 const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate|restore|checkout)(?=\s|$)/i;
 /** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
@@ -368,9 +371,9 @@ function shellWords(cmd: string): Word[][] {
   const segments: Word[][] = [[]];
   let word: Word | null = null;
   const text = cmd.replace(HEREDOC_TEXT, "'Q'").replace(/\\\r?\n/g, ' ').replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3');
-  // 重導向（rm a.txt>/dev/null 2>&1）不是參數
-  for (const m of text.matchAll(/(?:\d(?=[<>]))?&?[<>]{1,2}[ \t]*(?:&\d|"[^"]*"|'[^']*'|[^\s;|&]+)|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|(\s*[;|&\n()]\s*|(?<=^|[\s;|&(])[{}](?=[\s;]|$))|(\s+)|([^\s;|&()"'\\<>]+|["'])/g)) {
-    if (/^\d?&?[<>]/.test(m[0])) continue;
+  // 重導向（rm a.txt>/dev/null 2>&1）與註解不是參數
+  for (const m of text.matchAll(/(?<=^|\s)#[^\n]*|(?:\d(?=[<>]))?&?[<>]{1,2}[ \t]*(?:&\d|"[^"]*"|'[^']*'|[^\s;|&]+)|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|(\s*[;|&\n()]\s*|(?<=^|[\s;|&(])[{}](?=[\s;]|$))|(\s+)|([^\s;|&()"'\\<>]+|["'])/g)) {
+    if (/^(\d?&?[<>]|#[^\n]*$)/.test(m[0]) && m[6] === undefined) continue;
     if (m[4] !== undefined || m[5] !== undefined) {
       word = null;
       if (m[4] !== undefined) segments.push([]);
@@ -378,7 +381,7 @@ function shellWords(cmd: string): Word[][] {
     }
     if (!word) segments[segments.length - 1].push((word = { text: '', quoted: false }));
     // 反斜線後面是一般字元的是 Windows 路徑（src\a.ts）
-    word.text += m[1] ?? m[2] ?? (m[3] === undefined ? m[6] : /[\w.]/.test(m[3]) ? `/${m[3]}` : m[3]);
+    word.text += m[1]?.replace(/\\(?=[\w.])/g, '/') ?? m[2] ?? (m[3] === undefined ? m[6] : /[\w.]/.test(m[3]) ? `/${m[3]}` : m[3]);
     word.quoted ||= m[6] === undefined;
   }
   return segments.filter((x) => x.length > 0);
@@ -396,7 +399,7 @@ function removedPaths(cmd: string, cwd: string): string[] | 'unknown' {
     while (words.length && /^(\w+=.*|if|then|do|else|elif|while|!|\{|sudo|env|command|time|nohup)$/s.test(words[0])) words.shift();
     if (words[0] === 'timeout') words.splice(0, words.findIndex((x, i) => i > 0 && /^\d/.test(x)) + 1);
     if (words[0] === '-u') words.splice(0, 2); // sudo -u me rm
-    if (words[0] === 'xargs' && words.some((x) => /^(rm|unlink)$/.test(x))) return 'unknown';
+    if (words[0] === 'xargs' && words.some((x) => REMOVER.test(x) || /^(checkout|restore)$/.test(x))) return 'unknown';
     const name = (words.shift() ?? '').split('/').pop()!.replace(/\.exe$/i, '').toLowerCase();
     // 換了目錄，或同一行先搬過東西：現在看到的檔案不是執行時的
     if (/^(cd|pushd|chdir|set-location|sl|mv|move|move-item|ren|rename-item)$/.test(name)) moved = true;
@@ -410,10 +413,14 @@ function removedPaths(cmd: string, cwd: string): string[] | 'unknown' {
     }
     let paths: string[] = [];
     if (REMOVER.test(name)) {
-      if (words.some((x) => /^(-[a-z]*r[a-z]*|--recursive|\/s)$/i.test(x) && !/^-(literalpath|erroraction|force|confirm|whatif|filter|include|exclude)$/i.test(x))) continue;
-      paths = words.filter((x, i) => !/^(-|\/[a-z]$)/i.test(x) && !/^-(erroraction|ea)$/i.test(words[i - 1] ?? '')).flatMap((x) => x.split(',').filter(Boolean)); // PowerShell：a.txt,b.txt
+      if (words.some((x) => RECURSIVE.test(x))) continue;
+      // 看得懂的參數才往下看，其他一律當作看不出來：逐一列出「會漏掉的寫法」列不完（獨立審查連續三輪都找到新的）
+      const value = /^-(erroraction|ea)$/i;
+      const rest = words.filter((_, k) => !value.test(words[k - 1] ?? ''));
+      if (rest.some((x) => /^(-|\/[a-z]$)/i.test(x) && !/^(-[fvi]+|--force|--verbose|--|-(force|verbose|path|literalpath|erroraction|ea))$/i.test(x))) return 'unknown';
+      paths = rest.filter((x) => !x.startsWith('-')).flatMap((x) => x.split(',').filter(Boolean)); // PowerShell：a.txt,b.txt
       // 對象從管線來（Get-ChildItem *.txt | Remove-Item）
-      if (!paths.length && !words.some((x) => /^(--help|--version|-\?)$/.test(x))) return 'unknown';
+      if (!paths.length) return 'unknown';
     } else if (name === 'git') {
       let elsewhere = false;
       while (words[0]?.startsWith('-')) {
@@ -431,8 +438,8 @@ function removedPaths(cmd: string, cwd: string): string[] | 'unknown' {
       if (paths.length && elsewhere) return 'unknown';
     }
     // tmp/ 是 AI 自己的草稿
-    paths = paths.filter((p) => p.includes('..') || !/^(\.?\/)?tmp\//.test(p));
-    if (paths.length && (moved || paths.some((p) => /[$`{~]/.test(p)))) return 'unknown';
+    paths = paths.filter((p) => p.includes('..') || !(/^(\.\/)?tmp\//.test(p) || (p.startsWith('/tmp/') && !p.startsWith(`${cwd}/`))));
+    if (paths.length && (moved || !paths.every((p) => PLAIN_PATH.test(p)))) return 'unknown';
     out.push(...paths);
   }
   return out;
@@ -598,9 +605,16 @@ function relaxedKinds(trust: Trust, permissionMode: string | undefined): Set<str
   return kinds;
 }
 
+// 一次 hook 執行中 git 的狀態不變：同樣的問題只問一次，指令很長時才不會逾時
+const gitAnswers = new Map<string, string | null>();
 function gitOut(cwd: string, args: string[]): string | null {
+  const key = [cwd, ...args].join('\0');
+  const known = gitAnswers.get(key);
+  if (known !== undefined) return known;
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true });
-  return r.status === 0 ? r.stdout.trim() : null;
+  const out = r.status === 0 ? r.stdout.trim() : null;
+  gitAnswers.set(key, out);
+  return out;
 }
 
 /**
@@ -749,7 +763,7 @@ function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set(), 
     // 只看指令，不看引號裡的文字：commit message 提到 wrangler deploy 不算
     const extra = OPEN_RULES.find((r) => texts.slice(1).some((x) => r.re.test(x)));
     if (extra) return extra;
-    if (DB_CLIENT.test(cmd) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
+    if (DB_CLIENT.test(texts[1]) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
     if (losesFiles(target.cmd, target.cwd)) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
   }
   const more = checkShellMore(cmd, cwd);
