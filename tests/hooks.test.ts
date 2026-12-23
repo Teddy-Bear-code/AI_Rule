@@ -264,6 +264,17 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     "bash -c \"sh -c 'cat .e\\\"nv\\\"'\"",
     "ssh host \"cat .e'nv'\"",
     "eval \"cat '.en'v\"",
+    // 2026-12-23：放行「for 迴圈只檢查環境檔在不在」時，迴圈裡、前後有別的照擋
+    'for f in .env; do cat "$f"; done',
+    'for f in .env; do test -f "$f" && cat "$f"; done',
+    'for f in .env; do test -f "$f" && echo "$(cat $f)"; done',
+    'for f in .env; do test -f "$f" && echo "$(<$f)"; done',
+    'for f in .env; do test -f "$f" && echo "`cat $f`"; done',
+    'for f in .env; do test -f "$f" && echo "$f"; cat "$f"; done',
+    'for f in .env; do test -f "$f" && echo "$f"; done; cat .env',
+    'for f in .env; do test -f "$f" && echo "$f"; done | xargs cat',
+    'for f in .env; do test -f "$f" && echo "$f" | xargs cat; done',
+    'for f in .env; do if [ -f "$f" ]; then cat "$f"; fi; done',
     // issue #28：放行「用 case 選環境檔名交給 docker compose」時，不符合整條指令格式的照擋。
     // 下面前 8 條用 bash 對假 .env 實測會印出內容（hook 追蹤不到變數之後怎麼用）；其餘是格式外的變形
     'F=$(case x in x) echo .env;; esac); cat "$F"',
@@ -487,6 +498,10 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'grep -rn "AKIA" .',
     'npx sk-scaffold',
     'git log --grep "BEGIN"',
+    // 2026-12-23 實地回報：for 迴圈只檢查環境檔在不在、印檔名
+    'for f in .env backend/.env; do test -f "$f" && echo "$f 有"; done',
+    'cd web && for f in .env .env.local; do [ -f "$f" ] && echo "$f yes" || echo "$f no"; done',
+    'for f in .env .env.local; do\n  if [ -f $f ]; then\n    echo "${f} exists"\n  else\n    echo "$f missing"\n  fi\ndone',
     // issue #28：$( … ) 裡用 case 選環境檔名再交給 docker compose（只印出檔名、交給 docker 載入），PR #25 之後誤擋
     'F=$(case "$NODE_ENV" in production) echo .env.production;; *) echo .env;; esac); docker compose --env-file "$F" up -d',
     'ENV_FILE=$(case "${APP_ENV}" in prod|production) echo .env.production ;; staging) echo .env.staging ;; *) echo .env ;; esac) && docker-compose --env-file="$ENV_FILE" up --detach --remove-orphans',
