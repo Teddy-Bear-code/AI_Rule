@@ -85,6 +85,6 @@ description: 部署與腳本的坑：set -e 吃掉錯誤訊息、改 CLI 用法�
 - **日期**：2026-12-17（實地回報：Cursor 雲端 agent 一整個專案的 PR 都寫「未取得」，驗證全靠 CI；跑不了產生指令，還手寫了 migration 快照的存根）
 - **症狀**：PR 說明寫「typecheck / build 未執行」，pre-commit 印「缺 node_modules，略過 checkCommand」
 - **原因**：雲端 agent 每次重新 clone；Cursor 不會停下來詢問，guard hook 以前把所有安裝指令一律擋下
-- **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（Cursor 的 guard hook 放行，Claude Code 仍會詢問確認；可以接 `2>&1 | tail`、前面加 `CI=true`、用 pnpm 的 `--filter` / `-C` / `-r`，夾帶套件名稱或 `--legacy-peer-deps` 等其他選項在 Cursor 仍會被擋。Claude Code 只有 `pnpm --filter web install` 這種選項寫在 `install` 前面的不會命中詢問清單，由權限模式決定）
+- **解法**：在雲端環境的設定裡先裝好相依（Cursor：`.cursor/environment.json` 的 `install`；Claude Code 雲端：環境的 setup script）；session 裡也可以直接跑只照 lockfile 安裝的 `npm ci`、`pnpm install --frozen-lockfile`（Cursor 的 guard hook 放行，Claude Code 仍會詢問確認；可以接 `2>&1 | tail`、前面加 `CI=true`、用 pnpm 的 `--filter` / `-C` / `-r`，夾帶套件名稱或 `--legacy-peer-deps` 等其他選項在 Cursor 仍會被擋。`pnpm --filter web install --frozen-lockfile` 這種選項寫在 `install` 前面的，Claude Code 的詢問清單比對不到，由權限模式決定）
 - **判斷方式**：`ls node_modules` 不存在；`trust.mjs check` 的輸出有「略過」
 - **防再犯**：git hooks 也不會自己啟用 → `package.json` 加 `prepare`（README「快速開始」第 5 步，`sync-cursor-rules.mjs --check --strict` 會檢查）
