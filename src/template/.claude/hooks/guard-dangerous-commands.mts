@@ -858,7 +858,9 @@ async function isOpen(cwd: string): Promise<boolean> {
   if (process.env.TRUST_CONFIG) return process.env.TRUST_OPEN === '1';
   try {
     const { openUntil, ledgerPath }: typeof import('../../scripts/trust.mjs') = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
-    return openUntil() !== null && ledgerPath() !== null && ledgerPath() === ledgerPath(cwd);
+    // 比對真正的位置：專案路徑經過 symlink 時（macOS 的 /var → /private/var），同一個 repo 會有兩種寫法
+    const gitDir = (file: string | null) => (file ? fs.realpathSync.native(path.dirname(file)) : null);
+    return openUntil() !== null && gitDir(ledgerPath()) !== null && gitDir(ledgerPath()) === gitDir(ledgerPath(cwd));
   } catch {
     return false;
   }
