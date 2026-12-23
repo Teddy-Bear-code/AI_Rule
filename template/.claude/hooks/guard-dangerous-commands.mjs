@@ -393,63 +393,63 @@ function gitOut(cwd, args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-const GIT_SUB = String.raw`^git\s+(?:(?:-c\s+\S+|--no-pager)\s+)*`;
 /**
- * 一段指令會把目前分支換成什麼：undefined ＝ 不會換；'-' ＝ 上一個分支；null ＝ 看不出來。
- * sure：一定是分支名稱；git checkout a.txt 這種可能是檔案的是 false
+ * 一段指令會不會換分支：'default' ＝ 換到 main、'other' ＝ 換到別的、'back' ＝ 上一個（git checkout -）、null ＝ 不會換。
+ * 只認常見寫法；認不出來就當作沒換，也就是跟只看執行前的分支一樣
  */
-function switchesTo(segment, cwd) {
-  if (/^gh\s+pr\s+checkout\b/i.test(segment)) return { to: null, sure: true };
-  const m = segment.match(new RegExp(String.raw`${GIT_SUB}(checkout|switch|co|rebase|branch)\s+(.*)$`, 'i'));
-  if (!m) return undefined;
+function switchKind(segment, isDefault) {
+  if (/^gh\s+pr\s+checkout\b/i.test(segment)) return 'other';
+  const m = segment.match(/^git\s+(?:(?:-c\s+\S+|--no-pager)\s+)*(checkout|switch|co|rebase|branch)\s+(.*)$/i);
+  if (!m) return null;
+  const sub = m[1].toLowerCase();
   const args = m[2].split(/\s+/).filter(Boolean);
   const names = args.filter((a) => a === '-' || !a.startsWith('-'));
-  const last = names[names.length - 1];
-  const sub = m[1].toLowerCase();
-  if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) && last ? { to: last, sure: true } : undefined;
-  if (sub === 'rebase') return names.length >= 2 ? { to: last, sure: true } : undefined;
+  const kind = (name) => (name === undefined ? null : name === '-' ? 'back' : isDefault(name.replace(/^origin\//, '')) ? 'default' : 'other');
+  if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) ? kind(names[names.length - 1]) : null;
+  if (sub === 'rebase') return names.length >= 2 ? kind(names[names.length - 1]) : null;
   // 建新分支：-b / -c 後面是新分支的名稱，再後面是起點
   const create = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
-  if (create >= 0) return { to: args[create + 1] ?? null, sure: true };
-  // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt、git checkout --theirs a.txt
-  if (names.length !== 1 || args.some((a) => ['--', '--theirs', '--ours', '-p', '--patch'].includes(a))) return undefined;
-  const name = last.replace(/^origin\//, '');
-  const known = sub === 'switch' || name === '-' || ['refs/heads/', 'refs/remotes/origin/'].some((r) => gitOut(cwd, ['rev-parse', '--verify', '--quiet', r + name]) !== null);
-  return { to: name, sure: known };
+  if (create >= 0) return kind(args[create + 1]);
+  // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt
+  return names.length === 1 && !args.includes('--') ? kind(names[0]) : null;
 }
 
 /**
- * 有沒有任何一個 push 的目的地是 main / master / 遠端預設分支（沒寫 refspec 或寫 HEAD → 看那時候的分支）。判斷不出來就當作是（寧可多問）。
- * 同一行有好幾段時逐段看：git push origin feat/x && git push origin main、git checkout main && git merge feat/x && git push
- * 原本只看第一個 push、只看執行前的分支，兩種都直接推上 main（2026-12-23 獨立審查實測）
+ * 有沒有任何一個 push 的目的地是 main / master / 遠端預設分支。判斷不出來就當作是（寧可多問）。
+ * 沒寫目的地或寫 HEAD 時：執行前就在 main → 是；不在 main，但同一行在 push 之前換到 main → 也是。
+ * 原本只看第一個 push、只看執行前的分支，git push origin feat/x && git push origin main、
+ * git checkout main && git merge feat/x && git push 都直接推上 main（2026-12-23 獨立審查實測）。
+ * 執行前在 main 時一律詢問，不管後面有沒有換走：換走可能失敗（有未 commit 的修改），push 就推到 main
  */
 function pushesToDefaultBranch(cmd, cwd) {
   const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
+  const isDefault = (name) => defaults.has(name);
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
   if (/\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
-  // 引號拿掉再比對：git push origin "main" 也是 main；重導向拿掉：git push origin 2>&1 的 2>&1 不是分支
-  const parts = cmd.replace(/["'`]/g, '').replace(/[\d&]?>>?\s*(&\d|[^\s;|&]+)/g, ' ').split(/(&&|\|\||[;|&\n()])/);
-  // 目前可能在哪些分支：切換可能失敗、看不出是不是分支時，切換前後都算
-  let now = [gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])];
-  let before = [null];
+  const current = gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  // 先接起用 \ 換行的指令；引號拿掉再比對（git push origin "main" 也是 main）；重導向與行尾註解不是參數（git push origin 2>&1）
+  const segments = cmd
+    .replace(/\\\r?\n/g, ' ')
+    .replace(/["'`]/g, '')
+    .replace(/[\d&]?>>?[ \t]*(&\d|[^\s;|&]+)/g, ' ')
+    .replace(/[ \t]#[^\n]*/g, '')
+    .split(/[;|&\n()]/)
+    .map((x) => x.trim().replace(/^(?:(?:if|then|do|else)\s+|\w+=\S*\s+)+/, ''));
+  let onDefault = false;
+  let before = true; // 上一個分支是什麼看不出來 → 當作 main
   let seen = false;
-  for (let i = 0; i < parts.length; i += 2) {
-    const segment = parts[i].trim().replace(/^(?:(?:if|then|do|else)\s+|\w+=\S*\s+)+/, '');
+  for (const segment of segments) {
     const m = segment.match(/\bgit\s+(?:(?:-c\s+\S+|--no-pager)\s+)*push\b(.*)/i);
     if (!m) {
-      const change = switchesTo(segment, cwd);
-      if (!change) continue;
-      const to = change.to === '-' ? before : [change.to];
-      before = now;
-      now = change.sure && parts[i + 1] === '&&' ? to : [...now, ...to];
+      const kind = switchKind(segment, isDefault);
+      if (kind) [onDefault, before] = [kind === 'back' ? before : kind === 'default', onDefault];
       continue;
     }
     seen = true;
     const args = m[1].replace(/\s(-o|--push-option)\s+\S+/g, ' ').trim().split(/\s+/);
     const refspecs = args.filter((a) => a && !a.startsWith('-')).slice(1);
     const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop().replace(/^\+?(refs\/)?(heads\/)?/, '')) : ['HEAD'];
-    const names = targets.flatMap((t) => (/^(HEAD|@)$/i.test(t) ? now : [t]));
-    if (names.some((name) => !name || name === 'HEAD' || defaults.has(name))) return true;
+    if (targets.some((t) => (/^(HEAD|@)$/i.test(t) ? onDefault || !current || current === 'HEAD' || isDefault(current) : !t || isDefault(t)))) return true;
   }
   return !seen;
 }
