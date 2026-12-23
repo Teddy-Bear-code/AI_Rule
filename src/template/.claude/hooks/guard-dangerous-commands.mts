@@ -181,17 +181,19 @@ function openDelete(segment: string, cwd: string, all: string[]): boolean {
   const m = segment.match(/^(?:rm((?:\s+-[rRfv]+)+)|remove-item((?:\s+-(?:recurse|force))+))((?:\s+[^\s-]\S*)+)$/i);
   // 同一行先搬東西進去再刪（mv src dist && rm -rf dist）：hook 執行時還看不到，照舊詢問
   if (!m || all.some((x) => /^(mv|cp|ln|rsync|move-item|copy-item|git\s+(clone|mv|worktree))\b/i.test(x))) return false;
-  const ignored = (p: string) => gitOut(cwd, ['check-ignore', '--', p]) !== null;
-  if (ignored('.')) return false;
-  return m[3].trim().split(/\s+/).map((p) => p.replace(/\/$/, '')).every((p) => {
-    if (!REBUILDABLE.test(p) || p.split('/').includes('..')) return false;
+  const paths = m[3].trim().split(/\s+/).map((p) => p.replace(/\/$/, ''));
+  const prefixes = (p: string) => p.replace(/^\.\//, '').split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+  if (!paths.every((p) => REBUILDABLE.test(p) && !p.split('/').includes('..'))) return false;
+  // 一次問完全部路徑：每個路徑各跑幾次 git 的話，路徑多時 hook 會逾時（逾時 ＝ 沒有防護）
+  const ignoredPaths = new Set((gitOut(cwd, ['-c', 'core.quotePath=false', 'check-ignore', '--', '.', ...new Set(paths.flatMap(prefixes))]) ?? '').split('\n'));
+  if (ignoredPaths.has('.') || gitOut(cwd, ['ls-files', '--', ...paths]) !== '') return false;
+  return paths.every((p) => {
     const stat = fs.lstatSync(path.resolve(cwd, p), { throwIfNoEntry: false });
     if (stat?.isSymbolicLink()) return false;
     if (!stat) return true;
     // 整個上層都被忽略的（uploads/out）是使用者的資料夾剛好叫這個名字，不算可以重新產生
-    const parts = p.replace(/^\.\//, '').split('/');
-    const first = parts.map((_, i) => parts.slice(0, i + 1).join('/')).find(ignored);
-    return first !== undefined && REBUILDABLE.test(first) && gitOut(cwd, ['ls-files', '--', p]) === '';
+    const first = prefixes(p).find((x) => ignoredPaths.has(x));
+    return first !== undefined && REBUILDABLE.test(first);
   });
 }
 
@@ -334,6 +336,30 @@ const SHELL_RULES: Rule[] = [
   { re: git(String.raw`-c\s+alias\.`), reason: 'git -c alias.（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
   { re: git(String.raw`config\b[^;|&\n]*\balias\.`), reason: '設定 git alias（可能把 commit / push 藏在別名裡） / may hide commit / push in an alias' },
 ];
+
+// 只在全開時多問的：平常由工具自己的權限提示把關，全開時使用者通常也開了 auto / Run Everything，沒有別的東西會問
+const OPEN_RULES: Rule[] = [
+  { re: /\b(npm|pnpm|yarn|bun)\s+(update|upgrade|up)(?![\w:-])|\bnpm\s+audit\s+fix\b/i, reason: '更新套件版本（FORBIDDEN #5） / updates package versions' },
+  {
+    re: /\bprisma\s+(migrate\s+deploy|db\s+push|db\s+execute)\b|\bsupabase\s+(db\s+(push|reset)|migration\s+up|functions\s+deploy)\b|\bwrangler\s+d1\b[^;|&\n]*--remote\b/i,
+    reason: '改變資料庫，無法得知是不是 production / changes a database that may be production',
+  },
+  {
+    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?[\w:-]*(deploy|release)(?![\w-])|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
+    reason: '部署或建立要付費的資源 / deploys or creates billable resources',
+  },
+  { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
+];
+/** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
+const maybeOpenOnly = (cmd: string) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || /\b(rm|del|erase|unlink|remove-item|git\s+(restore|checkout))\s/i.test(cmd);
+const WRITE_DB = /\b(update\s+\S+\s+set|insert\s+into|merge\s+into|replace\s+into)\b/i;
+/** rm / git restore 會讓檔案回不來：沒進版控，或有還沒 commit 的修改。tmp/ 與系統暫存資料夾是 AI 自己的草稿，不算 */
+function losesFiles(segment: string, cwd: string): boolean {
+  const m = segment.match(/^(?:rm|del|erase|unlink|remove-item|git\s+restore(?!\s+--staged(?![^\n]*(?:--worktree|\s-W)))|git\s+checkout\s+(?:\S+\s+)?--(?=\s))\s+(.+)$/i);
+  if (!m) return false;
+  const paths = m[1].split(/\s+/).filter((p) => !p.startsWith('-') && (p.includes('..') || !/^(\.?\/)?tmp\//.test(p)));
+  return paths.length > 0 && gitOut(cwd, ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ...paths]) !== '';
+}
 
 const DB_CLIENT = /\b(psql|mysql|mariadb|sqlite3|sqlcmd|mongosh|clickhouse-client)\b/i;
 const DESTRUCTIVE_SQL = /\b(drop\s+(table|database|schema|index|view|function|procedure|trigger|type)|truncate|delete\s+from|alter\s+table)\b/i;
@@ -579,8 +605,10 @@ function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
     const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop()!.replace(/^\+?(refs\/)?(heads\/)?/, '')) : ['HEAD'];
     if (targets.some((t) => (/^(HEAD|@)$/i.test(t) ? onDefault || !current || current === 'HEAD' || isDefault(current) : !t || isDefault(t)))) return true;
   }
-  // 只有引號裡的文字提到 git push（commit message、PR 說明）→ 跟原本一樣只看目前分支
-  return !seen && (onDefault || !current || current === 'HEAD' || isDefault(current));
+  if (seen) return false;
+  // 看不到 push：可能是包在別的 shell 裡（powershell -ExecutionPolicy Bypass -Command "…"、bash <<EOF、ssh）→ 當作是。
+  // 確定只是文字提到（commit message、PR 說明、搜尋）才看目前分支
+  return !plainSegments(cmd, MENTIONS_ONLY) || (onDefault || !current || current === 'HEAD' || isDefault(current));
 }
 
 // 開頭的 cd <路徑> &&：AI 常這樣寫；拿掉之後用那個路徑當工作目錄
@@ -596,18 +624,19 @@ function openTarget(cmd: string, cwd: string): { cmd: string; cwd: string } {
 
 // "$(cat <<'EOF' … EOF)"：AI 寫多行 commit message、PR 說明的固定寫法；結尾標記有引號，內容不會被展開
 const HEREDOC_TEXT = /"\$\(cat <<-?\s*'(\w+)'\r?\n[\s\S]*?\r?\n\s*\1\r?\n?\s*\)"/g;
+const MENTIONS_ONLY = /^(git\s+(commit|add|log)|gh\s+pr\s+create|glab\s+mr\s+create|echo|[ef]?grep|rg|select-string)\s/i;
 const TEXT_COMMAND = /^(git\s+(commit|add)|gh\s+pr\s+create|glab\s+mr\s+create|echo)\s/;
 /**
  * 引號裡的文字換成 Q 再切成一段一段，commit message 裡的 ; | & 才不會被當成指令。
  * 看不懂的寫法 → null（照常詢問）：$( )、反引號、換目錄、重導到檔案，以及引號不是出現在 commit message / PR 說明 / 檔名 / echo（例：bash -c "rm -rf src"）
  */
-function plainSegments(cmd: string): string[] | null {
+function plainSegments(cmd: string, textCommand = TEXT_COMMAND): string[] | null {
   const plain = cmd.replace(HEREDOC_TEXT, "'Q'");
   if (/`|\$\(|<\(/.test(plain.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (x) => (x[0] === '"' ? x : '')))) return null; // 雙引號裡的 ` 與 $( 會執行，don't … it's 之間的也是
   const text = plain.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '\u0001').replace(QUIET_REDIRECT, ' ');
   if (/["'<>(){}\\]/.test(text) || /(^|[\s;|&])(cd|pushd|chdir|set-location|sl)\s/i.test(text) || /\bgit\s+-[cC]\s/.test(text)) return null;
   const segments = text.split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter(Boolean);
-  return segments.some((x) => x.includes('\u0001') && !TEXT_COMMAND.test(x)) ? null : segments.map((x) => x.replace(/\u0001/g, 'Q'));
+  return segments.some((x) => x.includes('\u0001') && !textCommand.test(x)) ? null : segments.map((x) => x.replace(/\u0001/g, 'Q'));
 }
 
 /** 全開時，這條規則命中的每一段都可以直接做 */
@@ -628,6 +657,12 @@ function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set(), 
   const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
+  if (opened) {
+    const extra = OPEN_RULES.find((r) => texts.some((x) => r.re.test(x)));
+    if (extra) return extra;
+    if (DB_CLIENT.test(cmd) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
+    if (segments?.some((x) => losesFiles(x, target.cwd) && !openDelete(x, target.cwd, segments))) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
+  }
   const more = checkShellMore(cmd, cwd);
   return more ? { reason: more } : (hits[0] ?? null);
 }
@@ -804,10 +839,11 @@ try {
     const trust = trustConfig();
     const relaxed = relaxedKinds(trust, input.permission_mode);
     let hit = check(input, tool, cwd, relaxed, false);
-    const opened = hit !== null && (await isOpen(openTarget(String(input.tool_input?.command ?? ''), cwd).cwd));
-    if (hit && opened) {
+    const command = String(input.tool_input?.command ?? '');
+    const opened = (hit !== null || maybeOpenOnly(command)) && (await isOpen(openTarget(command, cwd).cwd));
+    if (opened) {
       const still = check(input, tool, cwd, relaxed, true);
-      if (!still) await recordAllowed(input, tool, hit.reason);
+      if (hit && !still) await recordAllowed(input, tool, hit.reason);
       hit = still;
     }
     if (hit) {

@@ -15,9 +15,11 @@ function repo(t: TestContext): string {
   const dir = makeSandbox(t);
   for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.name', 'rule-test'], ['config', 'user.email', 'rule-test@example.invalid'], ['config', 'core.autocrlf', 'false']]) git(dir, ...args);
   write(dir, '.gitignore', 'node_modules/\ndist/\nsecret-data/\n');
+  for (const f of ['tracked.txt', 'changed.txt']) write(dir, f, 'x');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init');
   git(dir, 'switch', '-q', '-c', 'feat/x');
+  for (const f of ['changed.txt', 'notes.txt', 'uploads/out/x', 'tmp/x.txt']) write(dir, f, 'y');
   for (const d of ['src', 'secret-data/out', 'node_modules/a', 'node_modules/.cache', 'dist']) write(dir, `${d}/x.txt`, 'x');
   return dir;
 }
@@ -99,6 +101,8 @@ describe('全開：guard hook', NO_GIT, () => {
     'git push origin :feat/x', 'git push --tags', 'git push origin v1.2.3', 'git push --no-verify origin feat/x', 'git commit --no-verify -m x',
     `git commit -m "$(cat <<'EOF'\nfeat: x\n\nbody\nEOF\n)" --no-verify`, 'git commit -m "fix: a; b" --no-verify', 'git commit -m "修正登入&登出" --no-verify', "git commit -m 'fix;typo' -n", 'git commit -m "fix(a|b):typo" --no-verify', 'git add -A && git commit -m "修正A&B" --no-verify && git push', "git commit -m $'it\\'s; b' --no-verify", 'git commit -m "fix: a & b" -n', 'git commit -m "a\n\nb" --amend --no-verify',
     "git commit -m \"docs: don't `git push origin main` when it's red\" && git push origin feat/x", "git commit -m \"fix: don't `rm -rf src` it's\" && rm -rf dist",
+    'npm update', 'npm audit fix --force', 'npx prisma migrate deploy', 'supabase db push', 'psql "$URL" -c "UPDATE users SET a=1"', 'wrangler deploy', 'gcloud run deploy x', 'gh workflow run deploy.yml', 'eas build --platform all', 'aws ec2 run-instances', 'npm run deploy',
+    'rm -f uploads/out/x', 'rm notes.txt', 'git restore changed.txt', 'git checkout -- changed.txt',
     'git rebase --exec "x" main', 'git reset --hard', 'git clean -fd',
     'rm -rf src', 'rm -rf secret-data', 'rm -rf ../dist', 'rm -rf dist src', 'rm -rf $X/dist', 'rm -rf /dist', 'bash -c "rm -rf src"; rm -rf dist',
     'npm install left-pad', 'npm publish', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'gh release create v1.0.0', 'gh pr review 1 --approve',
@@ -119,6 +123,12 @@ describe('全開：guard hook', NO_GIT, () => {
       assert.equal(decide(dir, c), 'allow', c);
       assert.equal(decide(dir, c, { cursor: true }), 'allow', `Cursor：${c}`);
     }
+    for (const c of ['rm tracked.txt', 'rm -f tmp/x.txt', 'git restore tracked.txt', 'git restore --staged changed.txt', 'npm run build', 'wrangler dev', 'rm -f missing.txt']) assert.equal(decide(dir, c), 'allow', c);
+    const many = Array.from({ length: 40 }, (_, i) => `packages/p${i}/dist`).join(' ');
+    const started = Date.now();
+    assert.equal(decide(dir, `rm -rf ${many}`), 'allow');
+    assert.equal(decide(dir, `rm -rf ${many} src`), 'ask');
+    assert.ok(Date.now() - started < 6000, '路徑很多也要在 hook 逾時前判斷完');
     for (const c of STILL) {
       assert.equal(decide(dir, c), 'ask', c);
       assert.equal(decide(dir, c, { cursor: true }), 'deny', `Cursor：${c}`);

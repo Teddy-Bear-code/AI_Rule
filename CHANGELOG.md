@@ -22,7 +22,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 - **全開（限時）：`node scripts/trust.mjs open [小時]`**（2026-12-23 使用者要求：一天內被權限提示打斷太多次）：使用者在自己的終端機開啟，預設 4 小時、最多 24 小時，時間到自動關閉，只對這個 repo 有效；`close` 立刻關閉，`log` 查期間做了什麼
   - 直接做：commit、rebase、push 到非 main 分支（含 `--force-with-lease`）、開 PR、只照 lockfile 安裝、刪除可以重新產生的資料夾；`trust.mjs merge` 不限低風險，但仍要 required checks 與獨立審查 PASS；新的 `trust.mjs release <tag>` 確認 CI 與獨立審查才打 tag
-  - 仍然詢問（Cursor 擋下）：push 到 main、`--force`、刪除沒有備份的檔案或資料、production、安裝新套件、對外發訊息、改防護本身；機密檢查不受影響
+  - 仍然詢問（Cursor 擋下）：push 到 main、`--force`、刪除沒有備份的檔案或資料、production 與部署、會花錢的操作、安裝新套件、對外發訊息、改防護本身；開著的時候另外多問幾種平常靠工具權限提示把關的（更新套件、`prisma migrate deploy`、`wrangler deploy`、`eas build`、`rm` 沒進版控的檔案…）；機密檢查不受影響
   - `settings.json` 新增 `PermissionRequest` hook：Claude Code 的 `ask` 規則不管 PreToolUse 回什麼都會詢問（官方文件），改由這個 hook 在全開時代替使用者同意認得的寫法。**已套用的專案更新時要合併這一段**，沒合併的話 `npm ci`、`rm -rf dist` 等仍會詢問
 
 ## [2.1.0] - 2026-12-23
