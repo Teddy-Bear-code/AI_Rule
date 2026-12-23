@@ -489,7 +489,7 @@ function shellText(cmd) {
     .replace(/\\["'#]|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all, double, single, at, whole) => {
       const text = double ?? single;
       if (text === undefined) return '';
-      if (/\b(ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c\s*$/.test(whole.slice(Math.max(0, at - 30), at))) return `;${text.replace(/["'`]/g, '')};`;
+      if (/\b((ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c|(pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?)\s*$/i.test(whole.slice(Math.max(0, at - 60), at))) return `;${text.replace(/["'`]/g, '')};`;
       return /\s/.test(text) ? 'Q' : text;
     });
 }
@@ -508,7 +508,7 @@ function pushesToDefaultBranch(cmd, cwd) {
   // 只查一次：每段都跑 git 的話，很長的指令會讓 hook 逾時（逾時 ＝ 放行）
   let branches;
   const isBranch = (name) => {
-    branches ??= new Set((gitOut(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']) ?? '').split('\n').map((x) => x.replace(/^refs\/(heads|remotes\/origin)\//, '')));
+    branches ??= new Set((gitOut(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']) ?? '').split('\n').map((x) => x.replace(/^refs\/(heads|remotes\/origin)\//, '')).filter((x) => x !== 'HEAD'));
     return created.has(name) || branches.has(name);
   };
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
@@ -540,7 +540,8 @@ function pushesToDefaultBranch(cmd, cwd) {
     const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop().replace(/^\+?(refs\/)?(heads\/)?/, '')) : ['HEAD'];
     if (targets.some((t) => (/^(HEAD|@)$/i.test(t) ? onDefault || !current || current === 'HEAD' || isDefault(current) : !t || isDefault(t)))) return true;
   }
-  return !seen;
+  // 只有引號裡的文字提到 git push（commit message、PR 說明）→ 跟原本一樣只看目前分支
+  return !seen && (onDefault || !current || current === 'HEAD' || isDefault(current));
 }
 
 // 開頭的 cd <路徑> &&：AI 常這樣寫；拿掉之後用那個路徑當工作目錄
