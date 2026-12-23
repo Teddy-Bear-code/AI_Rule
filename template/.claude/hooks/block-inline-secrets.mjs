@@ -813,6 +813,25 @@ const MAX_BODY_DEPTH = 8;
 const MAX_BODY_SUBSTITUTION_CHARS = 10_000;
 
 /**
+ * 用 for 迴圈檢查環境檔在不在、只印檔名：for f in .env backend/.env; do test -f "$f" && echo "$f 有"; done
+ * for 那一段有 .env、又不是已知只看檔名的程式，原本一律擋（2026-12-23 實地回報，hook 重現）；逐個寫 test -f .env 是放行的。
+ * 整條指令要完全符合才放行：迴圈裡只能有 test -f / [ -f ] 與 echo，echo 只能印迴圈變數與一般文字
+ * （沒有 $( )、反引號、轉向、其他變數），所以讀不到內容。換行可以代替 ;
+ * 不分工具：這是 sh 語法，PowerShell 執行只會語法錯誤，同樣讀不到
+ */
+const EXISTS_LOOP = (() => {
+  const end = String.raw`[ \t]*(?:;|\n)\s*`;
+  const v = String.raw`(?:"\$\1"|"\$\{\1\}"|\$\1|\$\{\1\})`;
+  const check = String.raw`(?:test -[efs] ${v}|\[ -[efs] ${v} \])`;
+  const text = String.raw`[^"'$\x60\\<>|;&()\n]`;
+  const echo = String.raw`echo (?:"(?:${text}|\$\1(?!\w)|\$\{\1\})*"|'[^'\n]*'|\$\1(?!\w)|[\w.:/-]+)`;
+  return new RegExp(
+    String.raw`^\s*(?:cd [\w./-]+ && )?for ([A-Za-z_]\w*) in(?: [\w./-]+)+${end}do\s+` +
+      String.raw`(?:${check} && ${echo}(?: \|\| ${echo})?|if ${check}${end}then\s+${echo}${end}(?:else\s+${echo}${end})?fi)${end}done\s*$`,
+  );
+})();
+
+/**
  * bashTool：只在 Claude Code 的 Bash 工具放行「只印字串的單一指令」（見上面 PRINT_ONLY_COMMAND）與「用 case 選環境檔名交給 docker compose」
  * （見上面 CASE_ENV_FILE）；depth：見 MAX_BODY_DEPTH
  */
@@ -858,7 +877,7 @@ const parensOutsideQuotes = (command) => /[()]/.test(command.replace(/'[^']*'|"[
 function verdict(command, tool) {
   publicKeysAllowed = !PUBLIC_KEYS_UNSAFE.test(command) && PUBLIC_KEYS_CHARS(tool).test(command) && !parensOutsideQuotes(command) && onlySearchSegments(command);
   const sls = tool === 'powershell' ? simpleSelectString(command) : null;
-  if (sls === true || (sls === null && readsSecretEnv(command, tool === 'bash'))) return 'env';
+  if (sls === true || (sls === null && !EXISTS_LOOP.test(command) && readsSecretEnv(command, tool === 'bash'))) return 'env';
   if (assignsSecret(command) || RULES.some((re) => re.test(command)) || projectRules('secret').some((r) => matchesRule(r, command))) return 'secret';
   return null;
 }
