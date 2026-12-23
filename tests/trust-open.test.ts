@@ -180,6 +180,12 @@ describe('全開：guard hook', NO_GIT, () => {
       fs.symlinkSync(other, path.join(links, 'other'));
       assert.equal(decide(dir, 'git push origin feat/x', { cwd: path.join(links, 'same') }), 'allow', '經過 symlink 的同一個 repo');
       assert.equal(decide(dir, 'git push origin feat/x', { cwd: path.join(links, 'other') }), 'ask', 'symlink 指到別的 repo');
+      // 子資料夾的 symlink：git 回答的 ../.git 接在 symlink 後面剛好是全開的那個 repo
+      fs.symlinkSync(path.join(other, 'src'), path.join(dir, 'shared'));
+      assert.equal(decide(dir, 'cd shared && git push origin feat/x'), 'ask', 'symlink 指到別的 repo 的子資料夾');
+      assert.equal(answers(dir, 'git push origin feat/x', { cwd: path.join(dir, 'shared') }), 'ask');
+      fs.symlinkSync(path.join(dir, 'src'), path.join(links, 'sub'));
+      assert.equal(decide(dir, 'git push origin feat/x', { cwd: path.join(links, 'sub') }), 'allow', 'symlink 指到同一個 repo 的子資料夾');
     }
   });
 
