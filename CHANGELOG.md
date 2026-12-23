@@ -20,7 +20,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - **Cursor 裡連只照 lockfile 安裝都被擋，雲端 agent 跑不了任何檢查**（實地回報：Cursor 不會停下來詢問，guard hook 把安裝一律改成擋下；雲端 agent 從頭到尾沒有 `node_modules`，PR 一再寫 typecheck / build「未取得」，還因為跑不了產生指令而手寫 migration 快照）：只照 lockfile 安裝專案已有的相依（`npm ci`、`pnpm` / `bun install --frozen-lockfile`、`yarn install --frozen-lockfile` / `--immutable`）放行；夾帶套件名稱、白名單以外的選項（`--prefix` 等）、`$( )`，或同一行還有其他安裝 / 危險指令就照舊詢問。FORBIDDEN #5 同步寫明
   - Claude Code 的 `settings.json` 的 `ask`（`npm ci:*`、`pnpm install:*` 等前綴）不變：Claude Code 裡這些指令照舊詢問（有人可以按同意），只有 Cursor 從擋下改成放行
   - AI 常見的寫法一起放行（PR #61 審查找到這些在 Cursor 仍被擋；2026-12-23 用 Cursor 格式的輸入餵 hook 重現，修正前 deny、修正後放行，沒有用真的 Cursor 重跑）：接 `2>&1` 或導到 `/dev/null`（`npm ci 2>&1 | tail`）、前面加 `CI=true` / `CI=1`、pnpm 選 workspace 的 `--filter` / `-F` / `-C` / `--dir` / `-r` / `-w`。導到其他檔案、其他環境變數（`npm_config_registry=…`）、npm 的 `--prefix` / `-w`、`--legacy-peer-deps` 照舊擋下
-  - Claude Code：`CI=true npm ci`、`pnpm --filter web install --frozen-lockfile` 這類開頭不是 `npm ci` / `pnpm install` 的寫法，guard hook 不再詢問，改由 Claude Code 的權限模式決定
+  - Claude Code：pnpm 的選項寫在 `install` 前面時（`pnpm --filter web install --frozen-lockfile`、`-C`、`-r`），不符合 `settings.json` 的 `pnpm install:*` 前綴，guard hook 也不再詢問，改由 Claude Code 的權限模式決定；`npm ci 2>&1 | tail`、`CI=true npm ci` 照舊詢問（2.1.356 實測）
 - **`weakened-checks` 擋下時，訊息叫人加 `code-check:allow`，但這條規則不接受**（實地回報：AI 照做後還是被擋，白試一輪）：只有不接受標記的規則擋下時，改說「加了也一樣擋，拿掉放寬的寫法，或由使用者加進 `codeDisable`」；同時有其他規則擋下才另外說明標記的用法
 
 ### Added
