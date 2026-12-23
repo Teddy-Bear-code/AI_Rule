@@ -478,7 +478,7 @@ function switchKind(segment, isDefault, isBranch) {
 }
 
 /**
- * 只留下指令本身：接起用 \\ 換行的指令，拿掉 heredoc 內容、註解、引號。有空白的引號內容是文字（commit message 的「fix #12」、
+ * 只留下指令本身：接起用 \\ 換行的指令，拿掉 heredoc 內容、註解、引號。有空白或 ; | & 的引號內容是文字（commit message 的「fix #12」、
  * <信箱>、分號都不能當成指令）→ Q；沒有空白的是參數（git push origin "main"）→ 留著；bash -c "…" 的內容是指令 → 留著
  */
 function shellText(cmd, keepQuotes = false) {
@@ -490,7 +490,7 @@ function shellText(cmd, keepQuotes = false) {
       const text = double ?? single;
       if (text === undefined) return '';
       if (/\b((ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c|(pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?|su\s+(\S+\s+)*-c|cmd(\.exe)?\s+\/{1,2}c)\s*$/i.test(whole.slice(Math.max(0, at - 60), at))) return `;${text.replace(/["'`]/g, '')};`;
-      return /\s/.test(text) ? 'Q' : keepQuotes ? all : text;
+      return /[\s;|&]/.test(text) ? 'Q' : keepQuotes ? all : text;
     });
 }
 
@@ -585,7 +585,7 @@ function checkShell(cmd, cwd, relaxed = new Set(), opened = false) {
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
   // 原文之外再看拿掉引號文字的版本：git commit -m "<多行或有 ;>" --no-verify 的規則會停在引號裡的換行，看不到後面的參數
-  const texts = [cmd, shellText(cmd, true)];
+  const texts = [cmd, shellText(cmd, true), ...(segments ? [segments.join('\n')] : [])];
   const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
