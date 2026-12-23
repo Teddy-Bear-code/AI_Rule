@@ -433,7 +433,7 @@ function gitOut(cwd: string, args: string[]): string | null {
  * 一段指令會不會換分支：'default' ＝ 換到 main、'other' ＝ 換到別的、'back' ＝ 上一個（git checkout -）、null ＝ 不會換。
  * 只認常見寫法；認不出來就當作沒換，也就是跟只看執行前的分支一樣
  */
-function switchKind(segment: string, isDefault: (name: string) => boolean): 'default' | 'other' | 'back' | null {
+function switchKind(segment: string, isDefault: (name: string) => boolean, isBranch: (name: string) => boolean): 'default' | 'other' | 'back' | null {
   if (/^gh\s+pr\s+checkout\b/i.test(segment)) return 'other';
   const m = segment.match(/^git\s+(?:(?:-c\s+\S+|--no-pager)\s+)*(checkout|switch|co|rebase|branch)\s+(.*)$/i);
   if (!m) return null;
@@ -441,13 +441,16 @@ function switchKind(segment: string, isDefault: (name: string) => boolean): 'def
   const args = m[2].split(/\s+/).filter(Boolean);
   const names = args.filter((a) => a === '-' || !a.startsWith('-'));
   const kind = (name: string | undefined) => (name === undefined ? null : name === '-' ? 'back' : isDefault(name.replace(/^origin\//, '')) ? 'default' : 'other');
-  if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) ? kind(names[names.length - 1]) : null;
+  // 改名成 main 才算；改別的分支的名字不代表離開了 main
+  if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) && kind(names[names.length - 1]) === 'default' ? 'default' : null;
   if (sub === 'rebase') return names.length >= 2 ? kind(names[names.length - 1]) : null;
   // 建新分支：-b / -c 後面是新分支的名稱，再後面是起點
   const create = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
   if (create >= 0) return kind(args[create + 1]);
-  // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt
-  return names.length === 1 && !args.includes('--') ? kind(names[0]) : null;
+  // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt、git checkout package-lock.json（沒有這個分支）
+  if (names.length !== 1 || args.some((a) => ['--', '--theirs', '--ours', '-p', '--patch'].includes(a))) return null;
+  const to = kind(names[0]);
+  return to === 'other' && sub !== 'switch' && !isBranch(names[0].replace(/^origin\//, '')) ? null : to;
 }
 
 /**
@@ -458,10 +461,10 @@ function shellText(cmd: string): string {
   return cmd
     .replace(/\\\r?\n/g, ' ')
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3')
-    .replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all: string, double: string | undefined, single: string | undefined, at: number, whole: string) => {
+    .replace(/\\["'#]|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all: string, double: string | undefined, single: string | undefined, at: number, whole: string) => {
       const text = double ?? single;
       if (text === undefined) return '';
-      if (/\s-c\s*$/.test(whole.slice(Math.max(0, at - 10), at))) return `;${text};`;
+      if (/\b(ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c\s*$/.test(whole.slice(Math.max(0, at - 30), at))) return `;${text};`;
       return /\s/.test(text) ? 'Q' : text;
     });
 }
@@ -476,6 +479,13 @@ function shellText(cmd: string): string {
 function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
   const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
   const isDefault = (name: string) => defaults.has(name);
+  const created = new Set<string>(); // 同一行前面才建的分支，現在還查不到
+  // 只查一次：每段都跑 git 的話，很長的指令會讓 hook 逾時（逾時 ＝ 放行）
+  let branches: Set<string> | undefined;
+  const isBranch = (name: string) => {
+    branches ??= new Set((gitOut(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']) ?? '').split('\n').map((x) => x.replace(/^refs\/(heads|remotes\/origin)\//, '')));
+    return created.has(name) || branches.has(name);
+  };
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
   if (/\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
   const current = gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -490,7 +500,9 @@ function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
   for (const segment of segments) {
     const m = segment.match(/\bgit\s+(?:(?:-c\s+\S+|--no-pager)\s+)*push\b(.*)/i);
     if (!m) {
-      const kind = switchKind(segment, isDefault);
+      const made = segment.match(/^git\s+(?:(?:checkout|switch)\s+(?:-\S+\s+)*?(?:-[bBcC]|--create)|branch)\s+([^-\s]\S*)/)?.[1];
+      if (made) created.add(made);
+      const kind = switchKind(segment, isDefault, isBranch);
       if (kind) [onDefault, before] = [kind === 'back' ? before : kind === 'default', onDefault];
       continue;
     }
