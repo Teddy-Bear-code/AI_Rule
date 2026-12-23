@@ -445,7 +445,7 @@ function switchKind(segment: string, isDefault: (name: string) => boolean, isBra
   if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) && kind(names[names.length - 1]) === 'default' ? 'default' : null;
   if (sub === 'rebase') return names.length >= 2 ? kind(names[names.length - 1]) : null;
   // 建新分支：-b / -c 後面是新分支的名稱，再後面是起點
-  const create = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
+  const create = args.findIndex((a) => /^(-q?[bBcC]|--create|--force-create|--orphan)$/.test(a));
   if (create >= 0) return kind(args[create + 1]);
   // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt、git checkout package-lock.json（沒有這個分支）
   if (names.length !== 1 || args.some((a) => ['--', '--theirs', '--ours', '-p', '--patch'].includes(a))) return null;
@@ -460,11 +460,12 @@ function switchKind(segment: string, isDefault: (name: string) => boolean, isBra
 function shellText(cmd: string): string {
   return cmd
     .replace(/\\\r?\n/g, ' ')
+    .replace(/(\$\([^()]*\)|\$\{[^{}]*\}|\^\{[^{}]*\})(?=:)/g, 'X') // 來源是變數也不影響目的地：${B}:main
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3')
     .replace(/\\["'#]|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all: string, double: string | undefined, single: string | undefined, at: number, whole: string) => {
       const text = double ?? single;
       if (text === undefined) return '';
-      if (/\b(ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c\s*$/.test(whole.slice(Math.max(0, at - 30), at))) return `;${text};`;
+      if (/\b(ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c\s*$/.test(whole.slice(Math.max(0, at - 30), at))) return `;${text.replace(/["'`]/g, '')};`;
       return /\s/.test(text) ? 'Q' : text;
     });
 }
@@ -494,13 +495,16 @@ function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
     .replace(/[\d&]?>>?[ \t]*(&\d|[^\s;|&]+)/g, ' ') // 重導向不是參數：git push origin 2>&1
     .split(/[;|&\n(){}]/)
     .map((x) => x.trim().replace(/^(?:(?:if|then|do|else)\s+|\w+=\S*\s+)+/, ''));
+  // 第一個 push 先看原文：下面會拿掉引號內容、用括號切段，git push origin ${B}:main 會看不到 main。只加嚴，不放寬
+  const first = cmd.match(/\bgit\s+(?:-[cC]\s+\S+\s+)*push\b([^;|&\n]*)/i)?.[1].replace(/\s#.*$/, '').replace(/["'`]/g, '').trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1) ?? [];
+  if (first.some((x) => isDefault(x.split(':').pop()!.replace(/^refs\/heads\//, '')))) return true;
   let onDefault = false;
   let before = true; // 上一個分支是什麼看不出來 → 當作 main
   let seen = false;
   for (const segment of segments) {
     const m = segment.match(/\bgit\s+(?:(?:-c\s+\S+|--no-pager)\s+)*push\b(.*)/i);
     if (!m) {
-      const made = segment.match(/^git\s+(?:(?:checkout|switch)\s+(?:-\S+\s+)*?(?:-[bBcC]|--create)|branch)\s+([^-\s]\S*)/)?.[1];
+      const made = segment.match(/^git\s+(?:(?:checkout|switch)\s+(?:-\S+\s+)*?(?:-q?[bBcC]|--create)|branch)\s+([^-\s]\S*)/)?.[1];
       if (made) created.add(made);
       const kind = switchKind(segment, isDefault, isBranch);
       if (kind) [onDefault, before] = [kind === 'back' ? before : kind === 'default', onDefault];
