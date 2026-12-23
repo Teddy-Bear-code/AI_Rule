@@ -135,7 +135,7 @@ export function activeConfig(root = ROOT) {
 }
 
 // 全開時改到仍要人審：放寬關卡本身（CI、防護設定、規則），不然 AI 可以先改掉檢查再自己 merge
-const OPEN_PROTECTED = BUILTIN_PROTECTED.filter((g) => /^(\.|scripts\/|todos\.md|CLAUDE\.md|AGENTS\.md)/.test(g));
+const OPEN_PROTECTED = [...BUILTIN_PROTECTED.filter((g) => /^(\.|scripts\/|todos\.md|CLAUDE\.md|AGENTS\.md)/.test(g)), '.githooks/**', '.husky/**'];
 const isMigration = (file) => globToRegExp('**/migrations/**').test(file);
 
 /** 全開能不能 merge：獨立審查 PASS 必要；CI 由 merge() 等 required checks */
