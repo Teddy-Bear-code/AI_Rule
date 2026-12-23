@@ -61,6 +61,7 @@ export interface HookOutput {
     permissionDecision?: string;
     permissionDecisionReason?: string;
     additionalContext?: string;
+    decision?: { behavior?: string };
   };
 }
 

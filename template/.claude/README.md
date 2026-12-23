@@ -39,7 +39,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 └── skills/
     ├── validate-plan/     # /validate-plan <計畫檔>
     ├── verify-app/        # 啟動 app、實際操作、收集證據（骨架：佔位都填完才算完成）
-    ├── trust/             # /trust：查看或切換信任模式（只有使用者能下）、/trust sample 抽查
+    ├── trust/             # /trust：查看或切換信任模式（只有使用者能下）、/trust sample 抽查、/trust open 限時全開
     └── scan-findings/     # /scan-findings：背景掃描，發現只追加到發現檔，不改程式
 ```
 

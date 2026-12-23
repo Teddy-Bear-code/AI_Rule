@@ -6,6 +6,10 @@
  *   node scripts/trust.mjs                         目前模式、等級、升降級證據
  *   node scripts/trust.mjs strict|ladder|auto      切換模式（只有使用者可以；前置條件不足時列出來，確認後加 --yes）
  *   node scripts/trust.mjs up|down                 信任階梯升一級 / 降一級
+ *   node scripts/trust.mjs open [小時]              全開：限時（預設 4、最多 24 小時）讓檢查、CI、獨立審查都過的操作直接做；只能由使用者在自己的終端機開
+ *   node scripts/trust.mjs close                   關閉全開（誰都可以關）
+ *   node scripts/trust.mjs log                     最近一次全開期間，沒有詢問就做的操作
+ *   node scripts/trust.mjs release <tag>           全開時發版：main 的 CI、獨立審查都過才打 tag 並推送，否則列出原因
  *   node scripts/trust.mjs check                   檢查 trust.json、執行 checkCommand（pre-commit 會呼叫）
  *   node scripts/trust.mjs verdict <PR> PASS|FAIL [--head <sha>]   記錄獨立 reviewer 對這個 PR 的結果
  *   node scripts/trust.mjs merge <PR>              符合條件才 merge（GitHub：等 required checks 通過、head 沒變才 gh pr merge；GitLab：glab mr merge 設定 auto-merge），否則列出原因
@@ -170,7 +174,21 @@ export interface TaskEntry extends LedgerBase {
   minutes?: number;
 }
 
-export type LedgerEntry = ModeEntry | CommitEntry | CheckEntry | VerdictEntry | MergeEntry | SampleEntry | OvernightEntry | BlockedEntry | TaskEntry;
+/** 全開的開關（open / close） */
+export interface OpenEntry extends LedgerBase {
+  type: 'open';
+  event: 'open' | 'close';
+  until?: string;
+}
+
+/** 全開期間沒有詢問就放行的操作（guard hook 記）；發版由 trust.mjs release 記 */
+export interface AllowedEntry extends LedgerBase {
+  type: 'allowed';
+  command: string;
+  reason: string;
+}
+
+export type LedgerEntry = OpenEntry | AllowedEntry | ModeEntry | CommitEntry | CheckEntry | VerdictEntry | MergeEntry | SampleEntry | OvernightEntry | BlockedEntry | TaskEntry;
 
 type WithoutAt<T> = T extends unknown ? Omit<T, 'at'> : never;
 
@@ -271,20 +289,72 @@ export function classifyFiles(files: string[], config: Partial<Pick<TrustConfig,
   };
 }
 
+// ── 全開（trust-ladder.md「全開」）──
+// 狀態檔在 .git/ 底下：不進版控（不會跟著 clone 或 PR 帶到別的地方）、同一個 repo 的 worktree 共用、只對這個 repo 有效
+export const OPEN_HOURS = { default: 4, max: 24 };
+const HOUR = 60 * 60 * 1000;
+const openFile = (root: string): string | null => {
+  const dir = git(root, ['rev-parse', '--git-common-dir']);
+  return dir ? path.join(path.resolve(root, dir), 'trust-open.json') : null;
+};
+
+/** 全開中 → 到期時間；沒開、過期、檔案看不懂、期限超過上限 → null。整夜執行有自己的分級，不套用全開 */
+export function openUntil(root = ROOT, now = Date.now()): Date | null {
+  if (process.env.TRUST_OVERNIGHT_TASK) return null;
+  try {
+    const { openedAt, until } = JSON.parse(readText(openFile(root)!));
+    const from = Date.parse(openedAt);
+    const to = Date.parse(until);
+    return from <= now && now < to && to - from <= OPEN_HOURS.max * HOUR ? new Date(to) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 檢查用的設定：全開靠檢查放手，所以跟全自動一樣嚴（checkCommand 不能沒有、不能為了通過而放寬檢查） */
+export function activeConfig(root = ROOT): ConfigResult {
+  const { config, problems } = readConfig(root);
+  return { config: openUntil(root) ? { ...config, mode: 'auto' } : config, problems };
+}
+
+// 全開時改到仍要人審：放寬關卡本身（CI、防護設定、規則），不然 AI 可以先改掉檢查再自己 merge
+const OPEN_PROTECTED = BUILTIN_PROTECTED.filter((g) => /^(\.|scripts\/|todos\.md|CLAUDE\.md|AGENTS\.md)/.test(g));
+const isMigration = (file: string) => globToRegExp('**/migrations/**').test(file);
+
+/** 全開能不能 merge：獨立審查 PASS 必要；CI 由 merge() 等 required checks */
+function openMergeReasons(config: TrustConfig, files: string[]): string[] {
+  const reasons: string[] = [];
+  const hits = files.filter((f) => matchesAny(f, [...OPEN_PROTECTED, ...(config.protectedPaths ?? [])]));
+  if (hits.length) reasons.push(`改到防護、CI 或 protectedPaths，全開也要人審：${hits.slice(0, 5).join('、')} / touches guardrails, CI or protectedPaths, which need a human review even when wide open`);
+  if (!files.length) reasons.push('看不到 PR 改了哪些檔案 / cannot see which files the PR changes');
+  if (config.mainAutoDeploys !== false && files.some(isMigration)) reasons.push('有 migration，而且 main 會自動部署（或 mainAutoDeploys 還沒填）：merge 可能動到正式環境的資料庫 / has a migration and main deploys automatically (or mainAutoDeploys is unset): merging may change the production database');
+  return reasons;
+}
+
 export const agentOf = (env: NodeJS.ProcessEnv = process.env): 'claude' | 'cursor' | null => (env.CLAUDECODE ? 'claude' : env.CURSOR_AGENT ? 'cursor' : null);
 
 /** L3 / 全自動能不能自動 merge 這個 PR。pr：{ state, headRefOid, files: [path] }；verdicts：ledger 裡的 verdict 紀錄 */
-export function decideMerge(config: TrustConfig, pr: PrInfo, verdicts: VerdictEntry[]): MergeDecision {
+export function decideMerge(config: TrustConfig, pr: PrInfo, verdicts: VerdictEntry[], open = false): MergeDecision {
+  const reasons: string[] = open ? openMergeReasons(config, pr.files) : modeMergeReasons(config, pr.files);
+  if (pr.state && pr.state !== 'OPEN') reasons.push(`PR 不是開啟狀態：${pr.state} / the PR is not open`);
+  if (!hasPass(verdicts, pr.number, pr.headRefOid)) reasons.push(`沒有獨立 reviewer 對目前 head（${String(pr.headRefOid ?? '?').slice(0, 7)}）的 PASS；CI 綠燈不算 / no PASS from an independent reviewer for the current head; green CI is not a verdict`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** 最後一次 verdict 是 PASS，而且是對這個 head */
+function hasPass(verdicts: VerdictEntry[], pr: number, head: string): boolean {
+  const last = verdicts.filter((v) => String(v.pr) === String(pr)).at(-1);
+  return last?.result === 'PASS' && !!head && last.head === head;
+}
+
+function modeMergeReasons(config: TrustConfig, files: string[]): string[] {
   const reasons: string[] = [];
   if (!(config.mode === 'auto' || (config.mode === 'ladder' && config.level >= 3))) reasons.push('目前模式不允許自動 merge（需要 ladder L3 或 auto） / the current mode does not allow auto-merge (needs ladder L3 or auto)');
-  if (pr.state && pr.state !== 'OPEN') reasons.push(`PR 不是開啟狀態：${pr.state} / the PR is not open`);
-  const { protectedHits, allLowRisk } = classifyFiles(pr.files, config);
+  const { protectedHits, allLowRisk } = classifyFiles(files, config);
   if (protectedHits.length) reasons.push(`改到一律要人審的檔案：${protectedHits.slice(0, 5).join('、')} / touches files that always need a human review`);
   if (!allLowRisk && config.mode !== 'auto') reasons.push('不是低風險類別：L3 只自動 merge 只改 lowRiskPaths 的 PR / not low-risk: at L3 only PRs that touch lowRiskPaths alone merge automatically');
   if (!allLowRisk && config.mode === 'auto' && config.mainAutoDeploys !== false) reasons.push('main 會自動部署（或 mainAutoDeploys 還沒填），一般程式的 merge 等於 deploy，要使用者核准 / main deploys automatically (or mainAutoDeploys is unset): merging code is a deploy and needs the user');
-  const last = verdicts.filter((v) => String(v.pr) === String(pr.number)).at(-1);
-  if (!last || last.result !== 'PASS' || !pr.headRefOid || last.head !== pr.headRefOid) reasons.push(`沒有獨立 reviewer 對目前 head（${String(pr.headRefOid ?? '?').slice(0, 7)}）的 PASS；CI 綠燈不算 / no PASS from an independent reviewer for the current head; green CI is not a verdict`);
-  return { ok: reasons.length === 0, reasons };
+  return reasons;
 }
 
 function git(root: string, args: string[]): string | null {
@@ -584,12 +654,16 @@ function setMode(root: string, arg: string, yes: boolean): number {
 
 const label = (c: Target) => (c.mode === 'ladder' ? `ladder L${c.level}` : c.mode);
 
+const TOOL_MODE = [
+  '  要真的不被打斷，工具本身也要切成自動 / for no interruptions, switch the tool itself too:',
+  '  - Claude Code：Shift+Tab 切到 auto 模式，或 claude --permission-mode auto',
+  '  - Cursor：設定開 Run Everything（auto-run）',
+];
+
 function afterSwitch(target: Target): string[] {
   if (target.mode === 'strict' || (target.mode === 'ladder' && target.level === 1)) return ['  工具維持一般的權限模式即可 / keep your tool in its normal permission mode'];
   return [
-    '  要真的不被打斷，工具本身也要切成自動 / for no interruptions, switch the tool itself too:',
-    '  - Claude Code：Shift+Tab 切到 auto 模式，或 claude --permission-mode auto',
-    '  - Cursor：設定開 Run Everything（auto-run）',
+    ...TOOL_MODE,
     '  one-way door 一樣會停：Claude Code 先問你，Cursor 直接擋下由你自己執行 / one-way doors still stop: Claude Code asks, Cursor blocks and you run them',
   ];
 }
@@ -607,6 +681,8 @@ function status(root: string): number {
     `證據 / Evidence：agent commit ${ev.agentCommits} 個、被 revert ${ev.reverted.length} 次、檢查失敗 ${ev.failedChecks} 次、抽樣 OK ${ev.samplesOk} 個 / BAD ${ev.samplesBad.length} 個`,
     `checkCommand：${config.checkCommand || `（沒填，改完程式不會自動檢查${suggested ? `；建議 ${suggested}` : ''}） / not set`}`,
   );
+  const until = openUntil(root);
+  if (until) say(`🔓 全開中，到 ${localTime(until)} 自動關閉；立刻關閉：node scripts/trust.mjs close / wide open until then`);
   const s = suggestion(config, ev);
   if (s) say(`建議 / Suggestion：${s}`);
   const reminder = sampleReminder(config, ev, sampleCandidates(ledger).length);
@@ -644,7 +720,7 @@ function noCheckCommand(root: string, config: TrustConfig): number {
 }
 
 function check(root: string): number {
-  const { config, problems } = readConfig(root);
+  const { config, problems } = activeConfig(root);
   if (problems.length) return fail(problems);
   if (!config.checkCommand) return noCheckCommand(root, config);
   if (dependenciesMissing(root, config.checkCommand)) {
@@ -737,7 +813,8 @@ function merge(root: string, pr: string): number {
   if (problems.length) return fail(problems);
   const forge = requireForge(root, config);
   const info = prInfo(root, forge, pr);
-  const decision = decideMerge(config, info, readLedger(root).filter((e) => e.type === 'verdict'));
+  const decide = () => decideMerge(config, info, readLedger(root).filter((e) => e.type === 'verdict'), openUntil(root) !== null);
+  const decision = decide();
   if (!decision.ok) return fail([`PR #${pr} 不能自動 merge，請列進「等你決定」 / PR #${pr} cannot be merged automatically; list it under "waiting on you":`, ...decision.reasons.map((r) => `  - ${r}`)]);
   if (forge === 'gitlab') {
     // 鎖定驗證過的 head（--sha）。沒有在真的 GitLab 實測過：GitHub 的 auto-merge 實測會合併設定之後才 push 的 commit
@@ -754,9 +831,132 @@ function merge(root: string, pr: string): number {
   if (failed) return fail([`PR #${pr} 的 required checks 沒有通過（或 main 沒設定 required checks），不 merge / required checks did not pass:`, `  ${failed.slice(0, 300)}`]);
   const now = prInfo(root, forge, pr);
   if (now.headRefOid !== info.headRefOid) return fail([`PR #${pr} 在等 checks 的時候有新的 commit（${String(now.headRefOid).slice(0, 7)}），reviewer 沒驗證過，不 merge；請重新驗證 / PR #${pr} got a new commit while waiting; re-verify it`]);
+  // 等 checks 可能要很久：全開已經到期、或 reviewer 改判 FAIL，就不能再 merge
+  if (!decide().ok) return fail([`PR #${pr} 在等 checks 的時候條件變了（全開到期或審查改判），不 merge / the conditions changed while waiting; not merged:`, ...decide().reasons.map((r) => `  - ${r}`)]);
   forgeCli(root, forge, ['pr', 'merge', pr, '--squash', '--match-head-commit', info.headRefOid]);
   appendLedger({ type: 'merge', pr: Number(pr), head: info.headRefOid, forge, agent: agentOf() }, root);
   say(`✓ PR #${pr} 已 merge（${info.headRefOid.slice(0, 7)}，required checks 通過） / merged`);
+  return 0;
+}
+
+const localTime = (d: Date) => d.toLocaleString('sv-SE').slice(0, 16);
+
+/** 全開只能由使用者在自己的終端機開：agent 執行的指令沒有終端機，也帶著 CLAUDECODE / CURSOR_AGENT */
+function open(root: string, arg?: string): number {
+  const hours = arg === undefined ? OPEN_HOURS.default : Number(arg);
+  if (!(hours > 0 && hours <= OPEN_HOURS.max)) return fail([`用法 / Usage：node scripts/trust.mjs open [小時，預設 ${OPEN_HOURS.default}，最多 ${OPEN_HOURS.max}]`]);
+  if (agentOf() || !process.stdin.isTTY || !process.stdout.isTTY) return fail(['全開只能由使用者在自己的終端機執行（不能由 AI、也不能用 Claude Code 的 ! 執行） / only the user can open it, in their own terminal']);
+  const { config, problems } = readConfig(root);
+  if (problems.length) return fail(problems);
+  const file = openFile(root);
+  if (!file) return fail(['這裡不是 git repo / not a git repository']);
+  if (!config.checkCommand) return fail(['checkCommand 沒有設定：全開靠測試把關，沒有測試就不能開 / checkCommand is not set, and wide open relies on it']);
+  if (gitHooksActive(root) !== true) return fail([HOOKS_HINT]);
+  say(`先跑一次 checkCommand：${config.checkCommand} / running checkCommand first`);
+  if (!runCheckCommand(root, config.checkCommand)) return fail(['checkCommand 現在沒有通過，先修好再開 / checkCommand does not pass now; fix it first']);
+  say(
+    '',
+    `全開 ${hours} 小時（只對這個 repo） / wide open for ${hours} hours, this repo only`,
+    '  直接做：commit、push 到非 main 分支、開 PR、rebase、測試＋CI＋獨立審查都過的 merge 與發版、只照 lockfile 安裝、刪除可以重新產生的資料夾',
+    '  仍然會問：force push 到 main、刪除沒有備份的檔案或資料、正式環境、花錢、安裝新套件、對外發訊息、改防護本身',
+    '  永遠擋：把機密寫進命令列或送出去',
+  );
+  if (question('確定要開，輸入 yes / type yes to confirm：') !== 'yes') return fail(['沒有開啟 / not opened']);
+  const now = new Date();
+  const until = new Date(now.getTime() + hours * HOUR);
+  fs.writeFileSync(file, `${JSON.stringify({ openedAt: now.toISOString(), until: until.toISOString() })}\n`);
+  appendLedger({ type: 'open', event: 'open', until: until.toISOString() }, root);
+  say(`🔓 已全開，到 ${localTime(until)} 自動關閉 / wide open`, '  立刻關閉：node scripts/trust.mjs close；事後查：node scripts/trust.mjs log', ...TOOL_MODE);
+  return 0;
+}
+
+/** 讀終端機的一行（結尾的換行去掉） */
+function question(text: string): string {
+  process.stdout.write(text);
+  const buffer = Buffer.alloc(256);
+  return buffer.toString('utf8', 0, fs.readSync(0, buffer)).trim();
+}
+
+function close(root: string): number {
+  const file = openFile(root);
+  if (!file || !fs.existsSync(file)) {
+    say('全開沒有開啟 / not open');
+    return 0;
+  }
+  fs.rmSync(file);
+  appendLedger({ type: 'open', event: 'close', agent: agentOf() }, root);
+  say('🔒 已關閉全開，回到原本的模式 / closed');
+  return 0;
+}
+
+function openLog(root: string): number {
+  const ledger = readLedger(root);
+  const from = ledger.findLastIndex((e) => e.type === 'open' && e.event === 'open');
+  if (from < 0) {
+    say('沒有全開過 / never opened');
+    return 0;
+  }
+  const time = (e: LedgerEntry) => localTime(new Date(e.at));
+  const start = ledger[from] as OpenEntry;
+  say(`全開 / opened：${time(start)} → ${localTime(new Date(start.until!))}`);
+  let count = 0;
+  let last = '';
+  for (const e of ledger.slice(from + 1)) {
+    // 同一個指令會記兩次：PreToolUse 放行、PermissionRequest 代替同意
+    if (e.type === 'allowed' && e.command === last) continue;
+    last = e.type === 'allowed' ? e.command : '';
+    if (e.type === 'allowed') say(`  ${time(e)}  ${e.command.replace(/\s*\n\s*/g, ' ⏎ ')}`);
+    else if (e.type === 'merge') say(`  ${time(e)}  merge PR #${e.pr}（${e.head.slice(0, 7)}）`);
+    else if (e.type === 'open') say(`  ${time(e)}  關閉 / closed`);
+    else continue;
+    count++;
+  }
+  if (!count) say('  沒有紀錄 / nothing recorded');
+  return 0;
+}
+
+/** 這個 commit 的 CI：全部跑完而且沒有失敗、至少一個成功，才回傳 null */
+function ciProblem(root: string, sha: string): string | null {
+  const { total_count, check_runs }: { total_count: number; check_runs: { name: string; status: string; conclusion: string | null }[] } = JSON.parse(forgeCli(root, 'github', ['api', `repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`]));
+  if (total_count > check_runs.length) return 'CI 的 check 超過 100 個，看不完 / too many checks to verify';
+  const bad = check_runs.filter((c) => c.status !== 'completed' || !['success', 'skipped', 'neutral'].includes(c.conclusion ?? ''));
+  if (bad.length) return `CI 沒有全部通過：${bad.slice(0, 5).map((c) => `${c.name}（${c.conclusion ?? c.status}）`).join('、')} / CI has not passed`;
+  // 有些 CI 不用 check run，只回報舊的 commit status
+  const status: { state: string; total_count: number } = JSON.parse(forgeCli(root, 'github', ['api', `repos/{owner}/{repo}/commits/${sha}/status`]));
+  if (status.total_count > 0 && status.state !== 'success') return `commit status 是 ${status.state} / the commit status is not success`;
+  return status.total_count > 0 || check_runs.some((c) => c.conclusion === 'success') ? null : 'main 最新的 commit 沒有 CI 結果 / no CI result for the latest commit on main';
+}
+
+/** 全開時發版：只對遠端 main 的最新 commit 打 tag */
+function release(root: string, tag?: string): number {
+  if (!/^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag ?? '')) return fail(['用法 / Usage：node scripts/trust.mjs release <tag，例 v1.2.3>']);
+  if (!openUntil(root)) return fail(['只有全開時可以用；平常打 tag 請使用者決定 / only while wide open']);
+  const { config, problems } = readConfig(root);
+  if (problems.length) return fail(problems);
+  if (requireForge(root, config) !== 'github') return fail(['目前只支援 GitHub；GitLab 請使用者自己打 tag / GitHub only for now']);
+  if (git(root, ['fetch', '--quiet', '--tags', 'origin']) === null) return fail(['git fetch 失敗 / git fetch failed']);
+  const branch: string = JSON.parse(forgeCli(root, 'github', ['api', 'repos/{owner}/{repo}'])).default_branch;
+  const sha = git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]);
+  if (!sha) return fail([`找不到 origin/${branch} / origin/${branch} not found`]);
+  if (git(root, ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])) return fail([`${tag} 已經存在 / the tag already exists`]);
+  const reasons: string[] = [];
+  const ci = ciProblem(root, sha);
+  if (ci) reasons.push(ci);
+  const verdicts = readLedger(root).filter((e) => e.type === 'verdict');
+  const prs: { number: number; merged_at: string | null; head: { sha: string } }[] = JSON.parse(forgeCli(root, 'github', ['api', `repos/{owner}/{repo}/commits/${sha}/pulls`]));
+  if (!prs.some((p) => p.merged_at && hasPass(verdicts, p.number, p.head.sha))) reasons.push(`${branch} 最新的 commit（${sha.slice(0, 7)}）不是來自獨立審查 PASS 的 PR / the latest commit did not come from a PR with an independent PASS`);
+  const previous = git(root, ['describe', '--tags', '--abbrev=0', sha]);
+  const changed = git(root, previous ? ['diff', '--name-only', previous, sha] : ['ls-tree', '-r', '--name-only', sha]);
+  if (changed === null || changed.split('\n').some(isMigration)) reasons.push(`${previous ?? '第一版'} 之後有 migration：打 tag 可能觸發部署、動到正式環境的資料庫 / migrations since the last tag: the tag may deploy and change the production database`);
+  if (reasons.length) return fail([`${tag} 不能自動發版，請列進「等你決定」 / cannot be released automatically; list it under "waiting on you":`, ...reasons.map((r) => `  - ${r}`)]);
+  if (git(root, ['tag', '-a', tag!, '-m', tag!, sha]) === null) return fail(['git tag 失敗 / git tag failed']);
+  const pushed = spawnSync('git', ['push', 'origin', `refs/tags/${tag}`], { cwd: root, encoding: 'utf8', windowsHide: true });
+  if (pushed.status !== 0) {
+    git(root, ['tag', '-d', tag!]);
+    return fail([`tag 推送失敗，已刪掉本機的 tag / pushing the tag failed; the local tag was removed：${(pushed.stderr ?? '').trim()}`]);
+  }
+  appendLedger({ type: 'allowed', command: `release ${tag}（${sha.slice(0, 7)}）`, reason: 'release', agent: agentOf() }, root);
+  say(`✓ 已在 ${sha.slice(0, 7)} 打 ${tag} 並推送 / tagged and pushed`);
   return 0;
 }
 
@@ -780,13 +980,17 @@ function main(argv: string[]): number {
   const [cmd = 'status', ...rest] = args;
   if (cmd === 'status') return status(ROOT);
   if ([...MODES, 'up', 'down'].includes(cmd)) return setMode(ROOT, cmd, yes);
+  if (cmd === 'open') return open(ROOT, rest[0]);
+  if (cmd === 'close') return close(ROOT);
+  if (cmd === 'log') return openLog(ROOT);
+  if (cmd === 'release') return release(ROOT, rest[0]);
   if (cmd === 'check') return check(ROOT);
   if (cmd === 'verdict') return verdict(ROOT, rest, head);
   if (cmd === 'merge') return merge(ROOT, rest[0]);
   if (cmd === 'record-commit') return recordCommit(ROOT);
   if (cmd === 'sample') return sample(ROOT, rest[0]);
   if (cmd === 'sampled') return sampled(ROOT, rest);
-  return fail([`不認得的指令 / Unknown command：${cmd}（可用：status、strict、ladder、auto、up、down、check、verdict、merge、sample、sampled）`]);
+  return fail([`不認得的指令 / Unknown command：${cmd}（可用：status、strict、ladder、auto、up、down、open、close、log、release、check、verdict、merge、sample、sampled）`]);
 }
 
 /** 直接執行（不是被 import）；路徑經過 symlink 時也算（macOS 的 /var 是 /private/var 的 symlink，Node 回報的是真實路徑） */

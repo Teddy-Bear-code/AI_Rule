@@ -27,7 +27,7 @@ describe('check-guardrails：防護自我檢查', () => {
     'hook 執行時丟錯': (d) => write(d, GUARD, `throw new Error('boom');\n${read(d, GUARD)}`),
     'hook 逾時': (d) => write(d, SECRETS, 'setTimeout(() => {}, 60000);\n'),
     'hook 被清空（永遠放行）': (d) => write(d, GUARD, 'process.exit(0);\n'),
-    'hook 永遠詢問（太寬）': (d) => write(d, GUARD, read(d, GUARD).replace('if (cmd) hit = checkShell(', "if (cmd) hit = { reason: 'x' } || checkShell(")),
+    'hook 永遠詢問（太寬）': (d) => write(d, GUARD, read(d, GUARD).replace('return cmd ? checkShell(', "return cmd ? { reason: 'x' } || checkShell(")),
     '機密 hook 規則被拿掉': (d) => write(d, SECRETS, read(d, SECRETS).replace('if (assignsSecret(command) ||', 'if (false && assignsSecret(command) ||')),
     'settings.json 不是有效 JSON': (d) => write(d, '.claude/settings.json', '{'),
     '註冊的 hook 檔案不存在': (d) => remove(d, GUARD),
@@ -36,7 +36,8 @@ describe('check-guardrails：防護自我檢查', () => {
     // 信任階梯：one-way door 被標成可以放寬、Cursor 改回「詢問」（全自動時不會停）、Cursor 的寫檔工具沒擋
     '信任模式放寬了 one-way door（force push）': (d) => write(d, GUARD, read(d, GUARD).replace("reason: 'git push --force / --delete", "relax: 'push', reason: 'git push --force / --delete")),
     'Cursor 的 one-way door 改成只詢問': (d) => write(d, GUARD, read(d, GUARD).replace("if (!cursor) return 'ask';", "return 'ask';")),
-    'Cursor 的寫檔工具可以改信任模式': (d) => write(d, GUARD, read(d, GUARD).replace('} else if (cursor && EDIT_TOOLS.has(tool)) {', '} else if (false) {')),
+    'Cursor 的寫檔工具可以改信任模式': (d) => write(d, GUARD, read(d, GUARD).replace('if (!EDIT_TOOLS.has(tool)) return null;', 'return null;')),
+    '全開放寬了約定以外的操作（reset --hard）': (d) => write(d, GUARD, read(d, GUARD).replace("reason: 'git reset --hard", "open: always, reason: 'git reset --hard")),
   };
   for (const [name, breakIt] of Object.entries(BREAK)) {
     test(`抓得到：${name}`, (t) => {

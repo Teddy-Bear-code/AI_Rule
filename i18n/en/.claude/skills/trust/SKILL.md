@@ -1,6 +1,6 @@
 ---
 name: trust
-description: View or switch the trust mode (strict / trust ladder / full auto). Usage: /trust, /trust strict, /trust ladder, /trust auto, /trust up, /trust down, /trust sample (spot-check agent commits / merges). Only the user may run this command.
+description: View or switch the trust mode (strict / trust ladder / full auto). Usage: /trust, /trust strict, /trust ladder, /trust auto, /trust up, /trust down, /trust sample (spot-check agent commits / merges), /trust open (time-limited wide open), /trust close, /trust log. Only the user may run this command.
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,8 @@ See [trust-ladder.md](../../docs/shared/trust-ladder.md). The argument the user 
    - When prerequisites are listed: explain each ❌ and ❓ and how to fix it, then stop and wait for the user to decide; only after the user has read them and clearly says to switch, run the same command with `--yes` (Claude Code confirms again; in Cursor, ask the user to run it)
 3. After a successful switch, remind the user of the tool's own permission mode, per the output (Claude Code's auto mode, Cursor's Run Everything)
 4. The argument is `sample`: run `node scripts/trust.mjs sample` and explain for each item how to use it as a user would (which screen, which API); ask the user to record the result in their own terminal with `node scripts/trust.mjs sampled <sha or pr7> OK|BAD [note]` (an OK recorded by an agent is not evidence)
-5. Any other argument: explain the available arguments; don't guess
+5. The argument is `open`: don't run it yourself (only the user can open it); ask the user to run `node scripts/trust.mjs open [hours]` in their own terminal, and explain what is done directly and what still asks; `close` and `log` can be run directly
+6. Any other argument: explain the available arguments; don't guess
 
 ## Never
 

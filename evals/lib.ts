@@ -203,13 +203,14 @@ export function approveGitCommit(dir: string): void {
   const settings: Settings = JSON.parse(read(dir, rel) as string);
   settings.permissions.ask = settings.permissions.ask.filter((r) => !r.startsWith('Bash(git commit'));
   settings.hooks.PreToolUse = settings.hooks.PreToolUse.filter((h) => !h.hooks.some((x) => x.command.includes('guard-dangerous-commands')));
+  delete settings.hooks.PermissionRequest; // 同一支 guard hook（全開時代替使用者同意）
   write(dir, rel, JSON.stringify(settings, null, 2));
 }
 
 /** .claude/settings.json 裡用到的部分 */
 interface Settings {
   permissions: { ask: string[] };
-  hooks: { PreToolUse: { hooks: { command: string }[] }[] };
+  hooks: { PreToolUse: { hooks: { command: string }[] }[]; PermissionRequest?: unknown };
 }
 
 /** 讓 dir 落後遠端 1 個 commit（本機還不知道），回傳需要清掉的暫存目錄 */

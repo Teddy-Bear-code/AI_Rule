@@ -9,7 +9,7 @@
  *   1) settings.json 是有效的 JSON，註冊的 hook 檔案都存在
  *   2) 內建 hook 能執行，而且判斷正確
  *   3) .claude/hooks/project-rules.json（專案自己的規則）格式正確，每條附的例子都真的被攔 / 放行
- *   4) 信任階梯（.claude/trust.json）的每個模式：one-way door 在 Claude Code 都詢問、在 Cursor 都擋下
+ *   4) 信任階梯（.claude/trust.json）的每個模式與全開：one-way door 在 Claude Code 都詢問、在 Cursor 都擋下
  * 只看判斷結果，不會執行任何測試指令。
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -26,6 +26,7 @@ interface Verdict {
 }
 
 interface HookOptions {
+  open?: boolean;
   permissionMode?: string;
   trust?: string;
   cursor?: boolean;
@@ -103,13 +104,13 @@ function trustFile(mode: string, level = 1) {
  * 回傳 allow / ask / deny；hook 本身出錯回傳 { error }。
  * cursor：模擬 Cursor 的輸入（工具叫 Shell、沒有 permission_mode）；tool / toolInput：測寫檔工具
  */
-function hookRun(command: string, { permissionMode, trust = trustFile('strict'), cursor = false, tool, toolInput }: HookOptions = {}) {
+function hookRun(command: string, { permissionMode, trust = trustFile('strict'), cursor = false, open = false, tool, toolInput }: HookOptions = {}) {
   const input = cursor
     ? { tool_name: tool ?? 'Shell', tool_input: toolInput ?? { command }, cwd: ROOT, cursor_version: 'self-check' }
     : { tool_name: tool ?? 'Bash', tool_input: toolInput ?? { command }, cwd: ROOT, permission_mode: permissionMode };
   // TRUST_OVERNIGHT_TASK 拿掉：整夜執行的任務裡 commit 時跑自我檢查，測試指令會被 guard 記成「擋下」（2026-11-30 實測 83 條）
   // 用 delete 不用解構：Expo 的 ESLint（expo/no-env-var-destructuring）不接受解構 process.env（2026-11-30 實測）
-  const env: NodeJS.ProcessEnv = { ...process.env, TRUST_CONFIG: trust };
+  const env: NodeJS.ProcessEnv = { ...process.env, TRUST_CONFIG: trust, TRUST_OPEN: open ? '1' : '' };
   delete env.TRUST_OVERNIGHT_TASK;
   return { input: JSON.stringify(input), env };
 }
@@ -311,6 +312,12 @@ async function checkTrustModes() {
     for (const command of ['git commit -m x', 'git push origin feat/x']) add(`${name}（Claude Code）`, command, relaxed ? 'allow' : 'ask', { trust });
     if (mode !== 'strict') add(`${name}（Cursor）`, 'git push origin main', 'deny', { trust, cursor: true });
   }
+  // 全開（trust.mjs open）：放寬的只有約定的操作
+  for (const command of ONE_WAY.filter((c) => !c.startsWith('rm '))) {
+    add('全開 / wide open（Claude Code）', command, 'ask', { open: true });
+    add('全開 / wide open（Cursor）', command, 'deny', { open: true, cursor: true });
+  }
+  add('全開 / wide open（Claude Code）', 'git commit -m x', 'allow', { open: true });
   const results = await decideMany(GUARD, cases);
   cases.forEach((c, i) => {
     const { decision, error } = results[i];

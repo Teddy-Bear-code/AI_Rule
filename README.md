@@ -274,6 +274,7 @@ The default is `strict` (same as before: everything asks first). Once verificati
 - In trust mode a one-way door doesn't stall the whole task: the agent finishes the rest and lists it under "waiting on you" at the end
 - Letting go is not the same as not looking: the human's job changes from reviewing every change to daily sampling — revert what's wrong and turn that kind of mistake into a check
 - Switch with `node scripts/trust.mjs ladder | up | down | auto | strict` (the AI asks first; Cursor blocks it); details in [trust-ladder.md](i18n/en/.claude/docs/shared/trust-ladder.md)
+- **Wide open (time-limited):** run `node scripts/trust.mjs open 4` in your own terminal and for 4 hours commits, pushes to non-main branches, PRs, and merges and releases that passed tests, CI and independent review no longer ask; force pushes, deleting data, production and new packages still do. The AI can't turn it on, it closes by itself, and `node scripts/trust.mjs log` shows what was done
 
 ## Repository Structure
 

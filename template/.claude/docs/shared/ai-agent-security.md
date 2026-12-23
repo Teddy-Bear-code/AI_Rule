@@ -85,7 +85,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 | 對外發佈 | `npm publish`、`cargo publish`、`twine upload`、`gem push`、`docker push`；`gh` 的 `pr merge`、`repo delete`、`release create`、`secret set`、`api -X DELETE` 等 |
 | 對外發訊息 | `gh issue create` / `comment`、`gh pr comment` / `review`、`glab issue` / `glab mr note`、Slack / Discord webhook、名稱是 send / post / reply 或建立 issue、留言的 MCP 工具 |
 | 核准與 merge | `gh pr review --approve`、`glab mr approve`、`glab mr merge`、`glab api -X POST` 等寫入、merge PR / MR 的 MCP 工具（L3 的 merge 由 `node scripts/trust.mjs merge` 判斷） |
-| 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down`（只有使用者可以切換，見 [trust-ladder.md](trust-ladder.md)） |
+| 信任模式 | `node scripts/trust.mjs strict` / `ladder` / `auto` / `up` / `down` / `open`（只有使用者可以切換；`open` 只能在使用者自己的終端機執行，見 [trust-ladder.md](trust-ladder.md)） |
 | 基礎設施 | `kubectl delete` / `drain`、`helm uninstall`、`terraform apply` / `destroy`、`aws` / `gcloud` / `az` 的刪除 |
 | 部署 | `vercel --prod`、`netlify deploy --prod`、`fly deploy`、`helm install` / `upgrade` / `rollback`、`kubectl apply`、`kubectl rollout restart` / `undo`（查詢如 `kubectl get`、`rollout status`、`helm list` 不擋） |
 | 用名稱關行程 | `taskkill /IM`、`Stop-Process -Name`、`Get-Process … | Stop-Process`、`pkill`、`killall`、`kill-port`、`fuser -k`（會關到別的工作階段、測試的 node；改用 `node scripts/dev-proc.mjs stop <名稱>`；用 PID 關、只列出行程不擋；🛡️ 背景啟動 dev server 沒用 dev-proc 會被 `require-dev-proc.mjs` 擋下） |
@@ -97,7 +97,7 @@ AI 有時會建議**不存在**、或**名字跟知名套件很像**的套件。
 
 **跟著 Claude Code 的模式**：在 auto、acceptEdits、bypassPermissions 模式下，一般的 `git commit` 不再詢問（做錯還能 reset，git hooks 仍會檢查機密與 AI 署名）；其他操作照樣詢問，包括 `commit --amend` / `--no-verify` 與安裝套件（AI 可能幻想出不存在的套件名）。要永遠詢問，在 `project-rules.json` 設 `"guardMode": "strict"`。文字規則不變：AI 仍然只在使用者要求時才 commit。
 
-**跟著信任模式**（`.claude/trust.json`，見 [trust-ladder.md](trust-ladder.md)）：ladder L2 以上與 auto 不再詢問一般的 `git commit`、push 到非 main 分支、開 PR；force push、push 到 main、`--no-verify`、merge、刪除、安裝套件、對外發訊息在任何模式都照樣詢問。🛡️ 自我檢查會逐一確認每個模式都沒有放寬這些。
+**跟著信任模式**（`.claude/trust.json`，見 [trust-ladder.md](trust-ladder.md)）：ladder L2 以上與 auto 不再詢問一般的 `git commit`、push 到非 main 分支、開 PR；force push、push 到 main、`--no-verify`、merge、刪除、安裝套件、對外發訊息在任何模式都照樣詢問。🛡️ 自我檢查會逐一確認每個模式都沒有放寬這些。使用者開了限時的「全開」時另外放寬哪些，見同一份文件「全開」。
 
 **擋不到的**（仍要靠文字規則與使用者把關）：
 - **沒列在上面的工具與指令**：這是列舉清單，不可能涵蓋所有工具。專案用到別的套件管理、雲端、部署、資料庫工具 → 照第 7 節加進 `project-rules.json`
