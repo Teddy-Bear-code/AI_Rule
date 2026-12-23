@@ -149,7 +149,7 @@ node scripts/trust.mjs log             # afterwards: what was done without askin
 | While open | Operations |
 |---|---|
 | Done directly | commit (including `--amend`), rebase, push to non-main branches (including `--force-with-lease`), opening PRs, `trust.mjs merge`, `trust.mjs release`, lockfile-only installs, deleting folders that `.gitignore` ignores and that can be regenerated (`node_modules`, `dist`…) |
-| Still asks (Cursor blocks) | push to main, `--force`, deleting other files or data, production and deploys, operations that cost money, installing new packages, messages to others, changing the guardrails, switching the trust mode (matched on command text, common forms only; anything not listed relies on the permission prompt) |
+| Still asks (Cursor blocks) | push to main, `--force`, deleting files or data that have no backup (untracked, or with uncommitted changes; single files under `tmp/` are not asked about), production and deploys, operations that cost money, installing new packages, messages to others, changing the guardrails, switching the trust mode (matched on command text, common forms only; anything not listed relies on the permission prompt) |
 | Always blocked | Secrets on the command line, reading out `.env` contents (same as usual; wide open doesn't affect it) |
 
 - To open: `checkCommand` is set and passes now, and the git hooks are enabled. Without tests nothing holds the line

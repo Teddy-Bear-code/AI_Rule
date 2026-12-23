@@ -149,7 +149,7 @@ node scripts/trust.mjs log             # 事後查：全開期間沒有詢問就
 | 全開時 | 操作 |
 |---|---|
 | 直接做 | commit（含 `--amend`）、rebase、push 到非 main 分支（含 `--force-with-lease`）、開 PR、`trust.mjs merge`、`trust.mjs release`、只照 lockfile 安裝、刪除被 `.gitignore` 忽略又能重新產生的資料夾（`node_modules`、`dist`…） |
-| 仍然詢問（Cursor 擋下） | push 到 main、`--force`、刪除其他檔案或資料、production 與部署、會花錢的操作、安裝新套件、對外發訊息、改防護本身、切換信任模式（照指令文字比對，列得到的常見寫法；沒列到的靠權限提示） |
+| 仍然詢問（Cursor 擋下） | push 到 main、`--force`、刪除沒有備份的檔案或資料（沒進版控或有還沒 commit 的修改；`tmp/` 底下的單一檔案不問）、production 與部署、會花錢的操作、安裝新套件、對外發訊息、改防護本身、切換信任模式（照指令文字比對，列得到的常見寫法；沒列到的靠權限提示） |
 | 永遠擋 | 機密寫進命令列、讀出 `.env` 內容（跟平常一樣，全開不影響） |
 
 - 開啟條件：`checkCommand` 已設定而且現在通過、git hooks 已啟用。沒有測試就沒有東西把關
