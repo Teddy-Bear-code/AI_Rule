@@ -105,6 +105,7 @@ describe('全開：guard hook', NO_GIT, () => {
     'rm -f uploads/out/x', 'rm notes.txt', 'git restore changed.txt', 'git checkout -- changed.txt',
     'rm "notes.txt"', 'rm -f "my notes.txt"', "rm 'notes.txt'", 'rm my\\ notes.txt', "Remove-Item -LiteralPath 'notes.txt' -Force", 'del "notes.txt"', "git restore 'changed.txt'", 'git checkout -- "changed.txt"', 'git checkout changed.txt', 'git checkout HEAD changed.txt', 'git -C . restore changed.txt', 'git rm -f changed.txt',
     'rm notes.txt; grep "foo" src/x.txt', "rm -f notes.txt && sed -i 's/a/b/' src/x.txt", 'curl -s "http://localhost/x"; rm notes.txt', 'cd uploads; rm out/x', 'mv notes.txt n2.txt; rm n2.txt', 'if [ -f notes.txt ]; then rm notes.txt; fi', 'for f in notes.txt; do rm "$f"; done', 'rm {notes,changed}.txt', 'rm *.txt', 'sudo rm notes.txt', '/bin/rm notes.txt', 'ls *.txt | xargs rm', 'bash -c "rm notes.txt"',
+    'rm notes.txt>/dev/null 2>&1', 'timeout 5 rm notes.txt', 'sudo -u me rm notes.txt', 'psql $PROD < migrate.sql', 'git push --follow-tags', 'git push origin refs/tags/v1.0.0', 'git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3',
     'git merge --no-verify origin/main', 'psql "$URL" -f migrate.sql',
     'git rebase --exec "x" main', 'git reset --hard', 'git clean -fd',
     'rm -rf src', 'rm -rf secret-data', 'rm -rf ../dist', 'rm -rf dist src', 'rm -rf $X/dist', 'rm -rf /dist', 'bash -c "rm -rf src"; rm -rf dist',
@@ -126,7 +127,7 @@ describe('全開：guard hook', NO_GIT, () => {
       assert.equal(decide(dir, c), 'allow', c);
       assert.equal(decide(dir, c, { cursor: true }), 'allow', `Cursor：${c}`);
     }
-    for (const c of ['rm tracked.txt', 'rm "tracked.txt"', 'git checkout feat/x', 'git checkout tracked.txt', 'git rm tracked.txt', 'git commit -m "rm notes.txt"', 'echo "rm notes.txt"', 'grep -rn "rm notes" src', 'cat > m.txt <<EOF\nrm notes.txt\nEOF', 'rm -f tmp/x.txt', 'git restore tracked.txt', 'git restore --staged changed.txt', 'npm run build', 'wrangler dev', 'rm -f missing.txt']) assert.equal(decide(dir, c), 'allow', c);
+    for (const c of ['rm tracked.txt', 'rm tracked.txt > /dev/null 2>&1', 'rm "tracked.txt"', 'git checkout feat/x', 'git checkout tracked.txt', 'git rm tracked.txt', 'git commit -m "rm notes.txt"', 'echo "rm notes.txt"', 'grep -rn "rm notes" src', 'cat > m.txt <<EOF\nrm notes.txt\nEOF', 'rm -f tmp/x.txt', 'git restore tracked.txt', 'git restore --staged changed.txt', 'npm run build', 'wrangler dev', 'rm -f missing.txt']) assert.equal(decide(dir, c), 'allow', c);
     const many = Array.from({ length: 40 }, (_, i) => `packages/p${i}/dist`).join(' ');
     const started = Date.now();
     assert.equal(decide(dir, `rm -rf ${many}`), 'allow');
@@ -136,6 +137,16 @@ describe('全開：guard hook', NO_GIT, () => {
       assert.equal(decide(dir, c), 'ask', c);
       // Cursor 用同一份規則，只差在 ask 變 deny：抽四分之一，免得測試跑太久
       if (i % 4 === 0) assert.equal(decide(dir, c, { cursor: true }), 'deny', `Cursor：${c}`);
+    }
+  });
+
+  test('信任模式 L2、全自動再全開：push tag、開到別的 repo、改 remote 一樣詢問', (t) => {
+    for (const over of [{ mode: 'ladder', level: 2 }, { mode: 'auto' }]) {
+      const dir = repo(t);
+      setTrust(dir, over);
+      opened(dir);
+      for (const c of STILL.filter((x) => /push|pr create|--no-verify/.test(x))) assert.equal(decide(dir, c), 'ask', `${over.mode}：${c}`);
+      for (const c of ['git push', 'git push -u origin feat/x', 'gh pr create --title "a" --body "b"', MESSAGE]) assert.equal(decide(dir, c), 'allow', `${over.mode}：${c}`);
     }
   });
 

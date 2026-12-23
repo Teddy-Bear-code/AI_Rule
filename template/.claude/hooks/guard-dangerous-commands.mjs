@@ -314,14 +314,16 @@ const OPEN_RULES = [
 ];
 const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|restore|checkout)(?=\s|$)/i;
 /** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
-const maybeOpenOnly = (cmd) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd);
-const WRITE_DB = /\b(update\s+\S+(\s+(as\s+)?\w+)?\s+set|(insert|merge|replace)\s+into|create\s+(or\s+replace\s+)?(unique\s+)?(table|index|view|function|schema|database|role|user)|grant\s|revoke\s)|\.(delete|update|insert|replace|drop|remove)\w*\(|\s(-f|--file)[\s=]/i;
+const maybeOpenOnly = (cmd) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd) || /\b(push|(pr|mr)\s+create)\b/i.test(cmd);
+const WRITE_DB = /\b(update\s+\S+(\s+(as\s+)?\w+)?\s+set|(insert|merge|replace)\s+into|create\s+(or\s+replace\s+)?(unique\s+)?(table|index|view|function|schema|database|role|user)|grant\s|revoke\s)|\.(delete|update|insert|replace|drop|remove)\w*\(|\s(-f|--file)[\s=]|\.sql\b/i;
 /** 把指令切成一段一段的字，引號與跳脫照 shell 的規則處理（rm "my notes.txt" 是兩個字） */
 function shellWords(cmd) {
   const segments = [[]];
   let word = null;
   const text = cmd.replace(HEREDOC_TEXT, "'Q'").replace(/\\\r?\n/g, ' ').replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3');
-  for (const m of text.matchAll(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|(\s*[;|&\n()]\s*|(?<=^|[\s;|&(])[{}](?=[\s;]|$))|(\s+)|([^\s;|&()"'\\]+|["'])/g)) {
+  // 重導向（rm a.txt>/dev/null 2>&1）不是參數
+  for (const m of text.matchAll(/(?:\d(?=[<>]))?&?[<>]{1,2}[ \t]*(?:&\d|"[^"]*"|'[^']*'|[^\s;|&]+)|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|(\s*[;|&\n()]\s*|(?<=^|[\s;|&(])[{}](?=[\s;]|$))|(\s+)|([^\s;|&()"'\\<>]+|["'])/g)) {
+    if (/^\d?&?[<>]/.test(m[0])) continue;
     if (m[4] !== undefined || m[5] !== undefined) {
       word = null;
       if (m[4] !== undefined) segments.push([]);
@@ -345,6 +347,8 @@ function removedPaths(cmd, cwd) {
   for (const segment of shellWords(cmd)) {
     const words = segment.map((x) => x.text);
     while (words.length && /^(\w+=.*|if|then|do|else|elif|while|!|\{|sudo|env|command|time|nohup)$/s.test(words[0])) words.shift();
+    if (words[0] === 'timeout') words.splice(0, words.findIndex((x, i) => i > 0 && /^\d/.test(x)) + 1);
+    if (words[0] === '-u') words.splice(0, 2); // sudo -u me rm
     if (words[0] === 'xargs' && words.some((x) => /^(rm|unlink)$/.test(x))) return 'unknown';
     const name = (words.shift() ?? '').split('/').pop().replace(/\.exe$/i, '').toLowerCase();
     // 換了目錄，或同一行先搬過東西：現在看到的檔案不是執行時的
@@ -579,6 +583,7 @@ function switchKind(segment, isDefault, isBranch) {
  */
 function shellText(cmd, keepQuotes = false) {
   return cmd
+    .replace(/\$'((?:[^'\\]|\\[\s\S])*)'/g, (_all, text) => `'${text.replace(/\\?'/g, '')}'`) // $'it\'s'
     .replace(/\\\r?\n/g, ' ')
     .replace(/(\$\([^()]*\)|\$\{[^{}]*\}|\^\{[^{}]*\})(?=:)/g, 'X') // 來源是變數也不影響目的地：${B}:main
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3')
@@ -684,9 +689,10 @@ function checkShell(cmd, cwd, relaxed = new Set(), opened = false) {
   const segments = opened ? plainSegments(target.cmd) : null;
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
+  // 全開時 push 與開 PR 一律由規則的 open 判斷：L2 / 全自動的放寬不看 tag、-R、git remote set-url，發版會跳過 CI 與獨立審查
   // 原文之外再看拿掉引號文字的版本：git commit -m "<多行或有 ;>" --no-verify 的規則會停在引號裡的換行，看不到後面的參數
   const texts = [cmd, shellText(cmd, true), ...(segments ? [segments.join('\n')] : [])];
-  const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
+  const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !(opened && r.relax === 'push') && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   if (opened) {
