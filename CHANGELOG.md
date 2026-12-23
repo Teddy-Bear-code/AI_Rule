@@ -16,6 +16,8 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 - **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在每個 push 都看，push 之前換到 main 的也詢問（Cursor 擋下）；`git push origin 2>&1` 的重導向不再被當成目的地。main 有 branch protection 的專案原本就會被平台擋下
 
+- **`git commit --no-verify` 寫在多行或含 `;`、`&`、`|` 的 commit message 後面時不會詢問**（同一天的獨立審查找到，實測可以跳過機密掃描）：信任模式 L2 以上、全自動與 Claude Code 的 auto / acceptEdits 原本就有這個缺口。危險操作的規則現在除了原文，也比對拿掉引號文字之後的指令
+
 ### Added
 
 - **全開（限時）：`node scripts/trust.mjs open [小時]`**（2026-12-23 使用者要求：一天內被權限提示打斷太多次）：使用者在自己的終端機開啟，預設 4 小時、最多 24 小時，時間到自動關閉，只對這個 repo 有效；`close` 立刻關閉，`log` 查期間做了什麼

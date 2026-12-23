@@ -97,6 +97,8 @@ describe('全開：guard hook', NO_GIT, () => {
   const STILL = [
     'git push origin main', 'git push origin feat/x:main', 'git push --force origin feat/x', 'git push --force-with-lease origin main', 'git push origin feat/x && git push origin main',
     'git push origin :feat/x', 'git push --tags', 'git push origin v1.2.3', 'git push --no-verify origin feat/x', 'git commit --no-verify -m x',
+    `git commit -m "$(cat <<'EOF'\nfeat: x\n\nbody\nEOF\n)" --no-verify`, 'git commit -m "fix: a; b" --no-verify', 'git commit -m "fix: a & b" -n', 'git commit -m "a\n\nb" --amend --no-verify',
+    "git commit -m \"docs: don't `git push origin main` when it's red\" && git push origin feat/x", "git commit -m \"fix: don't `rm -rf src` it's\" && rm -rf dist",
     'git rebase --exec "x" main', 'git reset --hard', 'git clean -fd',
     'rm -rf src', 'rm -rf secret-data', 'rm -rf ../dist', 'rm -rf dist src', 'rm -rf $X/dist', 'rm -rf /dist', 'bash -c "rm -rf src"; rm -rf dist',
     'npm install left-pad', 'npm publish', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'gh release create v1.0.0', 'gh pr review 1 --approve',

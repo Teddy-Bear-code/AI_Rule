@@ -520,16 +520,16 @@ function switchKind(segment: string, isDefault: (name: string) => boolean, isBra
  * 只留下指令本身：接起用 \\ 換行的指令，拿掉 heredoc 內容、註解、引號。有空白的引號內容是文字（commit message 的「fix #12」、
  * <信箱>、分號都不能當成指令）→ Q；沒有空白的是參數（git push origin "main"）→ 留著；bash -c "…" 的內容是指令 → 留著
  */
-function shellText(cmd: string): string {
+function shellText(cmd: string, keepQuotes = false): string {
   return cmd
     .replace(/\\\r?\n/g, ' ')
     .replace(/(\$\([^()]*\)|\$\{[^{}]*\}|\^\{[^{}]*\})(?=:)/g, 'X') // 來源是變數也不影響目的地：${B}:main
     .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3')
-    .replace(/\\["'#]|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all: string, double: string | undefined, single: string | undefined, at: number, whole: string) => {
+    .replace(/\\["'#]|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (all: string, double: string | undefined, single: string | undefined, at: number, whole: string) => {
       const text = double ?? single;
       if (text === undefined) return '';
-      if (/\b((ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c|(pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?)\s*$/i.test(whole.slice(Math.max(0, at - 60), at))) return `;${text.replace(/["'`]/g, '')};`;
-      return /\s/.test(text) ? 'Q' : text;
+      if (/\b((ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c|(pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?|su\s+(\S+\s+)*-c|cmd(\.exe)?\s+\/{1,2}c)\s*$/i.test(whole.slice(Math.max(0, at - 60), at))) return `;${text.replace(/["'`]/g, '')};`;
+      return /\s/.test(text) ? 'Q' : keepQuotes ? all : text;
     });
 }
 
@@ -603,7 +603,7 @@ const TEXT_COMMAND = /^(git\s+(commit|add)|gh\s+pr\s+create|glab\s+mr\s+create|e
  */
 function plainSegments(cmd: string): string[] | null {
   const plain = cmd.replace(HEREDOC_TEXT, "'Q'");
-  if (/`|\$\(|<\(/.test(plain.replace(/'[^']*'/g, ''))) return null;
+  if (/`|\$\(|<\(/.test(plain.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (x) => (x[0] === '"' ? x : '')))) return null; // 雙引號裡的 ` 與 $( 會執行，don't … it's 之間的也是
   const text = plain.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '\u0001').replace(QUIET_REDIRECT, ' ');
   if (/["'<>(){}\\]/.test(text) || /(^|[\s;|&])(cd|pushd|chdir|set-location|sl)\s/i.test(text) || /\bgit\s+-[cC]\s/.test(text)) return null;
   const segments = text.split(/&&|\|\||[;|&\n]/).map((x) => x.trim()).filter(Boolean);
@@ -623,7 +623,9 @@ function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set(), 
   const segments = opened ? plainSegments(target.cmd) : null;
   // 放寬的種類跳過，但同一行裡的其他危險操作（例：git commit && git push --force）照樣詢問；
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
-  const hits = SHELL_RULES.filter((r) => r.re.test(cmd) && !r.harmless?.(cmd) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
+  // 原文之外再看拿掉引號文字的版本：git commit -m "<多行或有 ;>" --no-verify 的規則會停在引號裡的換行，看不到後面的參數
+  const texts = [cmd, shellText(cmd, true)];
+  const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   const more = checkShellMore(cmd, cwd);
