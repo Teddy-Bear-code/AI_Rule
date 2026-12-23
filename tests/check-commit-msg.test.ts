@@ -7,7 +7,7 @@ import { describe, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { cleanEnv, git, gitAvailable, initRepo, makeEmptyDir, makeSandbox, read, run, sync, TEMPLATE, write } from './helpers.ts';
 
-const { problemsOf, subprojectsOf, stagedSize, unsplittable, LARGE }: typeof import('../src/template/scripts/check-commit-msg.mts') = await import(
+const { problemsOf, stripCursorTrailers, subprojectsOf, stagedSize, unsplittable, LARGE }: typeof import('../src/template/scripts/check-commit-msg.mts') = await import(
   pathToFileURL(path.join(TEMPLATE, 'scripts', 'check-commit-msg.mjs')).href
 );
 const BOM = String.fromCharCode(0xfeff);
@@ -34,6 +34,25 @@ describe('commit message 格式', () => {
     assert.match(problemsOf('feat(docs):規劃匯出').join('\n'), /冒號後面要一個空格/);
     assert.match(problemsOf('更新一些東西').join('\n'), /不符合 Conventional Commits/);
     assert.match(problemsOf('Feat: x').join('\n'), /type「Feat」不在允許清單/);
+  });
+
+  test('Cursor 自動加的署名行移除；其他內容與其他 AI 的署名不動', () => {
+    for (const line of ['Co-authored-by: Cursor <cursoragent@cursor.com>', 'Co-authored-by: Cursor Agent <cursoragent@cursor.com>', 'Made-with: Cursor', 'Made-with: Cursor <cursoragent@cursor.com>', 'Generated-by: Cursor']) {
+      assert.equal(stripCursorTrailers(`feat(order): x\n\n內文\n\n${line}\n`), 'feat(order): x\n\n內文\n', line);
+    }
+    for (const same of [
+      'feat(order): x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n',
+      'feat(order): x\n\nCo-authored-by: Cursor Chen <chen@example.com>\n',
+      'docs: 說明 Made-with: Cursor 這一行\n',
+      'feat(order): x\n\n\n內文  \n\n',
+    ]) assert.equal(stripCursorTrailers(same), same);
+  });
+
+  test('Made-with / Generated-by 接 AI 工具 → 擋下；不是 AI 的照常', () => {
+    assert.match(problemsOf('feat(order): x\n\nMade-with: Claude Code').join('\n'), /AI 署名/);
+    assert.match(problemsOf('feat(order): x\n\nGenerated-by: Gemini 3').join('\n'), /AI 署名/);
+    assert.deepEqual(problemsOf('feat(order): x\n\nGenerated-by: openapi-generator'), []);
+    assert.deepEqual(problemsOf('docs: x\n\nMade-with: Cursor、Generated-by: Cursor 這兩種原本放行'), [], '說明文字換行後剛好在行首');
   });
 
   test('project-rules.json 的 commitTypes 可以加 type', () => {

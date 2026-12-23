@@ -6,6 +6,7 @@
  * 擋：
  *   - AI 署名（CLAUDE.md FORBIDDEN #2）：Co-Authored-By 是 AI 工具、"Generated with/by <AI 工具>"、Anthropic 的 noreply 信箱
  *     不擋：主旨或內文正常提到工具名稱（例：「docs: 說明 Claude Code 設定」）
+ *     Cursor 自己加的那幾行（見 CURSOR_TRAILERS）直接移除，不擋
  *   - 看不見的字元：BOM、零寬字元（PowerShell 5.1 寫檔預設帶 BOM，git 原樣存進主旨）
  *   - 格式（.claude/rules/shared.md 的 Git 節）：type(scope): 主旨；type 只能是規則列出的 7 種（project-rules.json 的 commitTypes 可以加），
  *     冒號後要空格；scope 不可以是子專案的目錄名稱（有自己 package.json 等的頂層目錄、workspace 的套件目錄）
@@ -25,8 +26,21 @@ const AI = '(claude|anthropic|copilot|cursor|chatgpt|openai|gpt-?\\d*|gemini|cod
 const ATTRIBUTION = [
   { re: new RegExp(`^co-authored-by:.*\\b${AI}\\b`, 'im'), label: 'Co-Authored-By AI 工具' },
   { re: new RegExp(`\\bgenerated\\s+(with|by)\\b.*\\b${AI}\\b`, 'im'), label: 'Generated with / by AI 工具' },
+  { re: new RegExp(`^(made|generated)-(with|by):[ -~]*\\b${AI}\\b[ -~]*$`, 'im'), label: 'Made-with / Generated-by AI 工具' },
   { re: /noreply@anthropic\.com/i, label: 'Anthropic noreply 信箱' },
 ];
+/**
+ * Cursor 的工具在 git hook 執行前自己加的署名，不是模型寫的：模型改 message 重試還是會再加，擋下等於永遠 commit 不了。
+ * 設定可以關，但雲端 agent 與部分 CLI 版本不理會（Cursor 論壇 #153228、#168258；官方回覆建議用 commit-msg hook 移除）。
+ * 已知限制：雲端 agent 若在 repo 的 hook 之後才加（論壇 #156050 提到它有自己的 hook），這裡移除不到；沒有用真的 Cursor 實測。
+ * 2026-12-23 實地回報：兩個專案各自在 commit-msg 加了移除步驟。只認整行完全相同的寫法，其他署名照擋
+ */
+const CURSOR_TRAILERS = /^(?:co-authored-by: Cursor(?: Agent)? <cursoragent@cursor\.com>|(?:made-with|generated-by): Cursor(?: <cursoragent@cursor\.com>)?)[ \t]*(?:\r?\n|$)/gim;
+/** 移除 Cursor 自動加的署名行；沒有就原樣回傳 */
+export function stripCursorTrailers(raw: string): string {
+  const out = raw.replace(CURSOR_TRAILERS, '');
+  return out === raw ? raw : out.replace(/\s+$/, '\n');
+}
 export const TYPES = ['feat', 'fix', 'refactor', 'docs', 'chore', 'test', 'perf'];
 const INVISIBLE = /[\uFEFF\u200B-\u200D\u2060\u00AD]/;
 // Reapply "…"：git 2.43 起 revert 一個 Revert 時產生的主旨（有衝突、revert --continue 時會跑 commit-msg，PR #41 審查）
@@ -210,7 +224,13 @@ if (isMain()) {
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []);
   const allowed = strings(rules?.commitScopeAllow);
   const subprojects = subprojectsOf(root).filter((s) => !allowed.includes(s));
-  const problems = problemsOf(fs.readFileSync(file, 'utf8'), { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: unsplittable(root) ? null : stagedSize(root) });
+  const raw = fs.readFileSync(file, 'utf8');
+  const message = stripCursorTrailers(raw);
+  if (message !== raw) {
+    fs.writeFileSync(file, message);
+    console.error('ℹ 已移除 Cursor 自動加在 commit message 的署名 / removed the attribution Cursor added to the commit message');
+  }
+  const problems = problemsOf(message, { types: [...TYPES, ...strings(rules?.commitTypes)], subprojects, staged: unsplittable(root) ? null : stagedSize(root) });
   if (problems.length) {
     console.error('✗ commit message 不符合規則，commit 已取消 / The commit message breaks the rules. Commit cancelled:');
     problems.forEach((p) => console.error(`  - ${p}`));

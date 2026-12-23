@@ -188,6 +188,18 @@ describe('git pre-commit hook', { skip: !gitAvailable() && '沒有 git' }, () =>
     });
   }
 
+  test('Cursor 自動加的署名 → 移除後照常 commit；同時有其他 AI 署名照擋', (t) => {
+    const dir = setupRepo(t);
+    write(dir, 'src/app.ts', 'export const x = 1;\n');
+    git(dir, 'add', 'src/app.ts');
+    const both = commit(dir, 'feat(app): x\n\nMade-with: Cursor\nCo-Authored-By: Claude <noreply@anthropic.com>');
+    assert.notEqual(both.code, 0);
+    const r = commit(dir, 'feat(app): x\n\n內文\n\nMade-with: Cursor\nCo-authored-by: Cursor <cursoragent@cursor.com>');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /已移除 Cursor/);
+    assert.equal(git(dir, 'log', '-1', '--format=%B').out.trim(), 'feat(app): x\n\n內文');
+  });
+
   // ── dogfooding：範本 repo 自己的 .githooks ──
   function setupRuleRepo(t: TestContext): string {
     const dir = makeEmptyDir(t);
