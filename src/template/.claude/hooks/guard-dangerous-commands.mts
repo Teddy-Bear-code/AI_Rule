@@ -207,7 +207,7 @@ const SHELL_RULES: Rule[] = [
   // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
   { re: git(String.raw`commit\b[^;|&\n]*\s(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --no-verify（跳過 git hooks） / skips git hooks' },
   { re: git(String.raw`commit\b[^;|&\n]*\s--amend(?=[\s;|&)]|$)`), reason: 'git commit --amend（改寫歷史） / rewrites history', open: always },
-  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*-c\s+\S+\s+(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
+  { re: /\bgit\s+(?=(?:-C\s+\S+\s+)*-c\s)(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
   { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit', open: always },
   // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
   {
@@ -230,7 +230,7 @@ const SHELL_RULES: Rule[] = [
     reason: '對外發訊息（issue / PR 留言、Slack、Discord…，別人看到就收不回來） / sends a message others will see',
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
-  { re: /\btrust\.mjs\b[^;|&\n]*\sopen(?![\w-])|\btrust-open\.json\b/i, reason: '開啟全開或動到它的狀態檔（只有使用者可以，在自己的終端機執行） / turns on wide open mode (only the user may, in their own terminal)' },
+  { re: anyOf('i', segment(String.raw`\btrust\.mjs\b`, String.raw`[^;|&\n]*\sopen(?![\w-])`), String.raw`\btrust-open\.json\b`), reason: '開啟全開或動到它的狀態檔（只有使用者可以，在自己的終端機執行） / turns on wide open mode (only the user may, in their own terminal)' },
   { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
@@ -258,7 +258,7 @@ const SHELL_RULES: Rule[] = [
     reason: 'Remove-Item -Recurse（遞迴刪除） / recursive delete',
     open: openDelete,
   },
-  { re: /(^|[\s;|&(])(rmdir|rd|del|erase)\s+(.*\s)?\/s\b/i, reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
+  { re: new RegExp(segment(String.raw`(?<=^|[\s;|&(])(rmdir|rd|del|erase)\s`, String.raw`(.*\s)?\/s\b`, String.raw`\n`), 'i'), reason: 'rmdir /s、del /s（遞迴刪除） / recursive delete' },
   {
     re: NODE_PKG,
     reason: '安裝 / 移除套件（FORBIDDEN #5：先說明原因與替代方案，等使用者同意） / installing / removing packages: explain why and the alternatives, then wait for consent',
@@ -347,15 +347,26 @@ const SHELL_RULES: Rule[] = [
 const OPEN_RULES: Rule[] = [
   { re: /\b(npm|pnpm|yarn|bun)\s+(update|upgrade|up)(?![\w:-])|\bnpm\s+audit\s+fix\b/i, reason: '更新套件版本（FORBIDDEN #5） / updates package versions' },
   {
-    re: /\bprisma\s+(migrate\s+deploy|db\s+push|db\s+execute)\b|\bsupabase\s+(db\s+(push|reset)|migration\s+up|functions\s+deploy)\b|\bwrangler\s+d1\b[^;|&\n]*--remote\b/i,
+    re: anyOf(
+      'i',
+      String.raw`\bprisma\s+(migrate\s+deploy|db\s+push|db\s+execute)\b|\bsupabase\s+(db\s+(push|reset)|migration\s+up|functions\s+deploy)\b`,
+      segment(String.raw`\bwrangler\s+d1\b`, String.raw`[^;|&\n]*--remote\b`),
+    ),
     reason: '改變資料庫，無法得知是不是 production / changes a database that may be production',
   },
   {
-    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?(?:[\w-]+:)*(deploy(:[\w-]+)*|release)(?![\w:-])|\bfly(ctl)?\s+(launch|scale)\b|\bheroku\s+\S*(scale|create|addons|run)\S*|\bkubectl\s+scale\b|\bgh\s+repo\s+create\b|\bpg_restore\b|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
+    re: anyOf(
+      'i',
+      segment(String.raw`\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s`, String.raw`(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])`),
+      segment(String.raw`\baws\s`, String.raw`(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])`),
+      segment(String.raw`\bstripe\s`, String.raw`(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])`),
+      String.raw`\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?(?:[\w-]+:)*(deploy(:[\w-]+)*|release)(?![\w:-])`,
+      String.raw`\bfly(ctl)?\s+(launch|scale)\b|\bheroku\s+\S*(scale|create|addons|run)\S*|\bkubectl\s+scale\b|\bgh\s+repo\s+create\b|\bpg_restore\b`,
+    ),
     reason: '部署、還原資料庫或建立要付費的資源 / deploys or creates billable resources',
   },
-  { re: git(String.raw`(merge|rebase|pull|am|cherry-pick)\b[^;|&\n]*\s--no-verify(?![\w-])`), reason: '跳過 git hooks / skips git hooks' },
-  { re: git(String.raw`worktree\s+remove\b[^;|&\n]*\s(-f|--force)(?![\w-])`), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
+  { re: new RegExp(segment(GIT + String.raw`(merge|rebase|pull|am|cherry-pick)\b`, String.raw`[^;|&\n]*\s--no-verify(?![\w-])`), 'i'), reason: '跳過 git hooks / skips git hooks' },
+  { re: new RegExp(segment(GIT + String.raw`worktree\s+remove\b`, String.raw`[^;|&\n]*\s(-f|--force)(?![\w-])`), 'i'), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
 const RECURSIVE = /^(-[dfiv]*r[dfivr]*|--recursive|-rec\w*|\/s)$/i; // 遞迴刪除由 SHELL_RULES 詢問
@@ -363,7 +374,7 @@ const PLAIN_PATH = /^[\p{L}\p{N}_.\/-][\p{L}\p{N}_.\/ :+=@%#-]*$/u; // 沒有萬
 const REMOVER = /^(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate)$/;
 const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate|restore|checkout)(?=\s|$)/i;
 /** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
-const maybeOpenOnly = (cmd: string) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd) || /\b(push|(pr|mr)\s+create)\b/i.test(cmd);
+const maybeOpenOnly = (cmd: string) => [...new Set([cmd, shellText(cmd, true)])].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd) || /\b(push|(pr|mr)\s+create)\b/i.test(cmd);
 const WRITE_DB = /\b(update\s+\S+(\s+(as\s+)?\w+)?\s+set|(insert|merge|replace)\s+into|create\s+(or\s+replace\s+)?(unique\s+)?(table|index|view|function|schema|database|role|user)|grant\s|revoke\s)|\.(delete|update|insert|replace|drop|remove)\w*\(|\s(-f|--file)[\s=]|\.sql\b/i;
 type Word = { text: string; quoted: boolean };
 /** 把指令切成一段一段的字，引號與跳脫照 shell 的規則處理（rm "my notes.txt" 是兩個字） */
@@ -758,15 +769,17 @@ function checkShell(cmd: string, cwd: string, relaxed: Set<string> = new Set(), 
   // 命中好幾條時取最嚴格的（one-way door 優先），Cursor 才會擋下而不是只「詢問」
   // 全開時 push 與開 PR 一律由規則的 open 判斷：L2 / 全自動的放寬不看 tag、-R、git remote set-url，發版會跳過 CI 與獨立審查
   // 原文之外再看拿掉引號文字的版本：git commit -m "<多行或有 ;>" --no-verify 的規則會停在引號裡的換行，看不到後面的參數
-  const texts = [cmd, shellText(cmd, true), ...(segments ? [segments.join('\n')] : [])];
+  const code = shellText(cmd, true);
+  const plain = [code, ...(segments ? [segments.join('\n')] : [])];
+  const texts = [...new Set([cmd, ...plain])]; // 沒有引號時三份常常一樣，只比對一次
   const hits = SHELL_RULES.filter((r) => texts.some((x) => r.re.test(x) && !r.harmless?.(x)) && !(r.relax && relaxed.has(r.relax) && !(opened && r.relax === 'push') && !r.unless?.(cmd, cwd)) && !openAllows(r, segments, target.cwd));
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   if (opened) {
     // 只看指令，不看引號裡的文字：commit message 提到 wrangler deploy 不算
-    const extra = OPEN_RULES.find((r) => texts.slice(1).some((x) => r.re.test(x)));
+    const extra = OPEN_RULES.find((r) => plain.some((x) => r.re.test(x)));
     if (extra) return extra;
-    if (DB_CLIENT.test(texts[1]) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
+    if (DB_CLIENT.test(code) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
     if (losesFiles(target.cmd, target.cwd)) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
   }
   const more = checkShellMore(cmd, cwd);
