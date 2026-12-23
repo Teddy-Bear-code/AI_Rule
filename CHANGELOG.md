@@ -14,7 +14,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Fixed
 
-- **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在逐段看每個 push，並跟著 `checkout` / `switch` / `rebase <upstream> <branch>` 換分支；看不出來的照舊詢問（Cursor 擋下）。main 有 branch protection 的專案原本就會被平台擋下
+- **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在每個 push 都看，push 之前換到 main 的也詢問（Cursor 擋下）；`git push origin 2>&1` 的重導向不再被當成目的地。main 有 branch protection 的專案原本就會被平台擋下
 
 ## [2.1.0] - 2026-12-23
 
