@@ -613,12 +613,15 @@ describe('guard hook：信任模式', () => {
     const TRAILER = 'Reported-by: Someone <noreply@example.invalid>';
     const main = [
       'git checkout -t origin/main && git push', 'git checkout main \\\n  && git merge feat/x \\\n  && git push', 'git push origin feat/x && git push \\\n origin main', 'git checkout main # switch\ngit merge feat/x\ngit push',
+      'git push origin feat/x && git commit -m "fix #12" && git push origin main', 'git push origin feat/x && git checkout main && git merge feat/x -m "Merge PR #12" && git push', 'git commit -m "fix #12" && git push origin main\ngit push origin feat/x',
+      'git push origin "main"', 'bash -c "git push origin main" && git push origin feat/x', "git commit -F - <<'EOF' && git push origin main\nit's #1\nEOF\ngit push origin feat/x", '{ git checkout main; git push; }',
       `git commit -m "x\n\n${TRAILER}"\ngit checkout main\ngit merge feat/x\ngit push`, `git push origin feat/x\ngit commit -m "x\n\n${TRAILER}"\ngit push origin main`, 'HUSKY=0 git checkout main && git push', 'if git checkout main; then git push; fi', 'git branch -M main && git push -u origin HEAD', 'git checkout main && git push origin 2>&1',
       'git push origin feat/x && git push origin main', 'git checkout main && git merge feat/x && git push', 'git switch main && git pull && git push', 'git checkout main\ngit merge feat/x\ngit push',
       'git checkout main && git push origin HEAD', 'git rebase feat/x main && git push', 'git push origin feat/x:heads/main', 'git switch - && git push', 'git push origin feat/x; git push origin HEAD:main',
     ];
     const feature = [
-      'git push', 'git add -A && git commit -m "x" && git push', `git add -A\ngit commit -m "x\n\n${TRAILER}"\ngit push`, 'git branch -m old new && git push', 'git fetch origin && git merge origin/main && git push', 'git switch -c feat/y && git push -u origin HEAD', 'git checkout -b feat/y main && git push -u origin feat/y',
+      'git push', 'git add -A && git commit -m "x" && git push', `git add -A\ngit commit -m "x\n\n${TRAILER}"\ngit push`, 'git branch -m old new && git push', 'git commit -m "fix #12" && git push', 'git add -A && git commit -m "Fix #12: login; git push origin main" && git push -u origin feat/x && gh pr create --fill',
+      `git commit -m "$(cat <<'EOF'\nfix: "a" #12 git checkout main\n\nit's done\nEOF\n)" && git push`, 'git push # 推到 main', 'git fetch origin && git merge origin/main && git push', 'git switch -c feat/y && git push -u origin HEAD', 'git checkout -b feat/y main && git push -u origin feat/y',
       'git checkout main && git pull && git checkout -b feat/y && git push -u origin HEAD', 'git checkout main -- a.txt && git push', 'git checkout main package-lock.json && git commit -m x && git push', 'git checkout main && git pull && git checkout - && git merge main && git push', 'git checkout main && git push origin feat/x', 'git push origin feat/x 2>&1 | tail -3', 'git push origin feat/x && gh pr create --fill',
     ];
     for (const [mode, level] of [['ladder', 2], ['auto', 1]] as [string, number][]) {
@@ -632,7 +635,7 @@ describe('guard hook：信任模式', () => {
     git(dir, 'checkout', '-q', 'main');
     for (const c of [
       'git checkout package-lock.json && git pull && git push', 'git checkout --theirs package-lock.json && git add -A && git commit -m x && git push', 'git checkout HEAD~1 a.txt && git commit -m x && git push',
-      'git checkout feat/x a.txt && git commit -am x && git push', 'git checkout feat/x || git push', 'git checkout feat/x; git push', 'git push origin 2>&1', 'git push origin 2>&1 | tail -3', 'git push > /tmp/log 2>&1', 'git push -o ci.skip origin', 'git push origin @',
+      'git checkout feat/x a.txt && git commit -am x && git push', 'git checkout feat/x || git push', 'git checkout feat/x; git push', 'git push origin 2>&1', 'git push origin 2>&1 | tail -3', 'git push > /tmp/log 2>&1', 'git push -o ci.skip origin', 'git push origin @', 'git commit -m "fix #12" && git push\ngit push origin feat/x', 'git push # origin feat/x',
       'git checkout feat/x && npm test; git push', 'git diff --quiet || git checkout feat/x && git push', 'git branch -m feat/base feat/new && git push',
     ]) assert.equal(sh('ladder', 2, c, { cwd: dir }), 'ask', `在 main：${c}`);
     for (const c of ['git switch -c feat/z && git push -u origin feat/z 2>&1 | tail -3', 'git push origin feat/x 2>&1']) assert.equal(sh('ladder', 2, c, { cwd: dir }), 'allow', `在 main：${c}`);

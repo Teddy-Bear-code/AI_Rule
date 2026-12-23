@@ -415,6 +415,22 @@ function switchKind(segment, isDefault) {
 }
 
 /**
+ * 只留下指令本身：接起用 \\ 換行的指令，拿掉 heredoc 內容、註解、引號。有空白的引號內容是文字（commit message 的「fix #12」、
+ * <信箱>、分號都不能當成指令）→ Q；沒有空白的是參數（git push origin "main"）→ 留著；bash -c "…" 的內容是指令 → 留著
+ */
+function shellText(cmd) {
+  return cmd
+    .replace(/\\\r?\n/g, ' ')
+    .replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3')
+    .replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(?<=^|\s)#[^\n]*/g, (_all, double, single, at, whole) => {
+      const text = double ?? single;
+      if (text === undefined) return '';
+      if (/\s-c\s*$/.test(whole.slice(Math.max(0, at - 10), at))) return `;${text};`;
+      return /\s/.test(text) ? 'Q' : text;
+    });
+}
+
+/**
  * 有沒有任何一個 push 的目的地是 main / master / 遠端預設分支。判斷不出來就當作是（寧可多問）。
  * 沒寫目的地或寫 HEAD 時：執行前就在 main → 是；不在 main，但同一行在 push 之前換到 main → 也是。
  * 原本只看第一個 push、只看執行前的分支，git push origin feat/x && git push origin main、
@@ -427,13 +443,10 @@ function pushesToDefaultBranch(cmd, cwd) {
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
   if (/\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
   const current = gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  // 先接起用 \ 換行的指令；引號拿掉再比對（git push origin "main" 也是 main）；重導向與行尾註解不是參數（git push origin 2>&1）
-  const segments = cmd
-    .replace(/\\\r?\n/g, ' ')
-    .replace(/["'`]/g, '')
-    .replace(/[\d&]?>>?[ \t]*(&\d|[^\s;|&]+)/g, ' ')
-    .replace(/[ \t]#[^\n]*/g, '')
-    .split(/[;|&\n()]/)
+  if (cmd.length > 20000) return true; // 太長就不細看
+  const segments = shellText(cmd)
+    .replace(/[\d&]?>>?[ \t]*(&\d|[^\s;|&]+)/g, ' ') // 重導向不是參數：git push origin 2>&1
+    .split(/[;|&\n(){}]/)
     .map((x) => x.trim().replace(/^(?:(?:if|then|do|else)\s+|\w+=\S*\s+)+/, ''));
   let onDefault = false;
   let before = true; // 上一個分支是什麼看不出來 → 當作 main
