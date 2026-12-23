@@ -605,6 +605,27 @@ describe('guard hook：信任模式', () => {
     assert.equal(sh('auto', 1, 'git push origin', { cwd: dir }), 'allow');
   });
 
+  test('同一行有好幾段：每個 push 都看、切換分支之後才 push 的看切換後的分支', { skip: !gitAvailable() && '沒有 git' }, (t) => {
+    const dir = repo(t);
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'x');
+    git(dir, 'checkout', '-q', '-b', 'feat/x');
+    const main = [
+      'git push origin feat/x && git push origin main', 'git checkout main && git merge feat/x && git push', 'git switch main && git pull && git push', 'git checkout main\ngit merge feat/x\ngit push',
+      'git checkout main && git push origin HEAD', 'git rebase feat/x main && git push', 'git push origin feat/x:heads/main', 'git checkout - && git push', 'gh pr checkout 5 && git push', 'git push origin feat/x; git push origin HEAD:main',
+    ];
+    const feature = [
+      'git push', 'git add -A && git commit -m "x" && git push', 'git fetch origin && git merge origin/main && git push', 'git switch -c feat/y && git push -u origin HEAD', 'git checkout -b feat/y main && git push -u origin feat/y',
+      'git checkout main && git pull && git checkout -b feat/y && git push -u origin HEAD', 'git checkout main -- a.txt && git push', 'git checkout main && git push origin feat/x', 'git push origin feat/x 2>&1 | tail -3', 'git push origin feat/x && gh pr create --fill',
+    ];
+    for (const [mode, level] of [['ladder', 2], ['auto', 1]] as [string, number][]) {
+      for (const c of main) {
+        assert.equal(sh(mode, level, c, { cwd: dir }), 'ask', `${mode}：${c}`);
+        assert.equal(sh(mode, level, c, { cwd: dir, cursor: true }), 'deny', `${mode} Cursor：${c}`);
+      }
+      for (const c of feature) assert.equal(sh(mode, level, c, { cwd: dir }), 'allow', `${mode}：${c}`);
+    }
+  });
+
   test('查狀態、記錄 reviewer 結果、merge（由 trust.mjs 自己判斷）不用問；切換模式要問', () => {
     for (const c of ['node scripts/trust.mjs', 'node scripts/trust.mjs status', 'node scripts/trust.mjs verdict 3 PASS', 'node scripts/trust.mjs merge 3']) assert.equal(sh('strict', 1, c), 'allow', c);
     for (const c of ['node scripts/trust.mjs ladder', 'node scripts/trust.mjs strict', 'node scripts/trust.mjs down']) assert.equal(sh('strict', 1, c), 'ask', c);

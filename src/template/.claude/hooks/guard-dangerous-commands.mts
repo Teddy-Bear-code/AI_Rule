@@ -429,20 +429,50 @@ function gitOut(cwd: string, args: string[]): string | null {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** push 的目的地是不是 main / master / 遠端預設分支（沒寫 refspec 或寫 HEAD → 看目前分支）。判斷不出來就當作是（寧可多問） */
+/**
+ * 一段指令執行後的目前分支：git checkout / switch / rebase <upstream> <branch> 會換分支，其他維持 current。
+ * null ＝ 看不出來（git checkout -、gh pr checkout）
+ */
+function branchAfter(segment: string, current: string | null): string | null {
+  if (/^gh\s+pr\s+checkout\b/i.test(segment)) return null;
+  const m = segment.match(/^git\s+(?:-c\s+\S+\s+)*(checkout|switch|co|rebase)\s+(.*)$/i);
+  if (!m || /(^|\s)--(\s|$)/.test(m[2])) return current; // git checkout main -- <檔案> 不換分支
+  const args = m[2].split(/\s+/).filter(Boolean);
+  const names = args.filter((a) => a === '-' || !a.startsWith('-'));
+  if (m[1].toLowerCase() === 'rebase') return names.length >= 2 ? names[names.length - 1] : current;
+  // 建新分支：-b / -c 後面是新分支的名稱，再後面是起點
+  const create = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
+  if (create >= 0) return args[create + 1] ?? null;
+  return names[0] === '-' ? null : (names[0] ?? current);
+}
+
+/**
+ * 有沒有任何一個 push 的目的地是 main / master / 遠端預設分支（沒寫 refspec 或寫 HEAD → 看那時候的分支）。判斷不出來就當作是（寧可多問）。
+ * 同一行有好幾段時逐段看：git push origin feat/x && git push origin main、git checkout main && git merge feat/x && git push
+ * 原本只看第一個 push、只看執行前的分支，兩種都直接推上 main（2026-12-23 獨立審查實測）
+ */
 function pushesToDefaultBranch(cmd: string, cwd: string): boolean {
   const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
-  const m = cmd.match(/\bgit\s+(?:-[cC]\s+\S+\s+)*push\b([^;|&\n]*)/i);
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
-  if (!m || /\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
+  if (/\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
+  let branch = gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  let seen = false;
   // 引號拿掉再比對：git push origin "main" 也是 main
-  const refspecs = m[1].replace(/["'`]/g, '').trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
-  const current = () => gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop()!.replace(/^refs\/heads\//, '')) : ['HEAD'];
-  return targets.some((t) => {
-    const branch = /^HEAD$/i.test(t) ? current() : t;
-    return !branch || branch === 'HEAD' || defaults.has(branch);
-  });
+  for (const segment of cmd.replace(/["'`]/g, '').split(/[;|&\n()]/).map((x) => x.trim())) {
+    const m = segment.match(/\bgit\s+(?:-c\s+\S+\s+)*push\b(.*)/i);
+    if (!m) {
+      branch = branchAfter(segment, branch);
+      continue;
+    }
+    seen = true;
+    const refspecs = m[1].trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
+    const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop()!.replace(/^(refs\/)?heads\//, '')) : ['HEAD'];
+    if (targets.some((t) => {
+      const name = /^HEAD$/i.test(t) ? branch : t;
+      return !name || name === 'HEAD' || defaults.has(name);
+    })) return true;
+  }
+  return !seen;
 }
 
 /** 回傳命中的規則 { reason, relax? }；relaxed 是這次可以不問的種類 */
