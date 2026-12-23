@@ -173,7 +173,14 @@ describe('全開：guard hook', NO_GIT, () => {
     assert.equal(decide(dir, 'git push origin feat/x', { cwd: other }), 'ask');
     assert.equal(decide(dir, `cd "${other}" && git push origin feat/x`), 'ask');
     assert.equal(decide(dir, `git -C "${other}" push origin feat/x`), 'ask');
-    if (process.platform !== 'win32') assert.equal(decide(dir, `cd ${dir} && git push origin feat/x`), 'allow');
+    if (process.platform !== 'win32') {
+      assert.equal(decide(dir, `cd ${dir} && git push origin feat/x`), 'allow');
+      const links = makeEmptyDir(t);
+      fs.symlinkSync(dir, path.join(links, 'same'));
+      fs.symlinkSync(other, path.join(links, 'other'));
+      assert.equal(decide(dir, 'git push origin feat/x', { cwd: path.join(links, 'same') }), 'allow', '經過 symlink 的同一個 repo');
+      assert.equal(decide(dir, 'git push origin feat/x', { cwd: path.join(links, 'other') }), 'ask', 'symlink 指到別的 repo');
+    }
   });
 
   test('main 上沒寫目的地的 push 照舊詢問', (t) => {
