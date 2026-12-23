@@ -1540,6 +1540,14 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       'remove-item ri del find '.repeat(3000),
       'tee mv sed -i '.repeat(3000) + 'scripts/check-guardrails.mjs',
       'curl wget sh '.repeat(4000) + '| x',
+      // 全開才多問的規則也會在平常執行（2026-12-24：'aws ' × 8000 在 macOS CI 花 3.9 秒）
+      'aws '.repeat(16000),
+      'kubectl terraform gcloud '.repeat(8000),
+      'stripe wrangler d1 '.repeat(5000),
+      'git worktree remove git pull '.repeat(3000),
+      'trust.mjs '.repeat(6000),
+      'git ' + '-c a=b '.repeat(16000) + 'rm',
+      'rd del '.repeat(8000),
     ];
     for (const command of long) {
       const start = Date.now();
