@@ -306,19 +306,89 @@ const OPEN_RULES = [
     reason: '改變資料庫，無法得知是不是 production / changes a database that may be production',
   },
   {
-    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?[\w:-]*(deploy|release)(?![\w-])|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
-    reason: '部署或建立要付費的資源 / deploys or creates billable resources',
+    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?[\w:-]*(deploy|release)(?![\w-])|\bfly(ctl)?\s+(launch|scale)\b|\bheroku\s+\S*(scale|create|addons|run)\S*|\bkubectl\s+scale\b|\bgh\s+repo\s+create\b|\bpg_restore\b|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
+    reason: '部署、還原資料庫或建立要付費的資源 / deploys or creates billable resources',
   },
+  { re: git(String.raw`(merge|rebase|pull|am|cherry-pick)\b[^;|&\n]*\s--no-verify(?![\w-])`), reason: '跳過 git hooks / skips git hooks' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
+const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|restore|checkout)(?=\s|$)/i;
 /** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
-const maybeOpenOnly = (cmd) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || /\b(rm|del|erase|unlink|remove-item|git\s+(restore|checkout))\s/i.test(cmd);
-const WRITE_DB = /\b(update\s+\S+\s+set|insert\s+into|merge\s+into|replace\s+into)\b/i;
-/** rm / git restore 會讓檔案回不來：沒進版控，或有還沒 commit 的修改。tmp/ 與系統暫存資料夾是 AI 自己的草稿，不算 */
-function losesFiles(segment, cwd) {
-  const m = segment.match(/^(?:rm|del|erase|unlink|remove-item|git\s+restore(?!\s+--staged(?![^\n]*(?:--worktree|\s-W)))|git\s+checkout\s+(?:\S+\s+)?--(?=\s))\s+(.+)$/i);
-  if (!m) return false;
-  const paths = m[1].split(/\s+/).filter((p) => !p.startsWith('-') && (p.includes('..') || !/^(\.?\/)?tmp\//.test(p)));
+const maybeOpenOnly = (cmd) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd);
+const WRITE_DB = /\b(update\s+\S+(\s+(as\s+)?\w+)?\s+set|(insert|merge|replace)\s+into|create\s+(or\s+replace\s+)?(unique\s+)?(table|index|view|function|schema|database|role|user)|grant\s|revoke\s)|\.(delete|update|insert|replace|drop|remove)\w*\(|\s(-f|--file)[\s=]/i;
+/** 把指令切成一段一段的字，引號與跳脫照 shell 的規則處理（rm "my notes.txt" 是兩個字） */
+function shellWords(cmd) {
+  const segments = [[]];
+  let word = null;
+  const text = cmd.replace(HEREDOC_TEXT, "'Q'").replace(/\\\r?\n/g, ' ').replace(/<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2(?!\w)/g, '$3');
+  for (const m of text.matchAll(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])|(\s*[;|&\n()]\s*|(?<=^|[\s;|&(])[{}](?=[\s;]|$))|(\s+)|([^\s;|&()"'\\]+|["'])/g)) {
+    if (m[4] !== undefined || m[5] !== undefined) {
+      word = null;
+      if (m[4] !== undefined) segments.push([]);
+      continue;
+    }
+    if (!word) segments[segments.length - 1].push((word = { text: '', quoted: false }));
+    // 反斜線後面是一般字元的是 Windows 路徑（src\a.ts）
+    word.text += m[1] ?? m[2] ?? (m[3] === undefined ? m[6] : /[\w.]/.test(m[3]) ? `/${m[3]}` : m[3]);
+    word.quoted ||= m[6] === undefined;
+  }
+  return segments.filter((x) => x.length > 0);
+}
+
+/**
+ * 這條指令刪除或還原的檔案（rm、Remove-Item、git restore、git checkout、git rm -f）；'unknown' ＝ 看不出是哪些檔案。
+ * 遞迴刪除由 SHELL_RULES 負責，這裡不看
+ */
+function removedPaths(cmd, cwd) {
+  const out = [];
+  let moved = false;
+  for (const segment of shellWords(cmd)) {
+    const words = segment.map((x) => x.text);
+    while (words.length && /^(\w+=.*|if|then|do|else|elif|while|!|\{|sudo|env|command|time|nohup)$/s.test(words[0])) words.shift();
+    if (words[0] === 'xargs' && words.some((x) => /^(rm|unlink)$/.test(x))) return 'unknown';
+    const name = (words.shift() ?? '').split('/').pop().replace(/\.exe$/i, '').toLowerCase();
+    // 換了目錄，或同一行先搬過東西：現在看到的檔案不是執行時的
+    if (/^(cd|pushd|chdir|set-location|sl|mv|move|move-item|ren|rename-item)$/.test(name)) moved = true;
+    const script = /^((ba|z|da|k)?sh|pwsh|powershell)$/.test(name) ? words[words.findIndex((x) => /^-\w*c(ommand)?$/i.test(x)) + 1] : undefined;
+    if (script !== undefined && words.some((x) => /^-\w*c(ommand)?$/i.test(x))) {
+      const inner = removedPaths(script, cwd);
+      if (inner === 'unknown') return inner;
+      out.push(...inner);
+      continue;
+    }
+    let paths = [];
+    if (/^(rm|del|erase|unlink|remove-item|ri)$/.test(name)) {
+      if (words.some((x) => /^(-[a-z]*r[a-z]*|--recursive|\/s)$/i.test(x) && !/^-(literalpath|erroraction|force|confirm|whatif|filter|include|exclude)$/i.test(x))) continue;
+      paths = words.filter((x, i) => !/^(-|\/[a-z]$)/i.test(x) && !/^-(erroraction|ea)$/i.test(words[i - 1] ?? ''));
+    } else if (name === 'git') {
+      let elsewhere = false;
+      while (words[0]?.startsWith('-')) {
+        if (words[0] === '-C') elsewhere = true;
+        if (/^-[cC]$/.test(words.shift())) words.shift();
+      }
+      const sub = words.shift();
+      const plain = words.filter((x) => !x.startsWith('-'));
+      if (sub === 'restore' && !(words.some((x) => /^(--staged|-S)$/.test(x)) && !words.some((x) => /^(--worktree|-W|-\w*W\w*)$/.test(x)))) paths = plain;
+      if (sub === 'rm' && words.some((x) => /^(-\w*f\w*|--force)$/.test(x)) && !words.includes('--cached')) paths = plain;
+      if (sub === 'checkout' && !words.some((x) => /^-[bB]$/.test(x))) {
+        const dash = words.indexOf('--');
+        paths = dash >= 0 ? words.slice(dash + 1) : plain.filter((x) => /[*$]/.test(x) || fs.existsSync(path.resolve(cwd, x)));
+      }
+      if (paths.length && elsewhere) return 'unknown';
+    }
+    // tmp/ 是 AI 自己的草稿
+    paths = paths.filter((p) => p.includes('..') || !/^(\.?\/)?tmp\//.test(p));
+    if (paths.length && (moved || paths.some((p) => /[$`{~]/.test(p)))) return 'unknown';
+    out.push(...paths);
+  }
+  return out;
+}
+
+/** 會讓檔案回不來：沒進版控，或有還沒 commit 的修改 */
+function losesFiles(cmd, cwd) {
+  if (!MAY_REMOVE.test(cmd)) return false;
+  const paths = removedPaths(cmd, cwd);
+  if (paths === 'unknown') return true;
   return paths.length > 0 && gitOut(cwd, ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ...paths]) !== '';
 }
 
@@ -569,7 +639,8 @@ function pushesToDefaultBranch(cmd, cwd) {
   if (seen) return false;
   // 看不到 push：可能是包在別的 shell 裡（powershell -ExecutionPolicy Bypass -Command "…"、bash <<EOF、ssh）→ 當作是。
   // 確定只是文字提到（commit message、PR 說明、搜尋）才看目前分支
-  return !plainSegments(cmd, MENTIONS_ONLY) || (onDefault || !current || current === 'HEAD' || isDefault(current));
+  const mentions = plainSegments(cmd, MENTIONS_ONLY);
+  return !mentions || mentions.some((x) => /^(\w*sh|powershell|cmd|xargs|ssh)\b/i.test(x)) || (onDefault || !current || current === 'HEAD' || isDefault(current));
 }
 
 // 開頭的 cd <路徑> &&：AI 常這樣寫；拿掉之後用那個路徑當工作目錄
@@ -622,7 +693,7 @@ function checkShell(cmd, cwd, relaxed = new Set(), opened = false) {
     const extra = OPEN_RULES.find((r) => texts.some((x) => r.re.test(x)));
     if (extra) return extra;
     if (DB_CLIENT.test(cmd) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
-    if (segments?.some((x) => losesFiles(x, target.cwd) && !openDelete(x, target.cwd, segments))) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
+    if (losesFiles(target.cmd, target.cwd)) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
   }
   const more = checkShellMore(cmd, cwd);
   return more ? { reason: more } : (hits[0] ?? null);

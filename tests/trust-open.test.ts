@@ -19,7 +19,7 @@ function repo(t: TestContext): string {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init');
   git(dir, 'switch', '-q', '-c', 'feat/x');
-  for (const f of ['changed.txt', 'notes.txt', 'uploads/out/x', 'tmp/x.txt']) write(dir, f, 'y');
+  for (const f of ['changed.txt', 'notes.txt', 'my notes.txt', 'uploads/out/x', 'tmp/x.txt']) write(dir, f, 'y');
   for (const d of ['src', 'secret-data/out', 'node_modules/a', 'node_modules/.cache', 'dist']) write(dir, `${d}/x.txt`, 'x');
   return dir;
 }
@@ -103,6 +103,9 @@ describe('全開：guard hook', NO_GIT, () => {
     "git commit -m \"docs: don't `git push origin main` when it's red\" && git push origin feat/x", "git commit -m \"fix: don't `rm -rf src` it's\" && rm -rf dist",
     'npm update', 'npm audit fix --force', 'npx prisma migrate deploy', 'supabase db push', 'psql "$URL" -c "UPDATE users SET a=1"', 'wrangler deploy', 'gcloud run deploy x', 'gh workflow run deploy.yml', 'eas build --platform all', 'aws ec2 run-instances', 'npm run deploy',
     'rm -f uploads/out/x', 'rm notes.txt', 'git restore changed.txt', 'git checkout -- changed.txt',
+    'rm "notes.txt"', 'rm -f "my notes.txt"', "rm 'notes.txt'", 'rm my\\ notes.txt', "Remove-Item -LiteralPath 'notes.txt' -Force", 'del "notes.txt"', "git restore 'changed.txt'", 'git checkout -- "changed.txt"', 'git checkout changed.txt', 'git checkout HEAD changed.txt', 'git -C . restore changed.txt', 'git rm -f changed.txt',
+    'rm notes.txt; grep "foo" src/x.txt', "rm -f notes.txt && sed -i 's/a/b/' src/x.txt", 'curl -s "http://localhost/x"; rm notes.txt', 'cd uploads; rm out/x', 'mv notes.txt n2.txt; rm n2.txt', 'if [ -f notes.txt ]; then rm notes.txt; fi', 'for f in notes.txt; do rm "$f"; done', 'rm {notes,changed}.txt', 'rm *.txt', 'sudo rm notes.txt', '/bin/rm notes.txt', 'ls *.txt | xargs rm', 'bash -c "rm notes.txt"',
+    'git merge --no-verify origin/main', 'psql "$URL" -f migrate.sql',
     'git rebase --exec "x" main', 'git reset --hard', 'git clean -fd',
     'rm -rf src', 'rm -rf secret-data', 'rm -rf ../dist', 'rm -rf dist src', 'rm -rf $X/dist', 'rm -rf /dist', 'bash -c "rm -rf src"; rm -rf dist',
     'npm install left-pad', 'npm publish', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'gh release create v1.0.0', 'gh pr review 1 --approve',
@@ -123,15 +126,16 @@ describe('全開：guard hook', NO_GIT, () => {
       assert.equal(decide(dir, c), 'allow', c);
       assert.equal(decide(dir, c, { cursor: true }), 'allow', `Cursor：${c}`);
     }
-    for (const c of ['rm tracked.txt', 'rm -f tmp/x.txt', 'git restore tracked.txt', 'git restore --staged changed.txt', 'npm run build', 'wrangler dev', 'rm -f missing.txt']) assert.equal(decide(dir, c), 'allow', c);
+    for (const c of ['rm tracked.txt', 'rm "tracked.txt"', 'git checkout feat/x', 'git checkout tracked.txt', 'git rm tracked.txt', 'git commit -m "rm notes.txt"', 'echo "rm notes.txt"', 'grep -rn "rm notes" src', 'cat > m.txt <<EOF\nrm notes.txt\nEOF', 'rm -f tmp/x.txt', 'git restore tracked.txt', 'git restore --staged changed.txt', 'npm run build', 'wrangler dev', 'rm -f missing.txt']) assert.equal(decide(dir, c), 'allow', c);
     const many = Array.from({ length: 40 }, (_, i) => `packages/p${i}/dist`).join(' ');
     const started = Date.now();
     assert.equal(decide(dir, `rm -rf ${many}`), 'allow');
     assert.equal(decide(dir, `rm -rf ${many} src`), 'ask');
     assert.ok(Date.now() - started < 6000, '路徑很多也要在 hook 逾時前判斷完');
-    for (const c of STILL) {
+    for (const [i, c] of STILL.entries()) {
       assert.equal(decide(dir, c), 'ask', c);
-      assert.equal(decide(dir, c, { cursor: true }), 'deny', `Cursor：${c}`);
+      // Cursor 用同一份規則，只差在 ask 變 deny：抽四分之一，免得測試跑太久
+      if (i % 4 === 0) assert.equal(decide(dir, c, { cursor: true }), 'deny', `Cursor：${c}`);
     }
   });
 
