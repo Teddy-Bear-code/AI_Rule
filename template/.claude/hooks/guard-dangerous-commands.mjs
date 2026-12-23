@@ -149,7 +149,12 @@ function openDelete(segment, cwd, all) {
   const ignoredPaths = new Set((gitOut(cwd, ['-c', 'core.quotePath=false', 'check-ignore', '--', '.', ...new Set(paths.flatMap(prefixes))]) ?? '').split('\n'));
   if (ignoredPaths.has('.') || gitOut(cwd, ['ls-files', '--', ...paths]) !== '') return false;
   return paths.every((p) => {
-    const stat = fs.lstatSync(path.resolve(cwd, p), { throwIfNoEntry: false });
+    let stat;
+    try {
+      stat = fs.lstatSync(path.resolve(cwd, p), { throwIfNoEntry: false });
+    } catch {
+      return false; // 上層是檔案、名稱太長：看不懂就照舊詢問，不可以讓 hook 整個失敗（失敗 ＝ 放行）
+    }
     if (stat?.isSymbolicLink()) return false;
     if (!stat) return true;
     // 整個上層都被忽略的（uploads/out）是使用者的資料夾剛好叫這個名字，不算可以重新產生
@@ -306,13 +311,15 @@ const OPEN_RULES = [
     reason: '改變資料庫，無法得知是不是 production / changes a database that may be production',
   },
   {
-    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?[\w:-]*(deploy|release)(?![\w-])|\bfly(ctl)?\s+(launch|scale)\b|\bheroku\s+\S*(scale|create|addons|run)\S*|\bkubectl\s+scale\b|\bgh\s+repo\s+create\b|\bpg_restore\b|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
+    re: /\b(wrangler|firebase|serverless|sls|cdk|sam|pulumi|railway|copilot|amplify|gcloud|az)\s(?:[^;|&\n]*\s)?(deploy|publish|up|create)(?![\w-])|\baws\s(?:[^;|&\n]*\s)?(run-instances|deploy|sync|cp|(create|put|update|start)-[\w-]+)(?![\w-])|\bgh\s+workflow\s+run\b|\bgit\s+push\s+(heroku|production)\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?(?:[\w-]+:)*(deploy(:[\w-]+)*|release)(?![\w:-])|\bfly(ctl)?\s+(launch|scale)\b|\bheroku\s+\S*(scale|create|addons|run)\S*|\bkubectl\s+scale\b|\bgh\s+repo\s+create\b|\bpg_restore\b|\bstripe\s(?:[^;|&\n]*\s)?(create|update|delete)(?![\w-])/i,
     reason: '部署、還原資料庫或建立要付費的資源 / deploys or creates billable resources',
   },
   { re: git(String.raw`(merge|rebase|pull|am|cherry-pick)\b[^;|&\n]*\s--no-verify(?![\w-])`), reason: '跳過 git hooks / skips git hooks' },
+  { re: git(String.raw`worktree\s+remove\b[^;|&\n]*\s(-f|--force)(?![\w-])`), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
-const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|restore|checkout)(?=\s|$)/i;
+const REMOVER = /^(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate)$/;
+const MAY_REMOVE = /\b(rm|del|erase|unlink|remove-item|ri|clear-content|shred|truncate|restore|checkout)(?=\s|$)/i;
 /** 全開時才多問的指令；先用這個看文字，一般指令不必每次都讀全開的狀態 */
 const maybeOpenOnly = (cmd) => [cmd, shellText(cmd, true)].some((x) => OPEN_RULES.some((r) => r.re.test(x))) || DB_CLIENT.test(cmd) || MAY_REMOVE.test(cmd) || /\b(push|(pr|mr)\s+create)\b/i.test(cmd);
 const WRITE_DB = /\b(update\s+\S+(\s+(as\s+)?\w+)?\s+set|(insert|merge|replace)\s+into|create\s+(or\s+replace\s+)?(unique\s+)?(table|index|view|function|schema|database|role|user)|grant\s|revoke\s)|\.(delete|update|insert|replace|drop|remove)\w*\(|\s(-f|--file)[\s=]|\.sql\b/i;
@@ -353,17 +360,20 @@ function removedPaths(cmd, cwd) {
     const name = (words.shift() ?? '').split('/').pop().replace(/\.exe$/i, '').toLowerCase();
     // 換了目錄，或同一行先搬過東西：現在看到的檔案不是執行時的
     if (/^(cd|pushd|chdir|set-location|sl|mv|move|move-item|ren|rename-item)$/.test(name)) moved = true;
-    const script = /^((ba|z|da|k)?sh|pwsh|powershell)$/.test(name) ? words[words.findIndex((x) => /^-\w*c(ommand)?$/i.test(x)) + 1] : undefined;
-    if (script !== undefined && words.some((x) => /^-\w*c(ommand)?$/i.test(x))) {
+    const flag = /^((ba|z|da|k)?sh|pwsh|powershell|cmd)$/.test(name) ? words.findIndex((x) => /^(-\w*c(ommand)?|\/{1,2}c)$/i.test(x)) : -1;
+    if (flag >= 0) {
+      const script = words.slice(flag + 1).join(' ');
       const inner = removedPaths(script, cwd);
       if (inner === 'unknown') return inner;
       out.push(...inner);
       continue;
     }
     let paths = [];
-    if (/^(rm|del|erase|unlink|remove-item|ri)$/.test(name)) {
+    if (REMOVER.test(name)) {
       if (words.some((x) => /^(-[a-z]*r[a-z]*|--recursive|\/s)$/i.test(x) && !/^-(literalpath|erroraction|force|confirm|whatif|filter|include|exclude)$/i.test(x))) continue;
-      paths = words.filter((x, i) => !/^(-|\/[a-z]$)/i.test(x) && !/^-(erroraction|ea)$/i.test(words[i - 1] ?? ''));
+      paths = words.filter((x, i) => !/^(-|\/[a-z]$)/i.test(x) && !/^-(erroraction|ea)$/i.test(words[i - 1] ?? '')).flatMap((x) => x.split(',').filter(Boolean)); // PowerShell：a.txt,b.txt
+      // 對象從管線來（Get-ChildItem *.txt | Remove-Item）
+      if (!paths.length && !words.some((x) => /^(--help|--version|-\?)$/.test(x))) return 'unknown';
     } else if (name === 'git') {
       let elsewhere = false;
       while (words[0]?.startsWith('-')) {
@@ -696,7 +706,8 @@ function checkShell(cmd, cwd, relaxed = new Set(), opened = false) {
   const strictest = hits.find((r) => !r.relax);
   if (strictest) return strictest;
   if (opened) {
-    const extra = OPEN_RULES.find((r) => texts.some((x) => r.re.test(x)));
+    // 只看指令，不看引號裡的文字：commit message 提到 wrangler deploy 不算
+    const extra = OPEN_RULES.find((r) => texts.slice(1).some((x) => r.re.test(x)));
     if (extra) return extra;
     if (DB_CLIENT.test(cmd) && WRITE_DB.test(cmd)) return { reason: '資料庫指令會寫入資料，無法得知是不是 production（FORBIDDEN #4） / writes to a database that may be production' };
     if (losesFiles(target.cmd, target.cwd)) return { reason: '刪除或還原沒有備份的檔案（沒進版控，或有還沒 commit 的修改） / deletes or reverts files that have no backup' };
