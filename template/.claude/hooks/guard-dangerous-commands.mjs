@@ -398,12 +398,15 @@ function removedPaths(cmd, cwd) {
       if (paths.length && elsewhere) return 'unknown';
     }
     // tmp/ 是 AI 自己的草稿
-    paths = paths.filter((p) => p.includes('..') || !(/^(\.\/)?tmp\//.test(p) || (p.startsWith('/tmp/') && !p.startsWith(`${cwd}/`))));
+    paths = paths.filter((p) => p.includes('..') || !(/^(\.\/)?tmp\//.test(p) || (p.startsWith('/tmp/') && !inSystemTmp(cwd))));
     if (paths.length && (moved || !paths.every((p) => PLAIN_PATH.test(p)))) return 'unknown';
     out.push(...paths);
   }
   return out;
 }
+
+/** 專案本身就放在 /tmp 底下（macOS 是 /private/tmp）：那裡的檔案不是草稿 */
+const inSystemTmp = (cwd) => /^(\/private)?\/tmp\//.test(`${fs.existsSync(cwd) ? fs.realpathSync.native(cwd) : cwd}/`);
 
 /** 會讓檔案回不來：沒進版控，或有還沒 commit 的修改 */
 function losesFiles(cmd, cwd) {
@@ -819,8 +822,9 @@ async function isOpen(cwd) {
   try {
     const { openUntil, ledgerPath } = await import(new URL('../../scripts/trust.mjs', import.meta.url).href);
     // 比對真正的位置：專案路徑經過 symlink 時（macOS 的 /var → /private/var），同一個 repo 會有兩種寫法
+    // cwd 要先解開再問 git：git 在真正的位置回答相對路徑（../.git），接在 symlink 的路徑後面會指到別的 repo
     const gitDir = (file) => (file ? fs.realpathSync.native(path.dirname(file)) : null);
-    return openUntil() !== null && gitDir(ledgerPath()) !== null && gitDir(ledgerPath()) === gitDir(ledgerPath(cwd));
+    return openUntil() !== null && gitDir(ledgerPath()) !== null && gitDir(ledgerPath()) === gitDir(ledgerPath(fs.realpathSync.native(cwd)));
   } catch {
     return false;
   }
