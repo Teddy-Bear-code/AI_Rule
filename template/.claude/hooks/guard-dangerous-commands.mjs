@@ -393,21 +393,29 @@ function gitOut(cwd, args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+const GIT_SUB = String.raw`^git\s+(?:(?:-c\s+\S+|--no-pager)\s+)*`;
 /**
- * 一段指令執行後的目前分支：git checkout / switch / rebase <upstream> <branch> 會換分支，其他維持 current。
- * null ＝ 看不出來（git checkout -、gh pr checkout）
+ * 一段指令會把目前分支換成什麼：undefined ＝ 不會換；'-' ＝ 上一個分支；null ＝ 看不出來。
+ * sure：一定是分支名稱；git checkout a.txt 這種可能是檔案的是 false
  */
-function branchAfter(segment, current) {
-  if (/^gh\s+pr\s+checkout\b/i.test(segment)) return null;
-  const m = segment.match(/^git\s+(?:-c\s+\S+\s+)*(checkout|switch|co|rebase)\s+(.*)$/i);
-  if (!m || /(^|\s)--(\s|$)/.test(m[2])) return current; // git checkout main -- <檔案> 不換分支
+function switchesTo(segment, cwd) {
+  if (/^gh\s+pr\s+checkout\b/i.test(segment)) return { to: null, sure: true };
+  const m = segment.match(new RegExp(String.raw`${GIT_SUB}(checkout|switch|co|rebase|branch)\s+(.*)$`, 'i'));
+  if (!m) return undefined;
   const args = m[2].split(/\s+/).filter(Boolean);
   const names = args.filter((a) => a === '-' || !a.startsWith('-'));
-  if (m[1].toLowerCase() === 'rebase') return names.length >= 2 ? names[names.length - 1] : current;
+  const last = names[names.length - 1];
+  const sub = m[1].toLowerCase();
+  if (sub === 'branch') return /(^|\s)(-m|--move)(\s|$)/i.test(m[2]) && last ? { to: last, sure: true } : undefined;
+  if (sub === 'rebase') return names.length >= 2 ? { to: last, sure: true } : undefined;
   // 建新分支：-b / -c 後面是新分支的名稱，再後面是起點
   const create = args.findIndex((a) => /^(-[bBcC]|--create|--force-create|--orphan)$/.test(a));
-  if (create >= 0) return args[create + 1] ?? null;
-  return names[0] === '-' ? null : (names[0] ?? current);
+  if (create >= 0) return { to: args[create + 1] ?? null, sure: true };
+  // 還原檔案，不換分支：git checkout main -- a.txt、git checkout main a.txt、git checkout --theirs a.txt
+  if (names.length !== 1 || args.some((a) => ['--', '--theirs', '--ours', '-p', '--patch'].includes(a))) return undefined;
+  const name = last.replace(/^origin\//, '');
+  const known = sub === 'switch' || name === '-' || ['refs/heads/', 'refs/remotes/origin/'].some((r) => gitOut(cwd, ['rev-parse', '--verify', '--quiet', r + name]) !== null);
+  return { to: name, sure: known };
 }
 
 /**
@@ -419,22 +427,29 @@ function pushesToDefaultBranch(cmd, cwd) {
   const defaults = new Set(['main', 'master', gitOut(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])?.replace(/^origin\//, '')].filter(Boolean));
   // 換了目錄（git -C、cd、pushd、Set-Location）就看不出是哪個 repo 的哪個分支
   if (/\bgit\s+-C\s|(^|[\s;|&(])(cd|pushd|chdir|set-location|sl)\s/i.test(cmd)) return true;
-  let branch = gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  // 引號拿掉再比對：git push origin "main" 也是 main；重導向拿掉：git push origin 2>&1 的 2>&1 不是分支
+  const parts = cmd.replace(/["'`]/g, '').replace(/[\d&]?>>?\s*(&\d|[^\s;|&]+)/g, ' ').split(/(&&|\|\||[;|&\n()])/);
+  // 目前可能在哪些分支：切換可能失敗、看不出是不是分支時，切換前後都算
+  let now = [gitOut(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])];
+  let before = [null];
   let seen = false;
-  // 引號拿掉再比對：git push origin "main" 也是 main
-  for (const segment of cmd.replace(/["'`]/g, '').split(/[;|&\n()]/).map((x) => x.trim())) {
-    const m = segment.match(/\bgit\s+(?:-c\s+\S+\s+)*push\b(.*)/i);
+  for (let i = 0; i < parts.length; i += 2) {
+    const segment = parts[i].trim().replace(/^(?:(?:if|then|do|else)\s+|\w+=\S*\s+)+/, '');
+    const m = segment.match(/\bgit\s+(?:(?:-c\s+\S+|--no-pager)\s+)*push\b(.*)/i);
     if (!m) {
-      branch = branchAfter(segment, branch);
+      const change = switchesTo(segment, cwd);
+      if (!change) continue;
+      const to = change.to === '-' ? before : [change.to];
+      before = now;
+      now = change.sure && parts[i + 1] === '&&' ? to : [...now, ...to];
       continue;
     }
     seen = true;
-    const refspecs = m[1].trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
-    const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop().replace(/^(refs\/)?heads\//, '')) : ['HEAD'];
-    if (targets.some((t) => {
-      const name = /^HEAD$/i.test(t) ? branch : t;
-      return !name || name === 'HEAD' || defaults.has(name);
-    })) return true;
+    const args = m[1].replace(/\s(-o|--push-option)\s+\S+/g, ' ').trim().split(/\s+/);
+    const refspecs = args.filter((a) => a && !a.startsWith('-')).slice(1);
+    const targets = refspecs.length ? refspecs.map((r) => r.split(':').pop().replace(/^\+?(refs\/)?(heads\/)?/, '')) : ['HEAD'];
+    const names = targets.flatMap((t) => (/^(HEAD|@)$/i.test(t) ? now : [t]));
+    if (names.some((name) => !name || name === 'HEAD' || defaults.has(name))) return true;
   }
   return !seen;
 }

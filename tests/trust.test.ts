@@ -608,14 +608,16 @@ describe('guard hook：信任模式', () => {
   test('同一行有好幾段：每個 push 都看、切換分支之後才 push 的看切換後的分支', { skip: !gitAvailable() && '沒有 git' }, (t) => {
     const dir = repo(t);
     git(dir, 'commit', '-q', '--allow-empty', '-m', 'x');
+    git(dir, 'branch', '-M', 'main');
     git(dir, 'checkout', '-q', '-b', 'feat/x');
     const main = [
+      'git checkout -t origin/main && git push', 'HUSKY=0 git checkout main && git push', 'if git checkout main; then git push; fi', 'git branch -M main && git push -u origin HEAD', 'git checkout main && git push origin 2>&1',
       'git push origin feat/x && git push origin main', 'git checkout main && git merge feat/x && git push', 'git switch main && git pull && git push', 'git checkout main\ngit merge feat/x\ngit push',
-      'git checkout main && git push origin HEAD', 'git rebase feat/x main && git push', 'git push origin feat/x:heads/main', 'git checkout - && git push', 'gh pr checkout 5 && git push', 'git push origin feat/x; git push origin HEAD:main',
+      'git checkout main && git push origin HEAD', 'git rebase feat/x main && git push', 'git push origin feat/x:heads/main', 'git switch - && git push', 'gh pr checkout 5 && git push', 'git push origin feat/x; git push origin HEAD:main',
     ];
     const feature = [
       'git push', 'git add -A && git commit -m "x" && git push', 'git fetch origin && git merge origin/main && git push', 'git switch -c feat/y && git push -u origin HEAD', 'git checkout -b feat/y main && git push -u origin feat/y',
-      'git checkout main && git pull && git checkout -b feat/y && git push -u origin HEAD', 'git checkout main -- a.txt && git push', 'git checkout main && git push origin feat/x', 'git push origin feat/x 2>&1 | tail -3', 'git push origin feat/x && gh pr create --fill',
+      'git checkout main && git pull && git checkout -b feat/y && git push -u origin HEAD', 'git checkout main -- a.txt && git push', 'git checkout main package-lock.json && git commit -m x && git push', 'git checkout main && git pull && git checkout - && git merge main && git push', 'git checkout main && git push origin feat/x', 'git push origin feat/x 2>&1 | tail -3', 'git push origin feat/x && gh pr create --fill',
     ];
     for (const [mode, level] of [['ladder', 2], ['auto', 1]] as [string, number][]) {
       for (const c of main) {
@@ -624,6 +626,13 @@ describe('guard hook：信任模式', () => {
       }
       for (const c of feature) assert.equal(sh(mode, level, c, { cwd: dir }), 'allow', `${mode}：${c}`);
     }
+    // 從 main 開始：還原檔案不是換分支、切換失敗時還在 main、重導向不是目的地
+    git(dir, 'checkout', '-q', 'main');
+    for (const c of [
+      'git checkout package-lock.json && git pull && git push', 'git checkout --theirs package-lock.json && git add -A && git commit -m x && git push', 'git checkout HEAD~1 a.txt && git commit -m x && git push',
+      'git checkout feat/x a.txt && git commit -am x && git push', 'git checkout feat/x || git push', 'git checkout feat/x; git push', 'git push origin 2>&1', 'git push origin 2>&1 | tail -3', 'git push > /tmp/log 2>&1', 'git push -o ci.skip origin', 'git push origin @',
+    ]) assert.equal(sh('ladder', 2, c, { cwd: dir }), 'ask', `在 main：${c}`);
+    for (const c of ['git checkout feat/x && git push', 'git switch -c feat/z && git push -u origin HEAD 2>&1 | tail -3', 'git push origin feat/x 2>&1']) assert.equal(sh('ladder', 2, c, { cwd: dir }), 'allow', `在 main：${c}`);
   });
 
   test('查狀態、記錄 reviewer 結果、merge（由 trust.mjs 自己判斷）不用問；切換模式要問', () => {
