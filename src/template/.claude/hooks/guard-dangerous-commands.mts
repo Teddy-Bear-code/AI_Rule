@@ -2,6 +2,7 @@
 // PreToolUse hook（matcher: Bash|PowerShell|mcp__.*|Edit|Write|MultiEdit|NotebookEdit|Delete）
 // 危險操作先詢問使用者（permissionDecision: ask），對應 CLAUDE.md FORBIDDEN #1、#4、#5、#6。
 // Cursor 全自動時「詢問」不會停（2026-11-29 實測 --force 照樣執行），所以在 Cursor 一律改成擋下（deny），由使用者自己執行；
+// 例外：嚴謹模式的一般 git commit 直接放行、push 到非 main 分支等仍回「詢問」（Cursor CLI 2026.12.23 起會拒絕執行，2026-12-24 實測）。
 // Cursor 用寫檔工具改防護機制本身的檔案也擋下（Claude Code 由 settings.json 的 Edit ask 負責）。
 // 這是機器閘門（Guardrail），不依賴 AI 記得規則。
 //
@@ -23,7 +24,8 @@
 // 模式：
 //   - 信任階梯（.claude/trust.json）：ladder L2 以上與 auto 放寬一般的 git commit、push 到非 main 分支、開 PR（relax）；
 //     其他全是 one-way door，任何模式都詢問（Cursor 擋下）。force push、push 到 main、--no-verify 永遠不放寬。
-//   - Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，一般的 git commit 也不再詢問（relax: 'commit'）；
+//   - Claude Code 在 auto / acceptEdits / bypassPermissions 模式時，一般的 git commit 也不再詢問（relax: 'commit'）；Cursor 在嚴謹模式也一樣：
+//     它不能停下來詢問，詢問等於使用者同意了也 commit 不了（使用者 2026-12-24 決定放行）；
 //     project-rules.json 的 guardMode: "strict" 可以關掉這一項（信任階梯的設定優先）。
 //   - 全開（使用者執行 node scripts/trust.mjs open，限時）：規則的 open 說可以的才放行，並記進 .git/trust-ledger.jsonl。
 //     settings.json 的 ask 不管 PreToolUse 怎麼回都會詢問，所以同一支 hook 也註冊在 PermissionRequest，代替使用者按同意（只認得白名單的寫法）。
@@ -613,8 +615,9 @@ const RELAXED_MODES: Set<string | undefined> = new Set(['auto', 'acceptEdits', '
 const isRelaxed = (permissionMode: string | undefined) => RELAXED_MODES.has(permissionMode) && projectSetting('guardMode') !== 'strict';
 
 /** 這次可以不問的種類：commit（一般的 git commit）、push（push 到非 main 分支、開 PR） */
-function relaxedKinds(trust: Trust, permissionMode: string | undefined): Set<string> {
+function relaxedKinds(trust: Trust, permissionMode: string | undefined, cursor: boolean): Set<string> {
   const kinds: Set<string> = new Set(isRelaxed(permissionMode) ? ['commit'] : []);
+  if (cursor && trust.mode === 'strict' && projectSetting('guardMode') !== 'strict') kinds.add('commit');
   if (trust.mode === 'auto' || (trust.mode === 'ladder' && trust.level >= 2)) ['commit', 'push'].forEach((k) => kinds.add(k));
   return kinds;
 }
@@ -959,7 +962,7 @@ try {
     // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
     const cursor = input.cursor_version !== undefined;
     const trust = trustConfig();
-    const relaxed = relaxedKinds(trust, input.permission_mode);
+    const relaxed = relaxedKinds(trust, input.permission_mode, cursor);
     let hit = check(input, tool, cwd, relaxed, false);
     const command = String(input.tool_input?.command ?? '');
     const opened = (hit !== null || maybeOpenOnly(command)) && (await isOpen(openTarget(command, cwd).cwd));
