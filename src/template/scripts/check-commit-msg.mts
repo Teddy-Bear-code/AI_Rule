@@ -33,9 +33,10 @@ const ATTRIBUTION = [
  * Cursor 的工具在 git hook 執行前自己加的署名，不是模型寫的：模型改 message 重試還是會再加，擋下等於永遠 commit 不了。
  * 設定可以關，但雲端 agent 與部分 CLI 版本不理會（Cursor 論壇 #153228、#168258；官方回覆建議用 commit-msg hook 移除）。
  * 已知限制：雲端 agent 若在 repo 的 hook 之後才加（論壇 #156050 提到它有自己的 hook），這裡移除不到；沒有用真的 Cursor 實測。
- * 2026-12-23 實地回報：兩個專案各自在 commit-msg 加了移除步驟。只認整行完全相同的寫法，其他署名照擋
+ * 2026-12-23 實地回報：兩個專案各自在 commit-msg 加了移除步驟。只認整行完全相同的寫法，其他署名照擋。
+ * Co-authored-by 只看信箱、不看名稱：Cursor CLI 2026.12.23 改用產品名稱（Grok Build），只認 Cursor 會讓每個 commit 都失敗（2026-12-24 實測）
  */
-const CURSOR_TRAILERS = /^(?:co-authored-by: Cursor(?: Agent)? <cursoragent@cursor\.com>|(?:made-with|generated-by): Cursor(?: <cursoragent@cursor\.com>)?)[ \t]*(?:\r?\n|$)/gim;
+const CURSOR_TRAILERS = /^(?:co-authored-by: [^<>\r\n]+ <cursoragent@cursor\.com>|(?:made-with|generated-by): Cursor(?: <cursoragent@cursor\.com>)?)[ \t]*(?:\r?\n|$)/gim;
 /** 移除 Cursor 自動加的署名行；沒有就原樣回傳 */
 export function stripCursorTrailers(raw: string): string {
   const out = raw.replace(CURSOR_TRAILERS, '');
