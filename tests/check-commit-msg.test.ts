@@ -37,15 +37,23 @@ describe('commit message 格式', () => {
   });
 
   test('Cursor 自動加的署名行移除；其他內容與其他 AI 的署名不動', () => {
-    for (const line of ['Co-authored-by: Cursor <cursoragent@cursor.com>', 'Co-authored-by: Cursor Agent <cursoragent@cursor.com>', 'Made-with: Cursor', 'Made-with: Cursor <cursoragent@cursor.com>', 'Generated-by: Cursor']) {
+    for (const line of ['Co-authored-by: Cursor <cursoragent@cursor.com>', 'Co-authored-by: Cursor Agent <cursoragent@cursor.com>', 'Made-with: Cursor', 'Made-with: Cursor <cursoragent@cursor.com>', 'Generated-by: Cursor', 'Co-authored-by: Grok Build <cursoragent@cursor.com>', 'co-authored-by: Composer 9 <CursorAgent@cursor.com>']) {
       assert.equal(stripCursorTrailers(`feat(order): x\n\n內文\n\n${line}\n`), 'feat(order): x\n\n內文\n', line);
     }
     for (const same of [
       'feat(order): x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n',
       'feat(order): x\n\nCo-authored-by: Cursor Chen <chen@example.com>\n',
+      'feat(order): x\n\nCo-authored-by: Grok Build <cursoragent@cursor.com.evil.com>\n',
+      'feat(order): x\n\nCo-authored-by: Grok Build <xcursoragent@cursor.com>\n',
+      'feat(order): x\n\nCo-authored-by: Claude <noreply@anthropic.com> <cursoragent@cursor.com>\n',
+      'feat(order): x\n\nCo-authored-by: Grok Build <cursoragent@cursor.com> 其他文字\n',
       'docs: 說明 Made-with: Cursor 這一行\n',
       'feat(order): x\n\n\n內文  \n\n',
     ]) assert.equal(stripCursorTrailers(same), same);
+  });
+
+  test('信箱只是像 Cursor 的署名照擋', () => {
+    for (const mail of ['cursoragent@cursor.com.evil.com', 'xcursoragent@cursor.com']) assert.match(problemsOf(stripCursorTrailers(`feat(order): x\n\nCo-authored-by: Cursor <${mail}>\n`)).join('\n'), /AI 署名/, mail);
   });
 
   test('Made-with / Generated-by 接 AI 工具 → 擋下；不是 AI 的照常', () => {

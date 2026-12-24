@@ -20,6 +20,8 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 - **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在每個 push 都看，push 之前換到 main 的也詢問（Cursor 擋下）；`git push origin 2>&1` 的重導向不再被當成目的地。main 有 branch protection 的專案原本就會被平台擋下
 
+- **新版 Cursor CLI 的 commit 不再被當成 AI 署名擋下**（2026-12-24 實測找到）：Cursor CLI 2026.12.23 自動加的署名改用產品名稱（`Co-authored-by: Grok Build <cursoragent@cursor.com>`），commit-msg hook 只認得 `Cursor`、`Cursor Agent`，所以 agent 的每個 commit 都失敗。改成整行是 `Co-authored-by: <名稱> <cursoragent@cursor.com>` 就移除、不看名稱；相似的信箱與其他 AI 的署名照樣擋
+
 - **`git commit --no-verify` 寫在多行或含 `;`、`&`、`|` 的 commit message 後面時不會詢問**（同一天的獨立審查找到，實測可以跳過機密掃描）：信任模式 L2 以上、全自動與 Claude Code 的 auto / acceptEdits 原本就有這個缺口。危險操作的規則現在除了原文，也比對拿掉引號文字之後的指令
 
 ### Added
