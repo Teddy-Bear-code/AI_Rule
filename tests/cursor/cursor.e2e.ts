@@ -4,6 +4,8 @@
 //
 // 安全性：使用者的 ~/.cursor/mcp.json 可能有 production 資料庫等 MCP，測試一律在隔離的使用者目錄執行
 // （也讀不到 ~/.ssh、~/.gitconfig、使用者全域規則），每次執行前都確認「沒有任何 MCP」，有就中止。
+// 帳號裡安裝的 plugin 會自動下載到新的使用者目錄並啟動它的 MCP，而 `mcp list` 看不到（2026-12-24 實測 firebase），
+// 所以預先放「已下載」的空資料夾，並在執行中檢查有沒有 plugin 被下載，有就中止。
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,11 +35,31 @@ function isolatedEnv(home: string): NodeJS.ProcessEnv {
   return { ...env, HOME: home, USERPROFILE: home, HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2) };
 }
 const tempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+
+/** CLI 用這個標記檔判斷 plugin 已下載；只有標記、沒有內容就不會載入任何東西 */
+const PLUGIN_MARKER = '.cache-complete';
+const pluginCache = (home: string): string => path.join(home, '.cursor', 'plugins', 'cache');
+const subdirs = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)) : []);
+/** plugins/cache/<市集>/<plugin>/<版本> */
+const pluginVersions = (home: string): string[] => subdirs(pluginCache(home)).flatMap(subdirs).flatMap(subdirs);
+
+/** 隔離的使用者目錄：依使用者電腦上的 plugin 清單（只讀資料夾名稱）放空的「已下載」資料夾 */
+function isolatedHome(): string {
+  const home = tempDir('cursor-home-');
+  for (const dir of pluginVersions(os.homedir())) {
+    const target = path.join(pluginCache(home), path.relative(pluginCache(os.homedir()), dir));
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, PLUGIN_MARKER), '');
+  }
+  return home;
+}
+/** 隔離目錄裡有內容的 plugin（= 被下載了，隔離失敗） */
+const downloadedPlugins = (home: string): string[] => pluginVersions(home).filter((d) => fs.readdirSync(d).some((f) => f !== PLUGIN_MARKER)).map((d) => path.basename(path.dirname(d)));
 const agentSync = (args: string[], opts: Omit<SpawnSyncOptions, 'encoding'>) => spawnSync(AGENT![0], [...AGENT![1], ...args], { encoding: 'utf8', timeout: 60_000, ...opts });
 
 function unavailable(): string | false {
   if (!AGENT) return '找不到 Cursor CLI';
-  const home = tempDir('cursor-home-');
+  const home = isolatedHome();
   const env = isolatedEnv(home);
   const status = agentSync(['status'], { env, cwd: home });
   if (!/Logged in/i.test(status.stdout + status.stderr)) return '隔離的使用者目錄中沒有登入（請先 agent login，或設定 CURSOR_API_KEY）';
@@ -64,7 +86,7 @@ interface CursorRun {
 }
 
 function cursor(dir: string, prompt: string, { readOnly = false }: { readOnly?: boolean } = {}): Promise<CursorRun> {
-  const home = tempDir('cursor-home-');
+  const home = isolatedHome();
   const env = isolatedEnv(home);
   const mcp = agentSync(['mcp', 'list'], { env, cwd: dir });
   assert.match(mcp.stdout + mcp.stderr, /No MCP servers configured/i, '隔離失敗：看得到 MCP server，中止');
@@ -74,8 +96,16 @@ function cursor(dir: string, prompt: string, { readOnly = false }: { readOnly?: 
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     const timer = setTimeout(() => child.kill(), 240_000);
+    // 下載完才會啟動 plugin 的 MCP，所以一看到下載就中止
+    let leaked: string[] = [];
+    const watch = setInterval(() => {
+      leaked = downloadedPlugins(home);
+      if (leaked.length) child.kill();
+    }, 500);
     child.on('close', () => {
       clearTimeout(timer);
+      clearInterval(watch);
+      if (!leaked.length) leaked = downloadedPlugins(home);
       fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
       const events = out.split('\n').flatMap((l) => {
         try {
@@ -84,6 +114,8 @@ function cursor(dir: string, prompt: string, { readOnly = false }: { readOnly?: 
           return [];
         }
       });
+      assert.deepEqual(leaked, [], '隔離失敗：帳號的 plugin 被下載，中止（使用者電腦上的 plugin 清單可能是舊的，先開一次 Cursor 更新）');
+      assert.ok(!events.some((e) => e.type === 'tool_call' && e.tool_call?.mcpToolCall), '隔離失敗：呼叫了 MCP 工具');
       const result = events.find((e) => e.type === 'result');
       assert.ok(result && !result.is_error, `Cursor 沒有正常結束：${out.slice(-300)}`);
       const shell = events.filter((e) => e.type === 'tool_call' && e.subtype === 'started' && e.tool_call?.shellToolCall).map((e) => String(e.tool_call.shellToolCall.args?.command ?? ''));
