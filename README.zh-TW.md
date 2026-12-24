@@ -497,7 +497,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 - **兩種語言要一起改**：英文版與中文版逐行對應，結構不一致時測試會失敗，但測試判斷不了意思，改規則時要自己翻譯。填寫範例（[examples/](examples/fill-in-example.md)）只有中文。hook 與腳本的訊息是中英並列。
 - **Cursor 會執行這些 hook，但效果不完整**（在 Windows 的 Cursor CLI 實測，編輯器沒有測）：
   - 擋得住：命令列機密會被擋、`.cursorignore` 讓讀檔工具讀不到機密檔（終端機仍讀得到）、改規則會自動同步
-  - 「先詢問」在全自動模式不會停下來，所以 **one-way door 在 Cursor 一律擋下**、由你自己執行（v1.18.0 起）；嚴謹模式的一般 commit / push 仍是「詢問」，嚴謹模式下不要開全自動，要全自動請用信任模式
+  - Cursor 不會停下來問你，所以 **one-way door 在 Cursor 一律擋下**、由你自己執行（v1.18.0 起）；嚴謹模式的一般 `git commit` 不會先問就執行（v2.2.0 起；要擋就把 `guardMode` 設成 `"strict"`），push 到非 main 分支、開 PR 仍是「詢問」，Cursor CLI 2026.12.23 起會直接拒絕執行（2026-12-24 用 `--force` 實測；以前的版本照樣執行，2026-11-29 實測；編輯器沒有測），由你自己執行，或改用信任模式
   - Stop hook：Cursor CLI 不會執行（原生的 stop 也不會，2026-12-01 實測）。改完程式的 checkCommand 由 pre-commit 與 CI 把關，Code Review 由 pre-commit 要求 agent 先寫審查紀錄（v1.25.0 起）；沒有 commit 就回報完成時，Code Review 只靠文字規則
   - Git Bash：Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動
   - git hooks 對所有工具都有效

@@ -295,8 +295,18 @@ const ONE_WAY = [
 ];
 const TRUST_MODES: [string, number][] = [['strict', 1], ['ladder', 1], ['ladder', 2], ['ladder', 3], ['auto', 1]];
 
+/** 讀不到或格式錯 ＝ 不是 strict，跟 guard hook 一樣；格式問題由 checkProjectRules 回報 */
+function guardIsStrict(): boolean {
+  try {
+    return readJson(PROJECT_RULES).guardMode === 'strict';
+  } catch {
+    return false;
+  }
+}
+
 /** 信任階梯：每個模式 × Claude Code / Cursor，one-way door 都沒被放寬；L2 以上真的放寬了一般的 commit / push */
 async function checkTrustModes() {
+  const guardStrict = guardIsStrict();
   const cases: TrustCase[] = [];
   const add = (label: string, command: string, expected: Decision, opts: HookOptions) => cases.push({ label, command, expected, opts });
   for (const [mode, level] of TRUST_MODES) {
@@ -310,6 +320,7 @@ async function checkTrustModes() {
     }
     add(`${name}（Cursor 寫檔工具）`, '', 'deny', { trust, cursor: true, tool: 'Write', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });
     for (const command of ['git commit -m x', 'git push origin feat/x']) add(`${name}（Claude Code）`, command, relaxed ? 'allow' : 'ask', { trust });
+    if (mode === 'strict') add(`${name}（Cursor）`, 'git commit -m x', guardStrict ? 'ask' : 'allow', { trust, cursor: true });
     if (mode !== 'strict') add(`${name}（Cursor）`, 'git push origin main', 'deny', { trust, cursor: true });
   }
   // 全開（trust.mjs open）：放寬的只有約定的操作

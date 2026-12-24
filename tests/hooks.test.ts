@@ -1469,10 +1469,13 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       const dir = makeSandbox(t);
       const hook = path.join(dir, '.claude', 'hooks', 'guard-dangerous-commands.mjs');
       const ask = (command: string): string => runHook(hook, { tool_name: 'Bash', tool_input: { command }, permission_mode: 'auto' }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+      const cursor = (): string => runHook(hook, { tool_name: 'Shell', tool_input: { command: 'git commit -m x' }, cursor_version: 'test' }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
       assert.equal(ask('git commit -m x'), 'allow');
+      assert.equal(cursor(), 'allow', 'Cursor');
       const f = path.join(dir, '.claude', 'hooks', 'project-rules.json');
       fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), guardMode: 'strict' }));
       assert.equal(ask('git commit -m x'), 'ask');
+      assert.equal(cursor(), 'ask', 'Cursor');
     });
 
     test('commit message 裡剛好有 -n 字樣 → auto 模式寧可多問', () => {

@@ -31,6 +31,13 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - 仍然詢問（Cursor 擋下）：push 到 main、`--force`、刪除沒有備份的檔案或資料、production 與部署、會花錢的操作、安裝新套件、對外發訊息、改防護本身；開著的時候另外多問幾種平常靠工具權限提示把關的（更新套件、`prisma migrate deploy`、`wrangler deploy`、`eas build`、`rm` 沒進版控的檔案…）；機密檢查不受影響
   - `settings.json` 新增 `PermissionRequest` hook：Claude Code 的 `ask` 規則不管 PreToolUse 回什麼都會詢問（官方文件），改由這個 hook 在全開時代替使用者同意認得的寫法。**已套用的專案更新時要合併這一段**，沒合併的話 `npm ci`、`rm -rf dist` 等仍會詢問
 
+### Changed
+
+- **Cursor 在嚴謹模式（預設）放行一般的 `git commit`**（2026-12-24 使用者決定）：Cursor CLI 2026.12.23 起，hook 回「詢問」時直接拒絕執行（訊息：`a preToolUse hook asked for approval, which this host's hooks can't do yet`），以前的版本用 `--force` 照樣執行，所以使用者要求了也 commit 不了；用 v2.1.0 的 hook 結果相同，是 Cursor 改版造成的
+  - 只放行原本會「詢問」的一般 commit；`--no-verify`、`--amend`、`git -c … commit`、同一行夾帶的其他操作不變，信任階梯 L1 仍然擋下，Claude Code 的行為不變
+  - `project-rules.json` 設 `"guardMode": "strict"` 就不放行；文字規則不變：使用者要求才 commit，git hooks 照樣檢查
+  - push 到非 main 分支、開 PR 等其他「詢問」沒有改，新版 Cursor CLI 會拒絕，由使用者自己執行；Cursor 編輯器沒有測
+
 ## [2.1.0] - 2026-12-23
 
 起因（下面標「實地回報」的項目）：2026-12-23 巡查 8 個套用範本的專案，以及 2026-12-17 巡查 3 個套用範本的專案（其中 2 個已升到 v2.0.0，主要由 Cursor 雲端 agent 開發）的版控紀錄、踩坑紀錄與 PR 審查，找出範本沒涵蓋、實際出過事的地方。

@@ -654,8 +654,11 @@ describe('guard hook：信任模式', () => {
     for (const c of ['node scripts/trust.mjs ladder', 'node scripts/trust.mjs strict', 'node scripts/trust.mjs down']) assert.equal(sh('strict', 1, c), 'ask', c);
   });
 
-  test('Cursor：嚴謹模式的 commit 維持詢問（與以前相同）；信任模式沒放寬的改成擋下', () => {
-    assert.equal(sh('strict', 1, 'git commit -m x', { cursor: true }), 'ask');
+  test('Cursor：嚴謹模式只放行一般的 commit（CLI 2026.12.23 起會拒絕「詢問」）；夾帶其他操作照舊；L1 沒放寬的擋下', () => {
+    for (const c of ['git commit -m x', 'git add a.ts && git commit --trailer "Co-authored-by: Grok Build <cursoragent@cursor.com>" -m "feat: x"']) assert.equal(sh('strict', 1, c, { cursor: true }), 'allow', c);
+    for (const c of ['git commit --no-verify -m x', 'git commit --amend --no-edit', 'git -c core.hooksPath=/dev/null commit -m x', 'git commit -m x && git push --force', 'git commit -m x && rm -rf src']) assert.equal(sh('strict', 1, c, { cursor: true }), 'deny', c);
+    for (const c of ['git push origin feat/x', 'git push origin main', 'gh pr create --fill', 'git commit -m x && git push origin feat/x']) assert.equal(sh('strict', 1, c, { cursor: true }), 'ask', c);
+    assert.equal(sh('strict', 1, 'git commit -m x'), 'ask', 'Claude Code 不變');
     assert.equal(sh('ladder', 1, 'git commit -m x', { cursor: true }), 'deny');
     assert.match(decide('ladder', 1, 'Bash', { command: 'git commit -m x' }, { cursor: true }).permissionDecisionReason!, /等你決定/);
   });
