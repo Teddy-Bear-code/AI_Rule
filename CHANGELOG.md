@@ -12,6 +12,8 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-28
+
 ### Fixed
 
 - **新版 Cursor CLI（Grok Build）的危險指令不再直接執行**（2026-12-28 在 Windows 用 2.0.25 實測找到）：Cursor CLI 改版成 Grok Build 後，工具名稱與傳給 hook 的欄位都不同，guard hook 有執行但認不出來。全自動（`--always-approve`）時 `git branch -D`、`git push`、改 `trust.json`、改 `settings.json` 都直接成功。現在換算後比照 Cursor：one-way door 擋下，放寬多少由信任模式決定
