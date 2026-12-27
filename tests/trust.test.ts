@@ -581,7 +581,7 @@ describe('guard hook：信任模式', () => {
     const ONE_WAY = [
       'git push origin main', 'git push origin HEAD:master', 'git push origin "main"', "git push origin 'HEAD:main'", 'git push origin feat/x main', 'git push origin refs/heads/main',
       'cd ../other && git push', 'cd ../other; git push origin HEAD', 'Set-Location ..\\other; git push', 'git -C ../other push', 'git push --force origin feat/x', 'git push origin feat/x --force-with-lease', 'git push --tags', 'git push origin +feat/x', 'git push --no-verify origin feat/x',
-      'git push --no-verif origin feat/x', 'git push --force-w origin feat/x', 'git push --del origin feat/x', 'git push --mirr', 'git push --tag', 'git push --pru origin', 'git push --al',
+      'git push --no-verif origin feat/x', 'git push --force-w origin feat/x', 'git push --del origin feat/x', 'git push --mirr', 'git push --tag', 'git push --pru origin', 'git push --al', 'git push --branches', 'git push origin --branches', 'git push --bran origin',
       'gh pr merge 3 --squash', 'gh pr comment 3 -b ok', 'gh issue create -t x', 'curl -X POST https://hooks.slack.com/services/x -d hi',
       'node scripts/trust.mjs auto', 'node scripts/trust.mjs up --yes', 'npm install lodash', 'rm -rf dist', 'git reset --hard', 'git commit --no-verify -m x',
       'glab mr merge 3', 'glab mr approve 3', 'gh pr review 3 --approve', 'glab mr note 3 -m ok', 'glab issue create -t x', 'glab api -X POST projects/1/issues',

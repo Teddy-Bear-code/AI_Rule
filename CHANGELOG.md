@@ -15,6 +15,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### Fixed
 
 - **`git commit` 與 `git push` 危險選項的縮寫也會詢問**（PR #68 獨立審查找到，2026-12-27 用真的 git 重現）：git 的長選項只寫開頭也有效，`git commit --no-verif` 一樣跳過 pre-commit 的機密掃描，但 guard hook 只認得完整的 `--no-verify`；信任模式 L2 以上、全自動、Claude Code 的 auto / acceptEdits 與 Cursor 的嚴謹模式會直接執行。現在 commit 的 `--no-verify`、`--amend`，push 的 `--no-verify`、`--force-with-lease`、`--delete`、`--mirror`、`--all`、`--tags`、`--prune`，縮寫都跟完整寫法一樣處理
+- **其他 git 指令的縮寫、`git push --branches` 也會詢問**（[issue #71](https://github.com/Teddy-Bear-code/AI_Rule/issues/71)，2026-12-27 用真的 git 2.43 重現）：`git reset --har`、`git checkout --forc`、`git switch --disc`、`git branch --del --forc` 跟完整寫法效果相同，但 guard hook 認不出來，會直接執行；`git push --branches` 跟 `--all` 一樣推全部分支，信任模式 L2 以上不會詢問
+  - 一起補上同一類的寫法：`git branch -d -f`、`-df`（等於 `-D`）、`git config --unse core.hooksPath`，以及全開時的 `git worktree remove --forc`、`git rebase --exe`、`git rm --forc`
+- **指令裡有一長串空白不再讓 guard hook 變慢**（issue #71）：比對時間隨空白長度平方成長，2 萬個連續空白要 1.1 到 2.5 秒，再長會超過 5 秒限制（逾時等於沒有防護）。現在 50 個以上的連續空白先縮成一個（有換行就保留換行），20 萬個也在 0.1 秒內判斷完
 - **開關值不再被當成機密擋下**：`EXPECT_NO_SECRET=1 npm test` 因為變數名稱含 `SECRET` 被拒絕。值剛好是 `0`、`1`、`true`、`false` 時放行，`DB_PASSWORD=1abc` 照樣擋
 - **查指令位置不再被當成執行 npx**：`which node npx claude`、`command -v npx` 只查位置、不下載也不執行，原本會詢問（Cursor 擋下）；同一行真的執行 npx 的部分照樣檢查
 

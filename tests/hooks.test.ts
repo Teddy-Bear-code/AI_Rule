@@ -1094,6 +1094,19 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'ri -r dist',
     'git branch -D feat/x',
     'git branch --delete --force feat/x',
+    // 選項縮寫、-d 加 -f 分開寫（issue #71，2026-12-27 用真的 git 重現）
+    'git branch --del --forc feat/x',
+    'git branch --forc --del feat/x',
+    'git branch -d -f feat/x',
+    'git branch -df feat/x',
+    'git branch --delete feat/x -f',
+    'git reset --har',
+    'git reset --h HEAD~1',
+    'git reset HEAD~1 --har',
+    'git checkout --forc main',
+    'git checkout --f main',
+    'git switch --disc main',
+    'git config --unse core.hooksPath',
     'git -C ../other branch -D x',
     'git stash drop',
     'git stash clear',
@@ -1400,6 +1413,12 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     // v1.4.0：新規則不可誤判日常指令
     'git rm -r --cached dist',
     'git branch -d feat/x',
+    'git branch -d feat/x-f',
+    'git branch -f feat/x HEAD~1',
+    'git branch --format=x --list',
+    'git branch --del feat/x',
+    'git reset --soft HEAD~1',
+    'git switch --detach main',
     'git branch',
     'git branch --list "feat/D*"',
     'git checkout -b feat-D',
@@ -1575,12 +1594,23 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       'trust.mjs '.repeat(6000),
       'git ' + '-c a=b '.repeat(16000) + 'rm',
       'rd del '.repeat(8000),
+      'git branch -d '.repeat(5000),
+      // 一長串空白（issue #71）：原本 2 萬個就要 1.2 秒，10 萬個會逾時
+      ...['echo a', 'git reset', 'git checkout', 'git branch -d', 'git commit -m x', 'docker compose'].map((x) => `${x}${' '.repeat(100000)}b`),
+      `echo a${'\n'.repeat(100000)}b`,
+      `echo a${' \n\t'.repeat(30000)}b`,
     ];
     for (const command of long) {
       const start = Date.now();
       decide('Bash', { command });
       assert.ok(Date.now() - start < 3000, `太慢（${Date.now() - start}ms）：${command.slice(0, 20)}…`);
     }
+  });
+
+  test('一長串空白前後的危險操作照樣詢問，換行兩邊仍是兩條指令', () => {
+    const blanks = ' '.repeat(100000);
+    for (const command of [`git${blanks}push`, `echo a${blanks}; git reset${blanks}--hard`, `echo a${'\n'.repeat(100000)}git push`]) assert.equal(isAsk(decide('Bash', { command })), true, command.slice(0, 12));
+    assert.equal(isAsk(decide('Bash', { command: `git reset --soft${' '.repeat(60)}\n${' '.repeat(60)}ls --hard` })), false);
   });
 
   test('npx：專案有裝的套件（含 cd 進子目錄、scoped 套件）放行，沒裝的詢問', (t) => {
