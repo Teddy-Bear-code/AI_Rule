@@ -85,6 +85,7 @@ const git = (sub: string) => new RegExp(GIT + sub, 'i');
 // min 是 git 接受的最短寫法；longOption('amend', 2) → --am(e(n(d)?)?)?
 const longOption = (name: string, min: number) => `--${name.slice(0, min)}${[...name.slice(min)].reduceRight((rest, c) => `(${c}${rest})?`, '')}`;
 const NO_VERIFY = longOption('no-verify', 7);
+const FORCE = longOption('force', 1);
 
 // 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
 // 為什麼：直接寫 START[^;|&\n]*REST 時，指令裡每出現一次 START 都會往後掃到段尾，超長指令變成平方時間
@@ -217,7 +218,7 @@ const SHELL_RULES: Rule[] = [
   { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit', open: always },
   // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
   {
-    re: git(String.raw`push\b[^;|&\n]*\s((--force|${longOption('force-with-lease', 7)}|${longOption('force-if-includes', 7)})(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|${longOption('delete', 2)}|-d|${longOption('mirror', 1)}|${longOption('all', 2)}|${longOption('tags', 2)}|${longOption('prune', 3)}|${NO_VERIFY}|[+:]\S+)(?=[\s;|&)]|$)`),
+    re: git(String.raw`push\b[^;|&\n]*\s((--force|${longOption('force-with-lease', 7)}|${longOption('force-if-includes', 7)})(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|${longOption('delete', 2)}|-d|${longOption('mirror', 1)}|${longOption('all', 2)}|${longOption('branches', 1)}|${longOption('tags', 2)}|${longOption('prune', 3)}|${NO_VERIFY}|[+:]\S+)(?=[\s;|&)]|$)`),
     reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
     open: openPush,
   },
@@ -237,14 +238,18 @@ const SHELL_RULES: Rule[] = [
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
   { re: anyOf('i', segment(String.raw`\btrust\.mjs\b`, String.raw`[^;|&\n]*\sopen(?![\w-])`), String.raw`\btrust-open\.json\b`), reason: '開啟全開或動到它的狀態檔（只有使用者可以，在自己的終端機執行） / turns on wide open mode (only the user may, in their own terminal)' },
-  { re: git(String.raw`reset\s+(.*\s)?--hard\b`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
+  { re: git(String.raw`reset\s+(.*\s)?${longOption('hard', 1)}(?![\w-])`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
   // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
-  { re: /\bgit\s+(?:-[cC]\s+\S+\s+)*branch\b[^;|&\n]*\s(-[a-zA-Z]*D[a-zA-Z]*|--delete\s[^;|&\n]*--force|--force\s[^;|&\n]*--delete)(?![\w-])/, reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits' },
-  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|--force|--discard-changes)(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
+  // -d 加上 -f（可以分開寫、合在一起、寫縮寫）等於 -D
+  {
+    re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-[a-zA-Z]*D[a-zA-Z]*(?![\w-])|(?=[^;|&\n]*\s(?:-[a-zA-Z]*d[a-zA-Z]*|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-[a-zA-Z]*f[a-zA-Z]*|${longOption('force', 4)})(?![\w-]))`)),
+    reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits',
+  },
+  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
-  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exec|-c)(?![\w-])/.test(segment) },
+  { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exe?c?|-c)(?![\w-])/.test(segment) },
   { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
   { re: git(String.raw`stash\s+(drop|clear)\b`), reason: 'git stash drop / clear（會丟失暫存的修改） / loses stashed changes' },
   {
@@ -323,7 +328,7 @@ const SHELL_RULES: Rule[] = [
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
-    re: git(String.raw`config\b[^;|&\n]*(--unset(-all)?\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    re: git(String.raw`config\b[^;|&\n]*((${longOption('unset-all', 3)})\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
   ...protectedRules(PROTECTED),
@@ -372,7 +377,7 @@ const OPEN_RULES: Rule[] = [
     reason: '部署、還原資料庫或建立要付費的資源 / deploys or creates billable resources',
   },
   { re: new RegExp(segment(GIT + String.raw`(merge|rebase|pull|am|cherry-pick)\b`, String.raw`[^;|&\n]*\s${NO_VERIFY}(?![\w-])`), 'i'), reason: '跳過 git hooks / skips git hooks' },
-  { re: new RegExp(segment(GIT + String.raw`worktree\s+remove\b`, String.raw`[^;|&\n]*\s(-f|--force)(?![\w-])`), 'i'), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
+  { re: new RegExp(segment(GIT + String.raw`worktree\s+remove\b`, String.raw`[^;|&\n]*\s(-f|${FORCE})(?![\w-])`), 'i'), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
 const RECURSIVE = /^(-[dfiv]*r[dfivr]*|--recursive|-rec\w*|\/s)$/i; // 遞迴刪除由 SHELL_RULES 詢問
@@ -447,7 +452,7 @@ function removedPaths(cmd: string, cwd: string): string[] | 'unknown' {
       const sub = words.shift();
       const plain = words.filter((x) => !x.startsWith('-'));
       if (sub === 'restore' && !(words.some((x) => /^(--staged|-S)$/.test(x)) && !words.some((x) => /^(--worktree|-W|-\w*W\w*)$/.test(x)))) paths = plain;
-      if (sub === 'rm' && words.some((x) => /^(-\w*f\w*|--force)$/.test(x)) && !words.includes('--cached')) paths = plain;
+      if (sub === 'rm' && words.some((x) => /^(-\w*f\w*|--fo?r?c?e?)$/.test(x)) && !words.includes('--cached')) paths = plain;
       if (sub === 'checkout' && !words.some((x) => /^-[bB]$/.test(x))) {
         const dash = words.indexOf('--');
         paths = dash >= 0 ? words.slice(dash + 1) : plain.filter((x) => /[*$]/.test(x) || fs.existsSync(path.resolve(cwd, x)));
@@ -954,9 +959,16 @@ function check(input: HookInput, tool: string, cwd: string, relaxed: Set<string>
   return cursor || OPEN_STATE_FILE.test(String(input.tool_input?.file_path ?? '')) ? checkEdit(input.tool_input) : null;
 }
 
+/**
+ * 一長串空白縮成一個（有換行就縮成空白加換行，前面的反斜線才不會變成續行）。很多規則以 \s+ 開頭或連著兩個可以吃空白的部分，比對時間隨空白長度平方成長：
+ * 2 萬個空白要 1.2 秒，再多就超過 hook 的 5 秒限制（逾時 ＝ 沒有防護）。在入口縮短，每條規則（含專案自訂的）都不受影響
+ */
+const collapseBlanks = (cmd: string) => cmd.replace(/\s{50,}/g, (blanks) => (blanks.includes('\n') ? ' \n' : ' '));
+
 let output = null;
 try {
   const input: HookInput = JSON.parse(readStdin() || '{}');
+  if (typeof input.tool_input?.command === 'string') input.tool_input.command = collapseBlanks(input.tool_input.command);
   const tool = String(input.tool_name ?? '');
   const cwd = String(input.cwd || process.cwd());
   if (input.hook_event_name === 'PermissionRequest') {
