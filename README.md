@@ -322,7 +322,7 @@ What each layer-3 hook stops:
 
 ### Trust ladder: letting go one step at a time
 
-The default is `strict`: in Claude Code, commits, pushes and dangerous operations all ask first. Cursor differs: a plain `git commit` runs without asking, and dangerous operations are blocked instead of asked ([details](#known-limitations)). Once verification is in place, you decide how much to let go:
+The default is `strict`: in Claude Code, commits, pushes and dangerous operations all ask first (in auto and acceptEdits permission modes a plain `git commit` doesn't). Cursor differs: a plain `git commit` runs without asking, and dangerous operations are blocked instead of asked ([details](#known-limitations)). Once verification is in place, you decide how much to let go:
 
 | Mode | Allowed without asking | To enter |
 |---|---|---|

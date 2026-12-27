@@ -322,7 +322,7 @@ flowchart LR
 
 ### 信任階梯：一階一階放手
 
-預設是 `strict`：在 Claude Code 裡，commit、push 與危險操作都先問你。Cursor 不一樣：一般的 `git commit` 不會先問就執行，危險操作是直接擋下、不是詢問（[說明](#已知限制)）。驗證建好之後，由你決定要放手多少：
+預設是 `strict`：在 Claude Code 裡，commit、push 與危險操作都先問你（權限模式是 auto、acceptEdits 時，一般的 `git commit` 不問）。Cursor 不一樣：一般的 `git commit` 不會先問就執行，危險操作是直接擋下、不是詢問（[說明](#已知限制)）。驗證建好之後，由你決定要放手多少：
 
 | 模式 | 不用問就能做 | 進入條件 |
 |---|---|---|

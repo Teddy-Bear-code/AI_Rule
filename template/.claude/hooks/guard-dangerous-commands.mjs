@@ -522,7 +522,7 @@ function installedLocally(dir, name) {
   }
 }
 
-// 只查指令在哪裡，不會執行：which node npx、command -v npx claude。只拿掉一般的字，引號、$( )、反引號裡的 npx 照樣檢查
+// 只查指令在哪裡，不會執行：which node npx、command -v npx claude。只拿掉一般的字，後面 $( ) 裡的 npx 照樣檢查
 const LOOKUP = /(^|[;|&\n(])[^\S\n]*(?:which|where(?:\.exe)?|whereis|type|command\s+-[vV]|get-command|gcm)(?:[^\S\n]+[\w.@/-]+)+/gi;
 
 /** npx / bunx / npm exec 執行專案沒裝的套件（會直接下載並執行）；已安裝的（npx tsc）不問 */
