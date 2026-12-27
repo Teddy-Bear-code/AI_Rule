@@ -238,13 +238,13 @@ const SHELL_RULES: Rule[] = [
   },
   { re: /\bscripts[\\/]trust\.mjs\b[^;|&\n]*\s(strict|ladder|auto|up|down)(?![\w-])/i, reason: '切換信任模式（只有使用者可以切換） / changes the trust mode (only the user may)' },
   { re: anyOf('i', segment(String.raw`\btrust\.mjs\b`, String.raw`[^;|&\n]*\sopen(?![\w-])`), String.raw`\btrust-open\.json\b`), reason: '開啟全開或動到它的狀態檔（只有使用者可以，在自己的終端機執行） / turns on wide open mode (only the user may, in their own terminal)' },
-  { re: git(String.raw`reset\s+(.*\s)?${longOption('hard', 1)}(?![\w-])`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
+  { re: git(String.raw`reset\s+((.*\s)?--hard\b|([^;|&\n]*\s)?${longOption('hard', 1)}(?![\w-]))`), reason: 'git reset --hard（會丟失未 commit 的修改） / loses uncommitted changes' },
   { re: git(String.raw`clean\b`), reason: 'git clean（會刪除未追蹤的檔案） / deletes untracked files' },
   { re: git(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), reason: 'git checkout . / git restore .（會丟失工作區的修改） / loses working-tree changes' },
   // 大小寫有差：-d 只刪已合併的分支（安全），-D 是強制刪除
   // -d 加上 -f（可以分開寫、合在一起、寫縮寫）等於 -D
   {
-    re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-[a-zA-Z]*D[a-zA-Z]*(?![\w-])|(?=[^;|&\n]*\s(?:-[a-zA-Z]*d[a-zA-Z]*|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-[a-zA-Z]*f[a-zA-Z]*|${longOption('force', 4)})(?![\w-]))`)),
+    re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-(?=[a-zA-Z]*D)[a-zA-Z]+(?![\w-])|(?=[^;|&\n]*\s(?:-(?=[a-zA-Z]*d)[a-zA-Z]+|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-(?=[a-zA-Z]*f)[a-zA-Z]+|${longOption('force', 4)})(?![\w-]))`)),
     reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits',
   },
   { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
@@ -328,7 +328,7 @@ const SHELL_RULES: Rule[] = [
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
-    re: git(String.raw`config\b[^;|&\n]*((${longOption('unset-all', 3)})\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    re: git(String.raw`config\b[^;|&\n]*((${longOption('unset-all', 5)})\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
   ...protectedRules(PROTECTED),
@@ -960,10 +960,11 @@ function check(input: HookInput, tool: string, cwd: string, relaxed: Set<string>
 }
 
 /**
- * 一長串空白縮成一個（有換行就縮成空白加換行，前面的反斜線才不會變成續行）。很多規則以 \s+ 開頭或連著兩個可以吃空白的部分，比對時間隨空白長度平方成長：
- * 2 萬個空白要 1.2 秒，再多就超過 hook 的 5 秒限制（逾時 ＝ 沒有防護）。在入口縮短，每條規則（含專案自訂的）都不受影響
+ * 一長串空白縮短。很多規則以 \s+ 開頭或連著兩個可以吃空白的部分，比對時間隨空白長度平方成長：
+ * 2 萬個空白要 1.2 秒，再多就超過 hook 的 5 秒限制（逾時 ＝ 沒有防護）。在入口縮短，每條規則（含專案自訂的）都不受影響。
+ * 前兩個字元與有沒有換行要保留，指令的切法才不變：反斜線加換行是續行（curl … \⏎<很多空白>| sh），反斜線加空白再換行不是（PR #72 審查找到）
  */
-const collapseBlanks = (cmd: string) => cmd.replace(/\s{50,}/g, (blanks) => (blanks.includes('\n') ? ' \n' : ' '));
+const collapseBlanks = (cmd: string) => cmd.replace(/(\s{2})(\s{48,})/g, (_all, first: string, rest: string) => first + (rest.includes('\n') ? '\n' : ' '));
 
 let output = null;
 try {
