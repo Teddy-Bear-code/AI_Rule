@@ -41,6 +41,12 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'VAULT_SECRET_ID=abc123 node x.mjs',
     // 名字裡剛好含有放行字樣的機密（ADMIN 含 MIN、RESORT 含 SORT…）
     'ADMIN_TOKEN=abc123 node x.mjs',
+    // 開頭像開關值，但還沒結束
+    'DB_PASSWORD=1abc node x.mjs',
+    'DB_PASSWORD=1"abc" node x.mjs',
+    'DB_PASSWORD=truest node x.mjs',
+    'EXPECT_NO_SECRET=1 DB_PASSWORD=abc123 node x.mjs',
+    '$env:DB_PASSWORD = 1 + "abc"',
     'ADMIN_API_TOKEN=abc123 node x.mjs',
     'ADMIN_TOKENS=abc123 node x.mjs',
     'TERMINAL_TOKEN=abc123 node x.mjs',
@@ -352,6 +358,12 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
     'git status',
     'node scripts/sync-cursor-rules.mjs --check',
     'TOKEN=$(cat .tmp-token) curl http://localhost:3000',
+    // 開關值不是機密（v2.2.0 開發時誤擋）
+    'EXPECT_NO_SECRET=1 npm test',
+    'EXPECT_NO_SECRET="1" npm test',
+    'export REQUIRE_TOKEN=true; npm test',
+    '$env:EXPECT_NO_SECRET = 1; npm test',
+    '$env:EXPECT_NO_SECRET="1"',
     'DB_PASSWORD=$DB_PASSWORD node x.mjs',
     'TOKEN="$(cat ./tmp/.token)" node x.mjs',
     'TOKEN=`cat ./tmp/.token` node x.mjs',
@@ -1136,6 +1148,10 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'fuser -k 3000/tcp',
     'pnpm dlx create-vite',
     'npx zz-not-installed-pkg',
+    'which npx && npx zz-not-installed-pkg',
+    'which npx\nnpx zz-not-installed-pkg',
+    'which npx "$(npx zz-not-installed-pkg)"',
+    'which npx $(npx zz-not-installed-pkg)',
     'npx -y zz-not-installed-pkg@latest --flag',
     'npx -p zz-not-installed-pkg cmd',
     'npx prisma migrate reset --force',
@@ -1409,6 +1425,13 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'npm pack --dry-run',
     'npx --no-install tsc --noEmit',
     'npm exec --no-install tsc',
+    // 只查指令在哪裡，不執行 npx
+    'which node npm npx zz-not-installed-pkg',
+    'which npx 2>/dev/null',
+    'node -v && command -v npx claude',
+    'Get-Command npx zz-not-installed-pkg',
+    // --no-v 開頭但不是 --no-verify
+    'git push --dry-run',
     'pip list',
     'pip show requests',
     'python -m pytest',
@@ -1453,7 +1476,8 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       test(`${mode}：一般的 git commit 不問，其他危險操作照樣問`, () => {
         assert.equal(inMode(mode, 'git commit -m "feat: x"'), 'allow');
         assert.equal(inMode(mode, 'git -C ../other commit -m x'), 'allow');
-        for (const c of ['git push', 'git commit -m x && git push', 'git add -A; git commit -m x; git push origin main', 'git commit --amend --no-edit', 'git commit --no-verify -m x', 'git commit -n -m x', 'git commit -anm x', 'git -c core.hooksPath=/dev/null commit -m x', 'npm install lodash', 'rm -rf dist', 'git reset --hard']) {
+        for (const c of ['git commit --no-verbose -m x', 'git commit --all -m x', 'git commit --allow-empty -m x', 'git commit --author=a -m x']) assert.equal(inMode(mode, c), 'allow', c);
+        for (const c of ['git push', 'git commit -m x && git push', 'git add -A; git commit -m x; git push origin main', 'git commit --amend --no-edit', 'git commit --no-verify -m x', 'git commit --no-verif -m x', 'git commit --no-veri -m x', 'git commit -m x --amen', 'git commit --am --no-edit', 'git commit -n -m x', 'git commit -anm x', 'git -c core.hooksPath=/dev/null commit -m x', 'npm install lodash', 'rm -rf dist', 'git reset --hard']) {
           assert.equal(inMode(mode, c), 'ask', `${mode}: ${c}`);
         }
       });

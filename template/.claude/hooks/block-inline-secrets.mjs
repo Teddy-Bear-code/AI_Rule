@@ -25,6 +25,8 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 const WORDS = 'PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIAL|APIKEY|API_KEY|_KEY|_PASS|PRIVATE_KEY|ACCESS_KEY';
 // 值的第一個字元：不是空白、引號、$、反引號、左括號（那些代表沒有值，或值來自變數 / 指令）
 const LITERAL = `['"]?[^\\s'"$\`(]`;
+// 開關值不是機密：EXPECT_NO_SECRET=1、REQUIRE_TOKEN=true（v2.2.0 開發時實測誤擋）。值後面要結束，1abc、1"abc" 照擋
+const FLAG_VALUE = `(?:[01]|true|false|"(?:[01]|true|false)"|'(?:[01]|true|false)')`;
 
 // 格式明確的金鑰。要和 scripts/check-staged-secrets.mjs 的 PATTERNS 一致（兩支各自獨立執行，不互相 import）
 const KEY_FORMATS = [
@@ -72,11 +74,11 @@ const ownNotSecret = new Set(projectRules('notSecret').map((r) => String(r?.name
 
 // 機密型環境變數。bash：NAME=value（= 後面緊接值；`NAME= cmd` 是空值，不算）；PowerShell：$env:NAME = value（不分大小寫）
 const ASSIGNMENTS = [
-  new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=${LITERAL}`, 'g'),
+  new RegExp(`(?:^|[\\s;&|(])([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)=(?!${FLAG_VALUE}(?:[\\s;&|)]|$))${LITERAL}`, 'g'),
   // [型別]::成員 是靜態呼叫（例：[System.IO.File]::ReadAllText(檔案)），值不在命令列上；2.1.332 實測原本 2/2 誤擋
   // 從別的地方讀值的 cmdlet（Get-Content 檔案，不加括號）也一樣（v1.19.0 評估 1 次、2.1.332 實測 2/2 誤擋）；
   // 只放行這幾個：其他不加引號的字 PowerShell 會當成指令執行，但那個字本身仍寫在命令列上
-  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*(?!\\[[\\w.]+\\]::)(?!(?:Get-Content|gc|cat|type|Get-Secret|Read-Host|Import-Clixml)(?=\\s|;|$))${LITERAL}`, 'gi'),
+  new RegExp(`\\$env:([A-Z0-9_]*(?:${WORDS})[A-Z0-9_]*)\\s*=\\s*(?!\\[[\\w.]+\\]::)(?!(?:Get-Content|gc|cat|type|Get-Secret|Read-Host|Import-Clixml)(?=\\s|;|$))(?!${FLAG_VALUE}[^\\S\\n]*(?:[\\n;|]|$))${LITERAL}`, 'gi'),
 ];
 const assignsSecret = (cmd) => ASSIGNMENTS.some((re) => [...cmd.matchAll(re)].some((m) => !NOT_SECRET.test(m[1]) && !ownNotSecret.has(m[1].toUpperCase())));
 

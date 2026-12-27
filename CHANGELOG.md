@@ -12,11 +12,23 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Fixed
+
+- **git 選項的縮寫也會詢問**（PR #68 獨立審查找到，2026-12-27 用真的 git 重現）：git 的長選項只寫開頭也有效，`git commit --no-verif` 一樣跳過 pre-commit 的機密掃描，但 guard hook 只認得完整的 `--no-verify`；信任模式 L2 以上、全自動、Claude Code 的 auto / acceptEdits 與 Cursor 的嚴謹模式會直接執行。現在 commit 的 `--no-verify`、`--amend`，push 的 `--no-verify`、`--force-with-lease`、`--delete`、`--mirror`、`--all`、`--tags`、`--prune`，縮寫都跟完整寫法一樣處理
+- **開關值不再被當成機密擋下**：`EXPECT_NO_SECRET=1 npm test` 因為變數名稱含 `SECRET` 被拒絕。值剛好是 `0`、`1`、`true`、`false` 時放行，`DB_PASSWORD=1abc` 照樣擋
+- **查指令位置不再被當成執行 npx**：`which node npx claude`、`command -v npx` 只查位置、不下載也不執行，原本會詢問（Cursor 擋下）；同一行真的執行 npx 的部分照樣檢查
+
+### Docs
+
+- README 加上系統架構圖（PR #69），並註明 `overnight.mjs` 只支援 Claude Code
+- README 的 `strict` 說明寫清楚 Cursor 的差別：一般的 `git commit` 不會先問，危險操作是擋下、不是詢問
+- 更正下方 2.2.0 關於 `rd` / `del` 的說明：原本寫得太廣，實際只有少數跨行寫法從詢問變成放行
+
 ## [2.2.0] - 2026-12-24
 
 ### Fixed
 
-- **超長的 `rd` / `del` 與 `git -c … commit` 指令不再讓 guard hook 變慢**：兩條規則的比對時間隨指令長度平方成長，指令夠長會超過 hook 的 5 秒限制（逾時等於沒有防護）；改成只從第一個指令名稱往後比對。指令名稱在行尾、`/s` 等選項在後面幾行時，以前會誤擋，現在放行（後面那行是另一個指令），其他判斷不變
+- **超長的 `rd` / `del` 與 `git -c … commit` 指令不再讓 guard hook 變慢**：兩條規則的比對時間隨指令長度平方成長，指令夠長會超過 hook 的 5 秒限制（逾時等於沒有防護）；改成只從第一個指令名稱往後比對。只有一種判斷改變：指令名稱後面只剩空白或空行、`/s` 在更後面的行時（例：`rd` 後面空一行，再下一行才有 `/s`），以前會誤擋，現在放行；其他跨行寫法（例：`rd` 的下一行就是 `/s`）仍然會詢問
 
 - **信任模式 L2 以上與全自動：同一行有好幾段指令時，可能不經詢問就推到 main**（2026-12-23 開發全開指令時由獨立審查找到）：guard hook 只看第一個 `git push`，沒寫目的地時只看執行前的分支，所以 `git push origin feat/x && git push origin main`、`git checkout main && git merge feat/x && git push` 直接執行。現在每個 push 都看，push 之前換到 main 的也詢問（Cursor 擋下）；`git push origin 2>&1` 的重導向不再被當成目的地。main 有 branch protection 的專案原本就會被平台擋下
 
