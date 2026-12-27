@@ -12,6 +12,67 @@
 
 ---
 
+## 架構圖
+
+```mermaid
+flowchart TB
+    template["template/"]
+    install["install.mjs<br/>複製，不覆蓋既有檔案"]
+    evals["evals/<br/>量化評估：AI 沒犯錯的比例"]
+
+    template -- "最新的版本 tag" --> install
+    template -- "複製到沙盒" --> evals
+
+    subgraph project["你的專案"]
+        subgraph rules["規則層"]
+            source["CLAUDE.md + .claude/<br/>（單一真相來源）"]
+        end
+
+        subgraph syncing["同步層"]
+            sync["sync-cursor-rules.mjs"]
+            cursor[".cursor/rules/*.mdc<br/>（自動產生）"]
+            sync --> cursor
+        end
+
+        subgraph permissions["權限層"]
+            trust["trust.mjs<br/>（只有你能切換模式）"]
+            mode["trust.json<br/>strict / ladder / auto"]
+            settings["settings.json<br/>ask / deny (Claude Code)"]
+            trust --> mode
+        end
+
+        agent(["AI 助理<br/>Claude Code / Cursor"])
+
+        subgraph runtime["執行期層"]
+            todos["todos.md"]
+            overnight["overnight.mjs"]
+            hooks[".claude/hooks/<br/>工具執行前擋下或先詢問"]
+            precommit["git pre-commit<br/>機密掃描<br/>程式碼檢查<br/>防護自我檢查<br/>規則同步檢查<br/>AI 的 Code Review 紀錄"]
+            commitmsg["git commit-msg<br/>AI 署名、訊息格式"]
+            todos --> overnight
+            precommit --> commitmsg
+        end
+
+        commit(["commit 完成"])
+    end
+
+    install --> source
+    source --> sync
+    source -- "Claude Code 讀取" --> agent
+    cursor -- "Cursor 讀取" --> agent
+    overnight -- "一次一個任務" --> agent
+    agent -- "呼叫工具" --> hooks
+    agent -- "呼叫工具" --> settings
+    mode -- "決定放行多少" --> hooks
+    agent -- "git commit" --> precommit
+    commitmsg --> commit
+```
+
+- **規則層**：規則只在 `CLAUDE.md` 和 `.claude/` 修改，告訴 AI 該怎麼做、哪些事絕對不能做。
+- **權限層**：`settings.json` 列出哪些操作要先詢問、哪些一律拒絕。`trust.mjs` 切換信任模式，決定 AI 不用詢問就能做到哪裡。
+- **執行期層**：hook 在工具執行前檢查，git hooks 啟用後檢查每一次 commit，不分工具，人自己 commit 也一樣。`overnight.mjs` 在同樣的防護下逐一執行 `todos.md` 的任務。
+- **同步層**：`sync-cursor-rules.mjs` 從規則層產生 `.cursor/rules/`，讓 Claude Code 和 Cursor 遵守同一套規則。兩邊不一致時，pre-commit 會擋下 commit。
+
 ## 30 秒看懂
 
 - **問題**：AI 寫程式常重複犯代價高的錯（金額用浮點數、`rm -rf`、機密外洩），只靠 markdown 規則擋不住

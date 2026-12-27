@@ -12,6 +12,67 @@
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart TB
+    template["template/"]
+    install["install.mjs<br/>copies, never overwrites existing files"]
+    evals["evals/<br/>measures how often the AI avoids mistakes"]
+
+    template -- "newest version tag" --> install
+    template -- "sandbox copies" --> evals
+
+    subgraph project["Your project"]
+        subgraph rules["Rules layer"]
+            source["CLAUDE.md + .claude/<br/>(single source of truth)"]
+        end
+
+        subgraph syncing["Sync layer"]
+            sync["sync-cursor-rules.mjs"]
+            cursor[".cursor/rules/*.mdc<br/>(generated)"]
+            sync --> cursor
+        end
+
+        subgraph permissions["Permission layer"]
+            trust["trust.mjs<br/>(only you switch modes)"]
+            mode["trust.json<br/>strict / ladder / auto"]
+            settings["settings.json<br/>ask / deny (Claude Code)"]
+            trust --> mode
+        end
+
+        agent(["AI agent<br/>Claude Code / Cursor"])
+
+        subgraph runtime["Runtime layer"]
+            todos["todos.md"]
+            overnight["overnight.mjs"]
+            hooks[".claude/hooks/<br/>block or ask before a tool runs"]
+            precommit["git pre-commit<br/>secret scan<br/>code checks<br/>guardrail self-check<br/>rule sync check<br/>AI code review record"]
+            commitmsg["git commit-msg<br/>AI attribution, message format"]
+            todos --> overnight
+            precommit --> commitmsg
+        end
+
+        commit(["Commit accepted"])
+    end
+
+    install --> source
+    source --> sync
+    source -- "Claude Code reads" --> agent
+    cursor -- "Cursor reads" --> agent
+    overnight -- "one task at a time" --> agent
+    agent -- "tool call" --> hooks
+    agent -- "tool call" --> settings
+    mode -- "how much to let through" --> hooks
+    agent -- "git commit" --> precommit
+    commitmsg --> commit
+```
+
+- **Rules layer:** `CLAUDE.md` and `.claude/` are the only place rules are edited. They tell the AI what to do and what never to do.
+- **Permission layer:** `settings.json` lists what must ask first and what is always denied. `trust.mjs` switches the trust mode, which decides how much the agent may do without asking.
+- **Runtime layer:** hooks check tool calls before they run, and the git hooks, once enabled, check every commit, whichever tool or person makes it. `overnight.mjs` works through `todos.md` under the same guardrails.
+- **Sync layer:** `sync-cursor-rules.mjs` generates `.cursor/rules/` from the rules layer, so Claude Code and Cursor follow the same rules. Pre-commit blocks the commit if the two differ.
+
 ## In 30 Seconds
 
 - **Problem:** AI coding assistants repeat costly mistakes (float money, `rm -rf`, leaked secrets), and markdown rules alone don't stop them.
