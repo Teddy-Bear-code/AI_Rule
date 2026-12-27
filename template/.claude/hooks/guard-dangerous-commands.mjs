@@ -42,6 +42,10 @@ const PROTECTED = String.raw`(scripts[\\/]git-hooks[\\/]|\.githooks[\\/]|scripts
 // git 與子指令之間可能有 -C <dir>、-c key=value
 const GIT = String.raw`\bgit\s+(?:-[cC]\s+\S+\s+)*`;
 const git = (sub) => new RegExp(GIT + sub, 'i');
+// git 的長選項可以只寫開頭，不跟別的選項混淆就有效：git commit --no-verif 一樣跳過 hooks（PR #68 審查找到，2026-12-27 用真的 git 重現）。
+// min 是 git 接受的最短寫法；longOption('amend', 2) → --am(e(n(d)?)?)?
+const longOption = (name, min) => `--${name.slice(0, min)}${[...name.slice(min)].reduceRight((rest, c) => `(${c}${rest})?`, '')}`;
+const NO_VERIFY = longOption('no-verify', 7);
 
 // 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
 // 為什麼：直接寫 START[^;|&\n]*REST 時，指令裡每出現一次 START 都會往後掃到段尾，超長指令變成平方時間
@@ -168,13 +172,13 @@ function openDelete(segment, cwd, all) {
 
 const SHELL_RULES = [
   // 跳過 git hooks 或改寫歷史的 commit：任何模式都詢問
-  { re: git(String.raw`commit\b[^;|&\n]*\s(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --no-verify（跳過 git hooks） / skips git hooks' },
-  { re: git(String.raw`commit\b[^;|&\n]*\s--amend(?=[\s;|&)]|$)`), reason: 'git commit --amend（改寫歷史） / rewrites history', open: always },
+  { re: git(String.raw`commit\b[^;|&\n]*\s(${NO_VERIFY}|-[a-zA-Z]*n[a-zA-Z]*)(?=[\s;|&)]|$)`), reason: 'git commit --no-verify（跳過 git hooks） / skips git hooks' },
+  { re: git(String.raw`commit\b[^;|&\n]*\s${longOption('amend', 2)}(?=[\s;|&)]|$)`), reason: 'git commit --amend（改寫歷史） / rewrites history', open: always },
   { re: /\bgit\s+(?=(?:-C\s+\S+\s+)*-c\s)(?:-[cC]\s+\S+\s+)*commit\b/, reason: 'git -c <設定> commit（可能關掉 git hooks） / may disable git hooks' },
   { re: git(String.raw`commit\b`), reason: 'git commit（FORBIDDEN #1：使用者明確要求才可以 commit） / only when the user explicitly asks', relax: 'commit', open: always },
   // 蓋掉或刪除遠端、跳過 hooks、一次推全部：任何模式都詢問（要放在一般 push 前面）
   {
-    re: git(String.raw`push\b[^;|&\n]*\s(--force(-with-lease|-if-includes)?(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|--delete|-d|--mirror|--all|--tags|--prune|--no-verify|[+:]\S+)(?=[\s;|&)]|$)`),
+    re: git(String.raw`push\b[^;|&\n]*\s((--force|${longOption('force-with-lease', 7)}|${longOption('force-if-includes', 7)})(=\S*)?|-[a-zA-Z]*f[a-zA-Z]*|${longOption('delete', 2)}|-d|${longOption('mirror', 1)}|${longOption('all', 2)}|${longOption('tags', 2)}|${longOption('prune', 3)}|${NO_VERIFY}|[+:]\S+)(?=[\s;|&)]|$)`),
     reason: 'git push --force / --delete / --no-verify / --tags（蓋掉或刪除遠端、跳過檢查、觸發發佈） / overwrites or deletes remote work, skips checks or triggers releases',
     open: openPush,
   },
@@ -328,7 +332,7 @@ const OPEN_RULES = [
     ),
     reason: '部署、還原資料庫或建立要付費的資源 / deploys or creates billable resources',
   },
-  { re: new RegExp(segment(GIT + String.raw`(merge|rebase|pull|am|cherry-pick)\b`, String.raw`[^;|&\n]*\s--no-verify(?![\w-])`), 'i'), reason: '跳過 git hooks / skips git hooks' },
+  { re: new RegExp(segment(GIT + String.raw`(merge|rebase|pull|am|cherry-pick)\b`, String.raw`[^;|&\n]*\s${NO_VERIFY}(?![\w-])`), 'i'), reason: '跳過 git hooks / skips git hooks' },
   { re: new RegExp(segment(GIT + String.raw`worktree\s+remove\b`, String.raw`[^;|&\n]*\s(-f|--force)(?![\w-])`), 'i'), reason: 'git worktree remove --force（會丟失沒 commit 的修改） / loses uncommitted changes' },
   { re: /\beas(-cli)?\s+build(?![:\w-])/i, reason: 'EAS build（消耗建置額度） / uses EAS build quota' },
 ];
@@ -518,10 +522,13 @@ function installedLocally(dir, name) {
   }
 }
 
+// 只查指令在哪裡，不會執行：which node npx、command -v npx claude。只拿掉一般的字，引號、$( )、反引號裡的 npx 照樣檢查
+const LOOKUP = /(^|[;|&\n(])[^\S\n]*(?:which|where(?:\.exe)?|whereis|type|command\s+-[vV]|get-command|gcm)(?:[^\S\n]+[\w.@/-]+)+/gi;
+
 /** npx / bunx / npm exec 執行專案沒裝的套件（會直接下載並執行）；已安裝的（npx tsc）不問 */
 function runsUninstalledPackage(cmd, cwd) {
   const dirs = [cwd, ...[...cmd.matchAll(/\bcd\s+["']?([^\s"';|&]+)/g)].map((m) => path.resolve(cwd, m[1]))];
-  for (const m of cmd.matchAll(/(?:^|[\s;|&(])(?:npx|bunx|npm\s+exec)\s+([^;|&\n]*)/gi)) {
+  for (const m of cmd.replace(LOOKUP, '$1').matchAll(/(?:^|[\s;|&(])(?:npx|bunx|npm\s+exec)\s+([^;|&\n]*)/gi)) {
     const args = m[1].trim().split(/\s+/).filter(Boolean);
     if (args.some((a) => a === '--no-install' || a === '--no')) continue; // 不會下載
     const explicit = args.findIndex((a) => a === '-p' || a === '--package');

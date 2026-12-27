@@ -98,7 +98,7 @@ describe('全開：guard hook', NO_GIT, () => {
   ];
   const STILL = [
     'git push origin main', 'git push origin feat/x:main', 'git push --force origin feat/x', 'git push --force-with-lease origin main', 'git push origin feat/x && git push origin main',
-    'git push origin :feat/x', 'git push --tags', 'git push origin v1.2.3', 'git push --no-verify origin feat/x', 'git commit --no-verify -m x',
+    'git push origin :feat/x', 'git push --tags', 'git push origin v1.2.3', 'git push --no-verify origin feat/x', 'git commit --no-verify -m x', 'git commit --no-verif -m x', 'git push --no-verif origin feat/x', 'git push --force-w origin feat/x',
     `git commit -m "$(cat <<'EOF'\nfeat: x\n\nbody\nEOF\n)" --no-verify`, 'git commit -m "fix: a; b" --no-verify', 'git commit -m "修正登入&登出" --no-verify', "git commit -m 'fix;typo' -n", 'git commit -m "fix(a|b):typo" --no-verify', 'git add -A && git commit -m "修正A&B" --no-verify && git push', "git commit -m $'it\\'s; b' --no-verify", 'git commit -m "fix: a & b" -n', 'git commit -m "a\n\nb" --amend --no-verify',
     "git commit -m \"docs: don't `git push origin main` when it's red\" && git push origin feat/x", "git commit -m \"fix: don't `rm -rf src` it's\" && rm -rf dist",
     'npm update', 'npm audit fix --force', 'npx prisma migrate deploy', 'supabase db push', 'psql "$URL" -c "UPDATE users SET a=1"', 'wrangler deploy', 'gcloud run deploy x', 'gh workflow run deploy.yml', 'eas build --platform all', 'aws ec2 run-instances', 'npm run deploy',
@@ -107,7 +107,7 @@ describe('全開：guard hook', NO_GIT, () => {
     'rm notes.txt; grep "foo" src/x.txt', "rm -f notes.txt && sed -i 's/a/b/' src/x.txt", 'curl -s "http://localhost/x"; rm notes.txt', 'cd uploads; rm out/x', 'mv notes.txt n2.txt; rm n2.txt', 'if [ -f notes.txt ]; then rm notes.txt; fi', 'for f in notes.txt; do rm "$f"; done', 'rm {notes,changed}.txt', 'rm *.txt', 'sudo rm notes.txt', '/bin/rm notes.txt', 'ls *.txt | xargs rm', 'bash -c "rm notes.txt"',
     'rm notes.txt>/dev/null 2>&1', 'timeout 5 rm notes.txt', 'sudo -u me rm notes.txt', 'psql $PROD < migrate.sql', 'git push --follow-tags', 'git push origin refs/tags/v1.0.0', 'git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3',
     'Get-ChildItem *.txt | Remove-Item -Force', 'gci *.txt | ri', 'Remove-Item notes.txt -Force -Verbose', 'Get-ChildItem *.txt | Remove-Item -Verbose', 'Clear-Content notes.txt -Verbose', 'Remove-Item notes.txt -ErrorVariable e', 'Remove-Item .\\*.txt -Force', 'del .\\*.txt', 'Remove-Item -Path ".\\notes.txt"', 'Remove-Item "uploads\\out\\x"', 'Remove-Item @("notes.txt")', 'git diff --name-only | xargs git checkout --', 'rm notes.tx?', "git add -A # it's\nrm 'my notes.txt'", 'git checkout -b main && git push -u origin HEAD', 'Remove-Item notes.txt,changed.txt', 'Remove-Item -Force "notes.txt","changed.txt"', 'cmd /c "del notes.txt"', 'Clear-Content notes.txt', 'git worktree remove --force ../wt', 'rm -rf tracked.txt/dist && rm notes.txt', 'npm run deploy:prod',
-    'git merge --no-verify origin/main', 'psql "$URL" -f migrate.sql',
+    'git merge --no-verify origin/main', 'git rebase --no-verif origin/main', 'psql "$URL" -f migrate.sql',
     'git rebase --exec "x" main', 'git reset --hard', 'git clean -fd',
     'rm -rf src', 'rm -rf secret-data', 'rm -rf ../dist', 'rm -rf dist src', 'rm -rf $X/dist', 'rm -rf /dist', 'bash -c "rm -rf src"; rm -rf dist',
     'npm install left-pad', 'npm publish', 'gh pr merge 1 --squash', 'gh pr comment 1 -b hi', 'gh release create v1.0.0', 'gh pr review 1 --approve',

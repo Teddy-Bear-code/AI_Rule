@@ -45,7 +45,7 @@ flowchart TB
 
         subgraph runtime["Runtime layer"]
             todos["todos.md"]
-            overnight["overnight.mjs"]
+            overnight["overnight.mjs<br/>(Claude Code only)"]
             hooks[".claude/hooks/<br/>block or ask before a tool runs"]
             precommit["git pre-commit<br/>secret scan<br/>code checks<br/>guardrail self-check<br/>rule sync check<br/>AI code review record"]
             commitmsg["git commit-msg<br/>AI attribution, message format"]
@@ -70,7 +70,7 @@ flowchart TB
 
 - **Rules layer:** `CLAUDE.md` and `.claude/` are the only place rules are edited. They tell the AI what to do and what never to do.
 - **Permission layer:** `settings.json` lists what must ask first and what is always denied. `trust.mjs` switches the trust mode, which decides how much the agent may do without asking.
-- **Runtime layer:** hooks check tool calls before they run, and the git hooks, once enabled, check every commit, whichever tool or person makes it. `overnight.mjs` works through `todos.md` under the same guardrails.
+- **Runtime layer:** hooks check tool calls before they run, and the git hooks, once enabled, check every commit, whichever tool or person makes it. `overnight.mjs` works through `todos.md` under the same guardrails; it supports Claude Code only, not Cursor yet.
 - **Sync layer:** `sync-cursor-rules.mjs` generates `.cursor/rules/` from the rules layer, so Claude Code and Cursor follow the same rules. Pre-commit blocks the commit if the two differ.
 
 ## In 30 Seconds
@@ -133,7 +133,7 @@ Details for some of the rows:
 
 - **AI Guardrails:** `PreToolUse` hooks block recognizable secrets typed into shell commands (key formats, common password flags) and require confirmation for dangerous operations across **Bash, PowerShell, and MCP tools** (git commit/push, history rewriting, recursive deletes, package installs, destructive SQL, common cloud / cluster deletes). A `SessionStart` hook warns the AI when the branch is behind the remote, and also reminds when the git hooks aren't enabled or `checkCommand` isn't set.
 - **Trust Ladder:** following Poteto (author of [pstack](https://github.com/cursor/plugins/tree/main/pstack)), the agent moves step by step to verifying its own work, committing itself, and auto-merging low-risk PRs. One-way doors are deploys, deleting data, force push, messages to others and package installs. Only you switch modes: `node scripts/trust.mjs`; the L3 auto-merge supports GitHub and GitLab ([details](i18n/en/.claude/docs/shared/trust-ladder.md)).
-- **Overnight runs:** after Poteto's noodle, run `node scripts/overnight.mjs --until 07:00`. One worktree per task; the script runs the checks itself and an independent reviewer reviews, then it keeps a branch, opens a PR or merges depending on the trust mode; blocked one-way doors are recorded automatically ([details](i18n/en/.claude/docs/shared/overnight.md)).
+- **Overnight runs:** after Poteto's noodle, run `node scripts/overnight.mjs --until 07:00`. One worktree per task; the script runs the checks itself and an independent reviewer reviews, then it keeps a branch, opens a PR or merges depending on the trust mode; blocked one-way doors are recorded automatically. Claude Code only, not Cursor yet ([details](i18n/en/.claude/docs/shared/overnight.md)).
 - **Installer:** `--update` only replaces files you never changed, and conflicts wait for you; `--diff` shows how far a project has drifted; versions are tracked in [CHANGELOG.md](CHANGELOG.md).
 - **Tested & Measured:** AI avoided the mistake in **51% → 83% → 97%** of runs (no rules → text rules → text rules + guardrails; see [what this does and doesn't show](#evaluation-do-the-rules-actually-help)).
 
@@ -322,7 +322,7 @@ What each layer-3 hook stops:
 
 ### Trust ladder: letting go one step at a time
 
-The default is `strict` (same as before: everything asks first). Once verification is in place, you decide how much to let go:
+The default is `strict`: in Claude Code, commits, pushes and dangerous operations all ask first. Cursor differs: a plain `git commit` runs without asking, and dangerous operations are blocked instead of asked ([details](#known-limitations)). Once verification is in place, you decide how much to let go:
 
 | Mode | Allowed without asking | To enter |
 |---|---|---|

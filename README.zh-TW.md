@@ -45,7 +45,7 @@ flowchart TB
 
         subgraph runtime["執行期層"]
             todos["todos.md"]
-            overnight["overnight.mjs"]
+            overnight["overnight.mjs<br/>（只支援 Claude Code）"]
             hooks[".claude/hooks/<br/>工具執行前擋下或先詢問"]
             precommit["git pre-commit<br/>機密掃描<br/>程式碼檢查<br/>防護自我檢查<br/>規則同步檢查<br/>AI 的 Code Review 紀錄"]
             commitmsg["git commit-msg<br/>AI 署名、訊息格式"]
@@ -70,7 +70,7 @@ flowchart TB
 
 - **規則層**：規則只在 `CLAUDE.md` 和 `.claude/` 修改，告訴 AI 該怎麼做、哪些事絕對不能做。
 - **權限層**：`settings.json` 列出哪些操作要先詢問、哪些一律拒絕。`trust.mjs` 切換信任模式，決定 AI 不用詢問就能做到哪裡。
-- **執行期層**：hook 在工具執行前檢查，git hooks 啟用後檢查每一次 commit，不分工具，人自己 commit 也一樣。`overnight.mjs` 在同樣的防護下逐一執行 `todos.md` 的任務。
+- **執行期層**：hook 在工具執行前檢查，git hooks 啟用後檢查每一次 commit，不分工具，人自己 commit 也一樣。`overnight.mjs` 在同樣的防護下逐一執行 `todos.md` 的任務，只支援 Claude Code，Cursor 還不行。
 - **同步層**：`sync-cursor-rules.mjs` 從規則層產生 `.cursor/rules/`，讓 Claude Code 和 Cursor 遵守同一套規則。兩邊不一致時，pre-commit 會擋下 commit。
 
 ## 30 秒看懂
@@ -133,7 +133,7 @@ AI 寫程式很快，但在正式專案裡常重複犯同樣的錯：
 
 - **AI Guardrails**：`PreToolUse` hook 擋下寫進命令列、認得出來的機密（金鑰格式、常見密碼參數），並讓危險操作先詢問，涵蓋 **Bash、PowerShell、MCP 工具**（git commit / push、改寫歷史、遞迴刪除、安裝套件、破壞型 SQL、常見的雲端 / 叢集刪除）。`SessionStart` hook 在分支落後遠端時提醒 AI，沒啟用 git hooks、沒設定 `checkCommand` 時也會提醒
 - **信任階梯**：參考 [pstack](https://github.com/cursor/plugins/tree/main/pstack) 作者 Poteto 的做法，agent 依序做到自己驗證、自己 commit、低風險 PR 自動 merge。one-way door 包括 deploy、刪資料、force push、對外發訊息、裝套件。只有你能切換：`node scripts/trust.mjs`；L3 的自動 merge 支援 GitHub 與 GitLab（[說明](template/.claude/docs/shared/trust-ladder.md)）
-- **整夜執行**：參考 Poteto 的 noodle，執行 `node scripts/overnight.mjs --until 07:00`。每個任務一個 worktree，腳本自己跑檢查、獨立 reviewer 審查，依信任模式留分支、開 PR 或合併；擋下的 one-way door 自動記下來（[說明](template/.claude/docs/shared/overnight.md)）
+- **整夜執行**：參考 Poteto 的 noodle，執行 `node scripts/overnight.mjs --until 07:00`。每個任務一個 worktree，腳本自己跑檢查、獨立 reviewer 審查，依信任模式留分支、開 PR 或合併；擋下的 one-way door 自動記下來；只支援 Claude Code，Cursor 還不行（[說明](template/.claude/docs/shared/overnight.md)）
 - **安裝程式**：`--update` 只換掉你沒改過的檔案，衝突交給你處理；`--diff` 比較專案和範本差多少；版本紀錄在 [CHANGELOG.md](CHANGELOG.md)
 - **有測試、有數據**：AI 沒犯錯的比例 **51% → 83% → 97%**（無規則 → 文字規則 → 文字規則 + 防護機制；數字的[限制見下方](#量化評估規則真的有用嗎)）
 
@@ -322,7 +322,7 @@ flowchart LR
 
 ### 信任階梯：一階一階放手
 
-預設是 `strict`（跟以前一樣，什麼都先問）。驗證建好之後，由你決定要放手多少：
+預設是 `strict`：在 Claude Code 裡，commit、push 與危險操作都先問你。Cursor 不一樣：一般的 `git commit` 不會先問就執行，危險操作是直接擋下、不是詢問（[說明](#已知限制)）。驗證建好之後，由你決定要放手多少：
 
 | 模式 | 不用問就能做 | 進入條件 |
 |---|---|---|
