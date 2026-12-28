@@ -49,7 +49,7 @@ const git = (sub) => new RegExp(GIT + sub, 'i');
 const longOption = (name, min) => `--${name.slice(0, min)}${[...name.slice(min)].reduceRight((rest, c) => `(${c}${rest})?`, '')}`;
 const NO_VERIFY = longOption('no-verify', 7);
 const FORCE = longOption('force', 1);
-// checkout / switch 的 -f 可以跟別的短選項合在一起（-qf、-fb new）；-b、-c 後面接的是分支名稱（-bfix），不算（issue #73）；-- 後面的是檔名，也不算（在 $( ) 裡的 -- 例外）
+// checkout / switch 的 -f 可以跟別的短選項合在一起（-qf、-fb new）；-b、-c 後面接的是分支名稱（-bfix），不算（issue #73）；-- 後面的是檔名，也不算（在 $( )、反引號裡的 -- 例外）
 const SHORT_FORCE = String.raw`-[qldmpt\d]*f\S*`;
 
 // 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
@@ -212,7 +212,7 @@ const SHELL_RULES = [
     re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-(?=[a-zA-Z]*D)[a-zA-Z]+(?![\w-])|(?=[^;|&\n]*\s(?:-(?=[a-zA-Z]*d)[a-zA-Z]+|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-(?=[a-zA-Z]*f)[a-zA-Z]+|${longOption('force', 4)})(?![\w-]))`)),
     reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits',
   },
-  { re: git(String.raw`(checkout|switch)\s+((?:(?!(?<=\s)--\s(?![^;|&\n]*\)))[^;|&\n])*\s)?(${SHORT_FORCE}|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
+  { re: git(String.raw`(checkout|switch)\s+((?:(?!(?<=\s)--\s(?![^;|&\n]*[)\x60]))[^;|&\n])*\s)?(${SHORT_FORCE}|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
   { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exe?c?|-c)(?![\w-])/.test(segment) },
   { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
@@ -293,8 +293,9 @@ const SHELL_RULES = [
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
-    // git 2.46 起的子指令寫法是 git config unset（issue #73）；選項可以夾在中間（--unset --local、unset --file <檔案>），名稱可以加引號（issue #77）
-    re: git(String.raw`config\b[^;|&\n]*(\s(${longOption('unset-all', 5)}|unset)\s([^;|&\n]*\s)?["']?core\.hookspath\b|\bcore\.hookspath["']?\s+(?!\d?>|[|&;])\S)`),
+    // git 2.46 起的子指令寫法是 git config unset（issue #73）；選項可以夾在中間（--unset --local、unset --file <檔案>），名稱可以加引號（issue #77）。
+    // 引號要成對：grep "git config core.hooksPath" README.md 的結尾引號不是名稱的
+    re: git(String.raw`config\b[^;|&\n]*(\s(${longOption('unset-all', 5)}|unset)\s([^;|&\n]*\s)?["']?core\.hookspath\b|("core\.hookspath"|'core\.hookspath'|\bcore\.hookspath)\s+(?!\d?>|[|&;])\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
   ...protectedRules(PROTECTED),
@@ -853,7 +854,7 @@ function patchedFiles(patch) {
   const files = [];
   let updating = false;
   for (const line of patch.split(/\r?\n/)) {
-    const m = line.match(/^([ \t]*)\*\*\* (Add File|Delete File|Update File|Move to): (.+)$/);
+    const m = line.trimEnd().match(/^([ \t]*)\*\*\* (Add File|Delete File|Update File|Move to): (.+)$/);
     if (!m || (m[1] && updating)) continue;
     if (m[2] !== 'Move to') updating = m[2] === 'Update File';
     files.push(m[3].trim());
