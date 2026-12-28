@@ -814,7 +814,7 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'StrRe
 const OPEN_STATE_FILE = /(^|[\\/])trust-open\.json$/i;
 const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
 
-// Grok Build 2.0.25 的工具名稱（2026-12-28 在 Windows 實測，monitor、hashline_edit 與 MCP 的 <server>__<tool> 看它的原始碼）。
+// Grok Build 2.0.25 的工具名稱（2026-12-28 在 Windows 實測，含 MCP 的 <server>__<tool>；monitor、hashline_edit 看它的原始碼）。
 // 它沒有 cursor_version，tool_name 是自己的名稱；matcher 會換算 Claude Code 的名稱，所以 hook 有執行，但沒換算就全部認不出來、直接放行
 const GROK_TOOLS = { run_terminal_command: 'Shell', monitor: 'Shell', search_replace: 'Edit', hashline_edit: 'Edit', write: 'Write' };
 
