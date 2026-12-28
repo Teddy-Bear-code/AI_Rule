@@ -1119,6 +1119,7 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git config --unset "core.hooksPath"',
     'git config "core.hooksPath" /dev/null',
     'git checkout main -f -- a.ts',
+    'git checkout $(git rev-list -n 1 HEAD -- a.ts) -f',
     'git config --unset-a core.hooksPath',
     'git -C ../other branch -D x',
     'git stash drop',
@@ -1300,6 +1301,10 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     // -- 後面的是檔名（issue #77）
     'git checkout -- -file',
     'git checkout main -- -f',
+    // 只是查詢（PR #78 審查）
+    'git config --get "core.hooksPath" || true',
+    'git config --get core.hooksPath 2>/dev/null',
+    'git config core.hooksPath | cat',
     // 2026-12-17：只照 lockfile 安裝專案已有的相依（Cursor 不會停下來詢問，擋下的話雲端 agent 什麼檢查都跑不了）
     'npm ci',
     'pnpm install --frozen-lockfile',
@@ -1609,6 +1614,9 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       assert.equal(patch('*** Update File: docs/a.md', '@@', header, '-a', '+b'), 'allow');
       assert.equal(patch('*** Delete File: src/a.ts', header, '@@', '-a', '+b'), 'deny');
       assert.equal(patch(header, '@@', '-a', '+b'), 'deny');
+      // PR #78 審查：CRLF 的 patch Grok Build 一樣接受
+      for (const head of ['Update File', 'Add File', 'Delete File']) assert.equal(run('apply_patch', { patch: `*** Begin Patch\r\n*** ${head}: .claude/trust.json\r\n@@\r\n-a\r\n+b\r\n*** End Patch` }), 'deny', head);
+      assert.equal(run('apply_patch', { patch: '*** Begin Patch\r\n*** Update File: a.json\r\n*** Move to: .claude/trust.json\r\n@@\r\n-a\r\n+b\r\n*** End Patch' }), 'deny', '搬過去');
     });
 
     test('超過 128 KB 被截斷成字串的輸入：看不到內容就擋下，看得到路徑照常判斷（issue #77）', () => {

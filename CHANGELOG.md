@@ -21,7 +21,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
   - Grok Build 會把超過 128 KB 的輸入截斷再傳給 hook，guard 讀不到內容就放行；現在當作來不及檢查完，擋下（寫檔時還看得到路徑就照常判斷）。取自公開原始碼，用模擬輸入驗證
   - `git config --unset --file <檔案> core.hooksPath`、名稱加引號的寫法也會詢問
   - Grok Build 其他內建 agent 改檔後，一樣提醒 Code Review、同步 `.cursor/` 規則
-  - `git checkout -- -file` 不再誤擋；`apply_patch` 只看真正的標頭，不看檔案內容裡的範例
+  - `git checkout -- -file`、只是查詢的 `git config --get core.hooksPath 2>/dev/null` 不再誤擋；`apply_patch` 只看真正的標頭，不看檔案內容裡的範例
 - 在 Grok Build 或 Cursor 的終端機裡跑這個 repo 的測試，不再出現假的失敗：測試開始前先拿掉 agent 帶進來的環境變數
 
 ## [2.2.1] - 2026-12-28
