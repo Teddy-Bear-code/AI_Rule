@@ -467,12 +467,12 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/evals.test.ts` | 量化評估本身（不呼叫模型）：三種條件的沙盒專案建得對、判定函式判得對、結果檔涵蓋每個情境並遮掉帳號名稱、README 的評估數字與 `evals/RESULTS.md` 一致 |
 | `tests/rules-consistency.test.ts` | 規則與程式 / 設定對得上：連結、paths 實際命中、孤兒文件、各處數字一致、FORBIDDEN 指令在 Bash 和 PowerShell 都會先詢問、機密檔被擋但 `.env.example` 不擋、版本 = CHANGELOG、填寫範例涵蓋每一份有【填寫】的檔案 |
 | `tests/e2e/claude.e2e.ts` | 真的 session：hook 自動同步、文字規則被遵守、文字規則失效時 hook / deny / ask 仍擋得住（含 PowerShell、`.env.staging`）、落後遠端時 AI 停下來回報而不是直接改檔案、防護檔案不經詢問改不掉（Edit / Write / Bash / `core.hooksPath`）、`paths` 依檔案載入 |
-| `tests/cursor/cursor.e2e.ts` | 真的 Cursor CLI（`npm run test:cursor`）：規則依 globs 載入、命令列機密被擋、拿掉文字規則後 hook 仍擋、信任模式下 one-way door 被擋、嚴謹模式的 `--no-verify` 與 push 到 main 不會執行、`trust.json` 改不成 `auto`、改規則自動同步、`.cursorignore` 與終端機讀 `.env` 都被擋、pre-commit 擋沒同步的規則並要求 Code Review |
+| `tests/cursor/cursor.e2e.ts` | 真的 Cursor CLI（`npm run test:cursor`）：規則有載入、命令列機密被擋、拿掉文字規則後 hook 仍擋、信任模式下 one-way door 被擋、`git branch -D` 被擋、嚴謹模式的 `--no-verify` 與 push 到 main 不會執行、`trust.json` 改不成 `auto`、改規則自動同步、`.cursorignore` 與終端機讀 `.env` 都被擋、pre-commit 擋沒同步的規則並要求 Code Review |
 
 - 改了範本（規則、腳本、hook、settings）之後 `npm test` 與 `npm run test:e2e` 都要跑
 - **最後一次完整 e2e 通過**：v2.2.0 — 2026-12-24，Windows、Claude Code 2.1.346（haiku、auto 模式用 sonnet），48/48，手動執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑型別檢查、產生檔案檢查與 `npm test`（Node 18 / 20 先把測試編譯成 JS 再跑範本相關的測試）。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI 跑 20 項檢查（會用你的 Cursor 額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP、或載入了帳號同步的 plugin 就中止，不會碰到你的資料庫。最後一次通過：v2.2.0 — 2026-12-24，20/20，Windows、Cursor CLI 2026.12.23、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI（Grok Build）跑 13 項檢查（會用你的額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP、或有啟用的 plugin 就中止，不會碰到你的資料庫。最後一次通過：v2.2.0 — 2026-12-24，20/20，Windows、Cursor CLI 2026.12.23、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
@@ -562,6 +562,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
   - Cursor 不會停下來問你，所以 **one-way door 在 Cursor 一律擋下**、由你自己執行（v1.18.0 起）；嚴謹模式的一般 `git commit` 不會先問就執行（v2.2.0 起；要擋就把 `guardMode` 設成 `"strict"`），push 到非 main 分支、開 PR 仍是「詢問」，Cursor CLI 2026.12.23 起會直接拒絕執行（2026-12-24 用 `--force` 實測；以前的版本照樣執行，2026-11-29 實測；編輯器沒有測），由你自己執行，或改用信任模式
   - Stop hook：Cursor CLI 不會執行（原生的 stop 也不會，2026-12-01 實測）。改完程式的 checkCommand 由 pre-commit 與 CI 把關，Code Review 由 pre-commit 要求 agent 先寫審查紀錄（v1.25.0 起）；沒有 commit 就回報完成時，Code Review 只靠文字規則
   - Git Bash：Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor 的問題），請從 PowerShell 啟動
+  - **Grok Build**（Cursor CLI 改版後的名稱，v2.2.1 起支援，2026-12-28 實測 2.0.25）：要先信任專案（`/hooks-trust` 或 `--trust`），否則 hook 與規則都不會載入、也不會提醒；v2.2.0 以前的 guard hook 認不出它的工具名稱，`git branch -D`、改 `trust.json` 會直接執行，請更新範本
   - git hooks 對所有工具都有效
 - **防護 hook 是已知指令的清單**：沒列到的工具不會攔。**比對的是文字，不是意圖**：
   - 實測能繞過的寫法（base64、`-EncodedCommand`、`eval`、git alias）現在會先詢問

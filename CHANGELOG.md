@@ -14,6 +14,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ### Fixed
 
+- **新版 Cursor CLI（Grok Build）的危險指令不再直接執行**（2026-12-28 在 Windows 用 2.0.25 實測找到）：Cursor CLI 改版成 Grok Build 後，工具名稱與傳給 hook 的欄位都不同，guard hook 有執行但認不出來。全自動（`--always-approve`）時 `git branch -D`、`git push`、改 `trust.json`、改 `settings.json` 都直接成功。現在換算後比照 Cursor：one-way door 擋下，放寬多少由信任模式決定
+  - 沒有 `mcp__` 開頭的 MCP 工具（`<server>__<tool>`）與會執行指令的 `monitor` 也檢查，`settings.json` 的 matcher 一起更新；`require-dev-proc` 認得它的背景執行參數；Stop 時的 Code Review 提醒讀得到它的回覆（原本有附審查也會被要求重做）
+  - 使用前要先信任專案（`/hooks-trust` 或 `--trust`），否則 hook 與規則都不會載入，見 AGENTS.md「Cursor 的防護範圍」
 - **`git commit` 與 `git push` 危險選項的縮寫也會詢問**（PR #68 獨立審查找到，2026-12-27 用真的 git 重現）：git 的長選項只寫開頭也有效，`git commit --no-verif` 一樣跳過 pre-commit 的機密掃描，但 guard hook 只認得完整的 `--no-verify`；信任模式 L2 以上、全自動、Claude Code 的 auto / acceptEdits 與 Cursor 的嚴謹模式會直接執行。現在 commit 的 `--no-verify`、`--amend`，push 的 `--no-verify`、`--force-with-lease`、`--delete`、`--mirror`、`--all`、`--tags`、`--prune`，縮寫都跟完整寫法一樣處理
 - **其他 git 指令的縮寫、`git push --branches` 也會詢問**（[issue #71](https://github.com/Teddy-Bear-code/AI_Rule/issues/71)，2026-12-27 用真的 git 2.43 重現）：`git reset --har`、`git checkout --forc`、`git switch --disc`、`git branch --del --forc` 跟完整寫法效果相同，但 guard hook 認不出來，會直接執行；`git push --branches` 跟 `--all` 一樣推全部分支，信任模式 L2 以上不會詢問
   - 一起補上同一類的寫法：`git branch -d -f`、`-df`（等於 `-D`）、`git config --unset-a core.hooksPath`，以及全開時的 `git worktree remove --forc`、`git rebase --exe`、`git rm --forc`
@@ -26,6 +29,7 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 - README 加上系統架構圖（PR #69），並註明 `overnight.mjs` 只支援 Claude Code
 - README 的 `strict` 說明寫清楚 Cursor 的差別：一般的 `git commit` 不會先問，危險操作是擋下、不是詢問
 - 更正下方 2.2.0 關於 `rd` / `del` 的說明：原本寫得太廣，實際只有少數跨行寫法從詢問變成放行
+- `npm run test:cursor` 改測 Grok Build：舊的 Cursor CLI 已經裝不到；規則改成一開始全部載入，所以依 globs 附加的 9 項併成 1 項，另外加上 `git branch -D`，共 13 項
 
 ## [2.2.0] - 2026-12-24
 

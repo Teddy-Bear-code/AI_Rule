@@ -17,6 +17,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+                 
+
 // 文件不需要 Code Review（與 scripts/check-staged-code.mjs 的 DOCS 相同）
 const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 // 每個面向接受中英文說法；回覆提到至少 MIN_ASPECTS 個才算有審查
@@ -91,8 +93,8 @@ async function checkReview(input) {
   const file = stateFile(input.session_id);
   const edited = readEdited(file);
   if (!edited.length) return;
-  if (input.stop_hook_active) return clear(file);
-  const reply = String(input.last_assistant_message ?? '');
+  if (input.stop_hook_active ?? input.stopHookActive) return clear(file);
+  const reply = String(input.last_assistant_message ?? input.lastAssistantMessage ?? '');
   const reviewed = ASPECTS.filter((re) => re.test(reply)).length >= MIN_ASPECTS;
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const command = await checkCommand(root);

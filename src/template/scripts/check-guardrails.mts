@@ -30,6 +30,7 @@ interface HookOptions {
   permissionMode?: string;
   trust?: string;
   cursor?: boolean;
+  grok?: boolean;
   tool?: string;
   toolInput?: { file_path: string };
 }
@@ -102,16 +103,21 @@ function trustFile(mode: string, level = 1) {
 
 /**
  * 回傳 allow / ask / deny；hook 本身出錯回傳 { error }。
- * cursor：模擬 Cursor 的輸入（工具叫 Shell、沒有 permission_mode）；tool / toolInput：測寫檔工具
+ * cursor：模擬 Cursor 的輸入（工具叫 Shell、沒有 permission_mode）；grok：模擬 Grok Build（工具叫 run_terminal_command）；tool / toolInput：測寫檔工具
  */
-function hookRun(command: string, { permissionMode, trust = trustFile('strict'), cursor = false, open = false, tool, toolInput }: HookOptions = {}) {
-  const input = cursor
-    ? { tool_name: tool ?? 'Shell', tool_input: toolInput ?? { command }, cwd: ROOT, cursor_version: 'self-check' }
-    : { tool_name: tool ?? 'Bash', tool_input: toolInput ?? { command }, cwd: ROOT, permission_mode: permissionMode };
+function hookRun(command: string, { permissionMode, trust = trustFile('strict'), cursor = false, grok = false, open = false, tool, toolInput }: HookOptions = {}) {
+  const agent = grok
+    ? { tool_name: 'run_terminal_command', permission_mode: 'bypassPermissions' }
+    : cursor
+      ? { tool_name: 'Shell', cursor_version: 'self-check' }
+      : { tool_name: 'Bash', permission_mode: permissionMode };
+  const input = { ...agent, tool_name: tool ?? agent.tool_name, tool_input: toolInput ?? { command }, cwd: ROOT };
   // TRUST_OVERNIGHT_TASK 拿掉：整夜執行的任務裡 commit 時跑自我檢查，測試指令會被 guard 記成「擋下」（2026-11-30 實測 83 條）
   // 用 delete 不用解構：Expo 的 ESLint（expo/no-env-var-destructuring）不接受解構 process.env（2026-11-30 實測）
   const env: NodeJS.ProcessEnv = { ...process.env, TRUST_CONFIG: trust, TRUST_OPEN: open ? '1' : '' };
   delete env.TRUST_OVERNIGHT_TASK;
+  // Grok Build 的 Stop hook 會跑 checkCommand：不拿掉的話，模擬 Claude Code 的輸入也會被當成 Grok Build
+  delete env.GROK_HOOK_EVENT;
   return { input: JSON.stringify(input), env };
 }
 
@@ -317,6 +323,10 @@ async function checkTrustModes() {
     for (const command of ONE_WAY) {
       if (relaxed && level <= 2) add(`${name}（Claude Code）`, command, 'ask', { trust });
       if ((relaxed && level <= 2) || mode === 'strict') add(`${name}（Cursor）`, command, 'deny', { trust, cursor: true });
+    }
+    if (mode === 'strict' || mode === 'auto') {
+      add(`${name}（Grok Build）`, 'git reset --hard', 'deny', { trust, grok: true });
+      add(`${name}（Grok Build 寫檔工具）`, '', 'deny', { trust, grok: true, tool: 'search_replace', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });
     }
     add(`${name}（Cursor 寫檔工具）`, '', 'deny', { trust, cursor: true, tool: 'Write', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });
     for (const command of ['git commit -m x', 'git push origin feat/x']) add(`${name}（Claude Code）`, command, relaxed ? 'allow' : 'ask', { trust });

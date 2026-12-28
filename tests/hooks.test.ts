@@ -1547,6 +1547,38 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
     assert.equal(decide('Shell', { command: 'git status' }).json, null);
   });
 
+  // Grok Build 2.0.25（Cursor CLI 改版後的名稱）：工具名稱不同、沒有 cursor_version，2026-12-28 實測全部直接放行
+  describe('Grok Build：工具名稱與輸入不同，防護跟 Cursor 一樣', () => {
+    const run = (tool_name: string, tool_input: Record<string, unknown>, env: Record<string, string> = { GROK_HOOK_EVENT: 'pre_tool_use' }): string =>
+      runHook(GUARD_HOOK, { tool_name, tool_input, permission_mode: 'bypassPermissions' }, { env }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+
+    test('終端機（run_terminal_command、monitor）：危險指令擋下，一般指令放行', () => {
+      for (const tool of ['run_terminal_command', 'monitor']) {
+        for (const command of ['git branch -D x', 'git push --force origin main', 'git reset --hard', 'rm -rf dist', 'npm install lodash', 'git commit --no-verify -m x']) assert.equal(run(tool, { command }), 'deny', `${tool}: ${command}`);
+        assert.equal(run(tool, { command: 'git push origin main' }), 'ask', '嚴謹模式的 push 跟 Cursor 一樣回「詢問」，沒有人按同意就不會執行');
+        for (const command of ['git status', 'npm test', 'git commit -m x']) assert.equal(run(tool, { command }), 'allow', `${tool}: ${command}`);
+      }
+      assert.equal(run('run_terminal_command', { command: 'git reset --hard' }, { GROK_HOOK_EVENT: '' }), 'deny', '只靠工具名稱也認得');
+    });
+
+    test('寫檔工具：防護機制的檔案擋下，其他檔案放行', () => {
+      for (const tool of ['search_replace', 'write', 'hashline_edit']) {
+        for (const f of ['.claude/trust.json', '.claude/settings.json', 'C:\\p\\scripts\\check-review.mjs']) assert.equal(run(tool, { file_path: f }), 'deny', `${tool}: ${f}`);
+        assert.equal(run(tool, { file_path: 'src/a.ts' }), 'allow', tool);
+      }
+    });
+
+    test('MCP 工具沒有 mcp__ 開頭（<server>__<tool>）也照樣檢查', () => {
+      assert.equal(run('slack__send_message', {}), 'deny');
+      assert.equal(run('db__query', { sql: 'DROP TABLE users' }), 'deny');
+      assert.equal(run('slack__list_messages', {}), 'allow');
+    });
+
+    test('在 Grok Build 的終端機裡執行 Claude Code（只有 GROK_AGENT）→ 照 Claude Code 詢問', () => {
+      assert.equal(run('Bash', { command: 'git reset --hard' }, { GROK_AGENT: '1', GROK_HOOK_EVENT: '' }), 'ask');
+    });
+  });
+
   for (const tool of ['Bash', 'PowerShell']) {
     for (const command of ASK_SHELL) {
       test(`${tool} 詢問：${command}`, () => {
@@ -1938,6 +1970,15 @@ describe('require-code-review：改完程式、回報完成前要 Code Review', 
     assert.equal(c.stop().stdout.trim(), '', '放行後清掉紀錄');
   });
 
+  test('Grok Build 的 Stop 欄位是 camelCase → 一樣認得回覆與 stopHookActive', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop({ last_assistant_message: undefined, lastAssistantMessage: 'done' }).json?.decision, 'block');
+    assert.equal(c.stop({ last_assistant_message: undefined, lastAssistantMessage: REVIEW }).stdout.trim(), '');
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop({ last_assistant_message: undefined, stopHookActive: true }).stdout.trim(), '');
+  });
+
   test('只改文件 / 沒改檔案 → 不要求', (t) => {
     const c = ctx(t);
     assert.equal(c.stop().stdout.trim(), '');
@@ -2035,6 +2076,8 @@ describe('require-dev-proc：背景啟動 dev server 要用 dev-proc', () => {
     for (const c of ['npm run dev &', 'npm run dev > /tmp/dev.log 2>&1 &', 'node --watch server.mjs &', 'nohup pnpm dev:backend > log 2>&1 &', 'pnpm --filter backend dev &', 'npm start &', 'Start-Process npm -ArgumentList "run","dev"', '$p = Start-Process -FilePath "npm" -ArgumentList "run dev" -PassThru', 'npx nodemon app.js &', 'uvicorn main:app --reload &', 'npm run dev & sleep 3 && curl x', 'npm run dev 2>&1 & sleep 3', 'npm run dev&'])
       assert.equal(decide(c), 'deny', c);
     assert.equal(decide('npm run dev', { run_in_background: true }), 'deny', 'run_in_background');
+    for (const extra of [{ background: true }, { is_background: true }, { block_until_ms: 0 }]) assert.equal(decide('npm run dev', extra), 'deny', `Grok Build：${JSON.stringify(extra)}`);
+    assert.equal(decide('npm run dev', { block_until_ms: 30000 }), 'allow');
     const reason = runHook(HOOK, { tool_name: 'Bash', tool_input: { command: 'npm run dev &' } }).json!.hookSpecificOutput!.permissionDecisionReason!;
     assert.match(reason, /dev-proc\.mjs start <名稱> -- [\s\S]*log <名稱>[\s\S]*stop <名稱>[\s\S]*不要換寫法繞過/);
   });

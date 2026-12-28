@@ -48,6 +48,7 @@ Cursor reads `.claude/settings.json` and runs Claude Code's hooks (tested 2026-1
 - ❌ The `ask` / `deny` in settings.json are Claude Code permissions; Cursor doesn't recognize them
 - ⚠ Cursor only runs hook entries that have a `matcher` (tested 2026-11-29: a PreToolUse entry without a matcher never runs)
 - ⚠ On Windows, when the Cursor CLI is launched from Git Bash, any PreToolUse hook makes every terminal command get blocked (a Cursor CLI issue). Launch it from PowerShell
+- ⚠ **Grok Build** (the new name of the Cursor CLI; tested 2026-12-28 with 2.0.25 on Windows) differs from the above: **trust the project first** (`/hooks-trust`, or start with `--trust`) — in an untrusted project neither hooks nor rules load, and nothing tells you; dangerous operations are blocked as in Cursor; the Stop hook runs; all of `.claude/rules/` loads at the start (`paths` is ignored); it honors `deny` in settings.json and `ask` for terminal commands, but with `--always-approve` it ignores `ask` for file edits (the guard hook blocks those)
 - Before starting work, run `git fetch` yourself to confirm you're not behind the remote (see "Sync with the remote" in `.claude/rules/shared.md`)
 - git hooks run regardless of the tool and act as the gate at commit time:
   - `scripts/git-hooks/pre-commit`: secret scan, code checks, guardrail self-check, whether `.claude` and `.cursor` are in sync, the checkCommand in `trust.json`

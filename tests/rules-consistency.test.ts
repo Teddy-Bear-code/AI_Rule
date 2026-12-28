@@ -241,11 +241,11 @@ describe('規則與 settings.json 一致', () => {
     assert.deepEqual(notAsked, []);
   });
 
-  test('guard hook 註冊的 matcher 涵蓋 Bash、PowerShell、MCP', () => {
+  test('guard hook 註冊的 matcher 涵蓋 Bash、PowerShell、MCP（含 Grok Build 的名稱）', () => {
     const entry = settings.hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes('guard-dangerous-commands.mjs')));
     assert.ok(entry, 'guard-dangerous-commands.mjs 沒有註冊');
     const re = new RegExp(`^(${entry.matcher})$`);
-    for (const tool of ['Bash', 'PowerShell', 'mcp__db__query']) assert.ok(re.test(tool), tool);
+    for (const tool of ['Bash', 'PowerShell', 'mcp__db__query', 'monitor', 'db__query']) assert.ok(re.test(tool), tool);
     assert.ok(!re.test('Read'));
   });
 
