@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse hook（matcher: Bash|PowerShell|monitor|mcp__.*|.+__.+|Edit|Write|MultiEdit|NotebookEdit|Delete）
+// PreToolUse hook（matcher: Bash|PowerShell|monitor|run_terminal_cmd|bash|mcp__.*|.+__.+|Edit|Write|MultiEdit|NotebookEdit|Delete|edit|apply_patch）
 // 危險操作先詢問使用者（permissionDecision: ask），對應 CLAUDE.md FORBIDDEN #1、#4、#5、#6。
 // Cursor 全自動時「詢問」不會停（2026-11-29 實測 --force 照樣執行），所以在 Cursor 一律改成擋下（deny），由使用者自己執行；
 // 例外：嚴謹模式的一般 git commit 直接放行、push 到非 main 分支等仍回「詢問」（Cursor CLI 2026.12.23 起會拒絕執行，2026-12-24 實測）。
@@ -35,6 +35,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import type { TrustConfig } from '../../scripts/trust.mjs';
 
 type Trust = Pick<TrustConfig, 'mode' | 'level'>;
@@ -63,8 +64,11 @@ interface ProjectRule {
 interface ToolInput {
   command?: string;
   file_path?: string;
+  filePath?: string;
   path?: string;
   notebook_path?: string;
+  patch?: string;
+  workdir?: string;
 }
 
 interface HookInput {
@@ -87,6 +91,8 @@ const git = (sub: string) => new RegExp(GIT + sub, 'i');
 const longOption = (name: string, min: number) => `--${name.slice(0, min)}${[...name.slice(min)].reduceRight((rest, c) => `(${c}${rest})?`, '')}`;
 const NO_VERIFY = longOption('no-verify', 7);
 const FORCE = longOption('force', 1);
+// checkout / switch 的 -f 可以跟別的短選項合在一起（-qf、-fb new）；-b、-c 後面接的是分支名稱（-bfix），不算（issue #73）
+const SHORT_FORCE = String.raw`-[qldmpt\d]*f\S*`;
 
 // 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
 // 為什麼：直接寫 START[^;|&\n]*REST 時，指令裡每出現一次 START 都會往後掃到段尾，超長指令變成平方時間
@@ -248,7 +254,7 @@ const SHELL_RULES: Rule[] = [
     re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-(?=[a-zA-Z]*D)[a-zA-Z]+(?![\w-])|(?=[^;|&\n]*\s(?:-(?=[a-zA-Z]*d)[a-zA-Z]+|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-(?=[a-zA-Z]*f)[a-zA-Z]+|${longOption('force', 4)})(?![\w-]))`)),
     reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits',
   },
-  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(-f|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
+  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(${SHORT_FORCE}|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
   { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exe?c?|-c)(?![\w-])/.test(segment) },
   { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
@@ -329,7 +335,8 @@ const SHELL_RULES: Rule[] = [
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
-    re: git(String.raw`config\b[^;|&\n]*((${longOption('unset-all', 5)})\s+core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    // git 2.46 起的子指令寫法是 git config unset（issue #73）；選項可以夾在中間（--unset --local、unset --all）
+    re: git(String.raw`config\b[^;|&\n]*(\s(${longOption('unset-all', 5)}|unset)\s+(-\S+\s+)*core\.hookspath\b|\bcore\.hookspath\s+\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
   ...protectedRules(PROTECTED),
@@ -676,7 +683,7 @@ function switchKind(segment: string, isDefault: (name: string) => boolean, isBra
  * <信箱>、分號都不能當成指令）→ Q；沒有空白的是參數（git push origin "main"）→ 留著；bash -c "…" 的內容是指令 → 留著
  */
 function shellText(cmd: string, keepQuotes = false): string {
-  return cmd
+  const text = cmd
     .replace(/\$'((?:[^'\\]|\\[\s\S])*)'/g, (_all, text: string) => `'${text.replace(/\\?'/g, '')}'`) // $'it\'s'
     .replace(/\\\r?\n/g, ' ')
     .replace(/(\$\([^()]*\)|\$\{[^{}]*\}|\^\{[^{}]*\})(?=:)/g, 'X') // 來源是變數也不影響目的地：${B}:main
@@ -687,6 +694,7 @@ function shellText(cmd: string, keepQuotes = false): string {
       if (/\b((ba|z|da|k)?sh\s+(-\w+\s+)*-\w*c|(pwsh|powershell)(\.exe)?\s+(-\w+\s+)*-c(ommand)?|su\s+(\S+\s+)*-c|cmd(\.exe)?\s+\/{1,2}c)\s*$/i.test(whole.slice(Math.max(0, at - 60), at))) return `;${text.replace(/["'`]/g, '')};`;
       return /[\s;|&]/.test(text) ? 'Q' : keepQuotes ? all : text;
     });
+  return collapseBlanks(text); // 大量連續的續行接起來也是一長串空白（issue #73）
 }
 
 /**
@@ -856,7 +864,18 @@ const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
 
 // Grok Build 2.0.25 的工具名稱（2026-12-28 在 Windows 實測，含 MCP 的 <server>__<tool>；monitor、hashline_edit 看它的原始碼）。
 // 它沒有 cursor_version，tool_name 是自己的名稱；matcher 會換算 Claude Code 的名稱，所以 hook 有執行，但沒換算就全部認不出來、直接放行
-const GROK_TOOLS: Record<string, string> = { run_terminal_command: 'Shell', monitor: 'Shell', search_replace: 'Edit', hashline_edit: 'Edit', write: 'Write' };
+// 別的內建 agent（看原始碼；2.0.25 實際上叫不出來，先補上）工具名稱又不同：concise 是 run_terminal_cmd，opencode 是 bash、edit、write，codex 是 apply_patch
+const GROK_TOOLS: Record<string, string> = {
+  run_terminal_command: 'Shell',
+  run_terminal_cmd: 'Shell',
+  bash: 'Shell',
+  monitor: 'Shell',
+  search_replace: 'Edit',
+  hashline_edit: 'Edit',
+  edit: 'Edit',
+  write: 'Write',
+  apply_patch: 'ApplyPatch',
+};
 
 /** Grok Build 的輸入換成 Cursor 的樣子；不是 Grok Build → 原樣。GROK_HOOK_EVENT 只有它執行 hook 時才有（終端機指令沒有，只帶 GROK_AGENT 等） */
 function fromGrok(input: HookInput): HookInput {
@@ -864,12 +883,17 @@ function fromGrok(input: HookInput): HookInput {
   if (!process.env.GROK_HOOK_EVENT && !Object.hasOwn(GROK_TOOLS, tool)) return input;
   const name = Object.hasOwn(GROK_TOOLS, tool) ? GROK_TOOLS[tool] : tool.includes('__') && !tool.startsWith('mcp__') ? `mcp__${tool}` : tool;
   // permission_mode 拿掉：--always-approve 是 bypassPermissions，但放寬多少跟 Cursor 一樣由信任模式決定
-  return { ...input, tool_name: name, permission_mode: undefined, cursor_version: input.cursor_version ?? 'grok-build' };
+  // opencode 的 bash 可以指定執行的目錄：push 會不會到 main 要看那裡的分支
+  const cwd = tool === 'bash' && typeof input.tool_input?.workdir === 'string' ? path.resolve(String(input.cwd || process.cwd()), input.tool_input.workdir) : input.cwd;
+  return { ...input, cwd, tool_name: name, permission_mode: undefined, cursor_version: input.cursor_version ?? 'grok-build' };
 }
 
 function checkEdit(toolInput: ToolInput | undefined): Hit | null {
-  const file = String(toolInput?.file_path ?? toolInput?.path ?? toolInput?.notebook_path ?? '');
-  return file && PROTECTED_FILE.test(file) ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
+  // apply_patch 沒有檔案欄位，路徑寫在 patch 裡，一次可以改好幾個檔案
+  const patched = [...String(toolInput?.patch ?? '').matchAll(/^[ \t]*\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim());
+  // opencode 的 edit 是 filePath
+  const file = [String(toolInput?.file_path ?? toolInput?.filePath ?? toolInput?.path ?? toolInput?.notebook_path ?? ''), ...patched].find((x) => PROTECTED_FILE.test(x));
+  return file ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
 }
 
 /** Claude Code 詢問；Cursor 的「詢問」在全自動時不會停，所以 one-way door 一律擋下，信任階梯模式、全開時沒放寬的也擋下 */
@@ -980,40 +1004,70 @@ function check(input: HookInput, tool: string, cwd: string, relaxed: Set<string>
  */
 const collapseBlanks = (cmd: string) => cmd.replace(/(\s{2})(\s{48,})/g, (_all, first: string, rest: string) => first + (rest.includes('\n') ? '\n' : ' '));
 
-let output = null;
-try {
-  const input = fromGrok(JSON.parse(readStdin() || '{}') as HookInput);
+// 指令很長時在 worker 裡判斷，主執行緒計時：規則是比對文字，刻意重複的內容（同一段 git reset 重複幾萬次）比對時間會平方成長，
+// 超過 settings.json 的 5 秒 hook 就被中止（中止 ＝ 沒有防護，issue #73）。時間到還沒結果就當作危險操作，不放行
+const WORKER_MIN_CHARS = 4000;
+const DEADLINE_MS = 3000; // 從 hook 啟動算起；留 2 秒給電腦忙的時候，跟 block-inline-secrets 一樣
+const TOO_SLOW: Hit = { reason: '指令太長或太複雜，來不及檢查完（拆成幾個短的指令，或先把內容寫成檔案） / the command is too long or complex to check in time; split it up or write the content to a file first' };
+
+function hookOutput(input: HookInput, tool: string, hit: Hit, trust: Trust, opened: boolean) {
+  const decision = decide(hit, input.cursor_version !== undefined, trust, opened);
+  recordForMorning(input, tool, hit, decision);
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) + (opened ? OPEN_HINT : '') } };
+}
+
+/** 這次呼叫的 hook 輸出；null ＝ 不攔 */
+async function judge(input: HookInput): Promise<object | null> {
   if (typeof input.tool_input?.command === 'string') input.tool_input.command = collapseBlanks(input.tool_input.command);
   const tool = String(input.tool_name ?? '');
   const cwd = String(input.cwd || process.cwd());
   if (input.hook_event_name === 'PermissionRequest') {
     const cmd = String(input.tool_input?.command ?? '');
-    if (['Bash', 'PowerShell'].includes(tool) && cmd && (await isOpen(openTarget(cmd, cwd).cwd)) && canAnswer(cmd, cwd)) {
-      output = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
-      await recordAllowed(input, tool, 'settings ask');
-    }
-  } else {
-    // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
-    const cursor = input.cursor_version !== undefined;
-    const trust = trustConfig();
-    const relaxed = relaxedKinds(trust, input.permission_mode, cursor);
-    let hit = check(input, tool, cwd, relaxed, false);
-    const command = String(input.tool_input?.command ?? '');
-    const opened = (hit !== null || maybeOpenOnly(command)) && (await isOpen(openTarget(command, cwd).cwd));
-    if (opened) {
-      const still = check(input, tool, cwd, relaxed, true);
-      if (hit && !still) await recordAllowed(input, tool, hit.reason);
-      hit = still;
-    }
-    if (hit) {
-      const decision = decide(hit, cursor, trust, opened);
-      output = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: message(decision, hit.reason, trust) + (opened ? OPEN_HINT : '') } };
-      recordForMorning(input, tool, hit, decision);
-    }
+    if (!['Bash', 'PowerShell'].includes(tool) || !cmd || !(await isOpen(openTarget(cmd, cwd).cwd)) || !canAnswer(cmd, cwd)) return null;
+    await recordAllowed(input, tool, 'settings ask');
+    return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
   }
-} catch {
-  process.exit(0);
+  // Cursor 會執行 Claude Code 的 hook：終端機工具叫 Shell、沒有 permission_mode、有 cursor_version
+  const trust = trustConfig();
+  const relaxed = relaxedKinds(trust, input.permission_mode, input.cursor_version !== undefined);
+  let hit = check(input, tool, cwd, relaxed, false);
+  const command = String(input.tool_input?.command ?? '');
+  const opened = (hit !== null || maybeOpenOnly(command)) && (await isOpen(openTarget(command, cwd).cwd));
+  if (opened) {
+    const still = check(input, tool, cwd, relaxed, true);
+    if (hit && !still) await recordAllowed(input, tool, hit.reason);
+    hit = still;
+  }
+  return hit && hookOutput(input, tool, hit, trust, opened);
 }
 
-if (output) process.stdout.write(JSON.stringify(output));
-process.exit(0);
+/** 在 worker 裡判斷；時間到或 worker 出錯 → 不放行（PermissionRequest 是代替使用者同意，照舊詢問就好） */
+function judgeInWorker(input: HookInput): Promise<object | null> {
+  return new Promise((resolve) => {
+    const giveUp = () => resolve(input.hook_event_name === 'PermissionRequest' ? null : hookOutput(input, String(input.tool_name ?? ''), TOO_SLOW, trustConfig(), false));
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL(import.meta.url), { workerData: input });
+    } catch {
+      return resolve(judge(input)); // 開不了 worker（資源不足）：照舊直接判斷
+    }
+    setTimeout(giveUp, Math.max(0, DEADLINE_MS - performance.now()));
+    worker.once('message', resolve);
+    worker.once('error', giveUp);
+  });
+}
+
+if (!isMainThread) {
+  parentPort?.postMessage(await judge(workerData as HookInput));
+} else {
+  let output = null;
+  try {
+    const raw = readStdin() || '{}';
+    const input = fromGrok(JSON.parse(raw) as HookInput);
+    output = await (raw.length < WORKER_MIN_CHARS ? judge(input) : judgeInWorker(input));
+  } catch {
+    process.exit(0);
+  }
+  if (output) process.stdout.write(JSON.stringify(output));
+  process.exit(0);
+}

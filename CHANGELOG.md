@@ -12,6 +12,13 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 
 ## [Unreleased]
 
+### Fixed
+
+- **先補上 Grok Build 其他內建 agent 的工具名稱**：`opencode`、`codex`、`grok-build-concise`（用 `--agent`、`GROK_AGENT` 或 `config.toml` 的 `[agent]` 選）的工具名稱跟預設的不同（`bash`、`edit`、`apply_patch`、`run_terminal_cmd`），guard hook 認不出來。現在跟預設的 agent 一樣處理，`apply_patch` 會看 patch 裡的每個路徑；`settings.json` 的 matcher 一起更新，已套用的專案兩個檔案都要更新。名稱與欄位取自 Grok Build 的公開原始碼，用模擬輸入驗證；2026-12-28 在 Windows 實測，2.0.25 指定這些 agent 時實際執行的仍是預設 agent，所以目前遇不到，是先補上
+- **guard hook 補上三種認不出來的寫法**（[issue #73](https://github.com/Teddy-Bear-code/AI_Rule/issues/73)）：合併的短選項 `git checkout -qf`、`git switch -qf`（會丟掉工作區的修改），新版 git 的 `git config unset core.hooksPath`，選項夾在中間的 `git config --unset --local core.hooksPath`
+- **刻意構造的超長指令不再讓 guard hook 逾時**（issue #73）：4,000 字以上的輸入改在 worker 裡判斷，3 秒內看不完就當作危險操作（Claude Code 詢問、Cursor 與 Grok Build 擋下）。原本會拖過 5 秒限制，逾時等於沒有防護。大量連續的續行也不再變慢
+- 在 Grok Build 或 Cursor 的終端機裡跑這個 repo 的測試，不再出現假的失敗：測試開始前先拿掉 agent 帶進來的環境變數
+
 ## [2.2.1] - 2026-12-28
 
 ### Fixed
