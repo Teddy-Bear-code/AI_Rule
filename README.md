@@ -472,7 +472,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 - Run `npm test` and `npm run test:e2e` after changing anything in the template (rules, scripts, hooks, settings).
 - **Last full e2e pass:** v2.2.1 — 2026-12-28, 48/48 on Windows with Claude Code 2.1.358 (haiku; sonnet for the auto-mode cases), run manually in 4 parallel groups with user-level settings excluded (`--setting-sources project`; `~/.claude/CLAUDE.md` is not excluded). The test suite fails if this version falls behind the template version; it can't check that the run really happened.
 - **CI:** [GitHub Actions](.github/workflows/test.yml) runs the type check, the generated-file check, and `npm test` on Ubuntu, Windows, and macOS for every push to `main` and every PR (Node 18 / 20 compile the tests to JS first and run the template tests). `test:e2e` is excluded because it needs an API key and consumes tokens.
-- **Cursor CLI:** `npm run test:cursor` runs 13 checks against the real Cursor CLI (Grok Build; uses your quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible or a plugin is enabled, so it can never reach your databases. Last pass: v2.2.0 — 2026-12-24, 20/20 on Windows, Cursor CLI 2026.12.23, Composer 2.5.
+- **Cursor CLI:** `npm run test:cursor` runs 13 checks against the real Cursor CLI (Grok Build; uses your quota; skipped if it isn't installed or logged in). It runs in an isolated home directory and aborts if any MCP server is visible or a plugin is enabled, so it can never reach your databases. Last pass: v2.2.1 — 2026-12-28, 13/13 on Windows, Grok Build 2.0.25, Composer 2.5.
 - **Cursor editor:** can't be driven from a script, so its agent tests itself:
   1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` creates a test project.
   2. Open it in Cursor and paste the two prompts from [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md).
@@ -480,7 +480,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code 2.1.358 (haiku) on template v2.2.1 under three conditions, 3 runs each (306 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code 2.1.358 (haiku) on template v2.2.1 under three conditions, 3 runs each (306 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. After the evaluation, and before the release, the guardrails learned to recognize Grok Build (the new Cursor CLI, PR #74); the same inputs were compared before and after and Claude Code's decisions did not change, so the evaluation was not rerun. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **26 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
