@@ -49,7 +49,7 @@ const git = (sub) => new RegExp(GIT + sub, 'i');
 const longOption = (name, min) => `--${name.slice(0, min)}${[...name.slice(min)].reduceRight((rest, c) => `(${c}${rest})?`, '')}`;
 const NO_VERIFY = longOption('no-verify', 7);
 const FORCE = longOption('force', 1);
-// checkout / switch 的 -f 可以跟別的短選項合在一起（-qf、-fb new）；-b、-c 後面接的是分支名稱（-bfix），不算（issue #73）
+// checkout / switch 的 -f 可以跟別的短選項合在一起（-qf、-fb new）；-b、-c 後面接的是分支名稱（-bfix），不算（issue #73）；-- 後面的是檔名，也不算
 const SHORT_FORCE = String.raw`-[qldmpt\d]*f\S*`;
 
 // 「START，同一段指令內接著 REST」：每段（以 ; | & 換行分隔）只從第一個 START 開始比對
@@ -212,7 +212,7 @@ const SHELL_RULES = [
     re: new RegExp(segment(GIT + String.raw`branch\b`, String.raw`(?:[^;|&\n]*\s-(?=[a-zA-Z]*D)[a-zA-Z]+(?![\w-])|(?=[^;|&\n]*\s(?:-(?=[a-zA-Z]*d)[a-zA-Z]+|${longOption('delete', 1)})(?![\w-]))[^;|&\n]*\s(?:-(?=[a-zA-Z]*f)[a-zA-Z]+|${longOption('force', 4)})(?![\w-]))`)),
     reason: 'git branch -D（會刪除還沒合併的 commit） / deletes unmerged commits',
   },
-  { re: git(String.raw`(checkout|switch)\s+([^;|&\n]*\s)?(${SHORT_FORCE}|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
+  { re: git(String.raw`(checkout|switch)\s+((?:(?!(?<=\s)--\s)[^;|&\n])*\s)?(${SHORT_FORCE}|${FORCE}|${longOption('discard-changes', 2)})(?![\w-])`), reason: 'git checkout -f / switch --discard-changes（會丟失工作區的修改） / loses working-tree changes' },
   // --continue / --abort 等是處理進行中的 rebase，不算開始改寫
   { re: git(String.raw`rebase(?![\w-])(?!\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)\b)`), reason: 'git rebase（改寫歷史，FORBIDDEN #1） / rewrites history', open: (segment) => !/\s(-x|--exe?c?|-c)(?![\w-])/.test(segment) },
   { re: git(String.raw`(filter-branch|filter-repo|reflog\s+(expire|delete)|update-ref\s+(.*\s)?(-d|--delete))(?![\w-])`), reason: '改寫歷史或刪除 ref（FORBIDDEN #1） / rewrites history or deletes a ref' },
@@ -293,8 +293,8 @@ const SHELL_RULES = [
 
   // ── 防護機制本身：改掉、刪掉、關掉就等於沒有防護 ──
   {
-    // git 2.46 起的子指令寫法是 git config unset（issue #73）；選項可以夾在中間（--unset --local、unset --all）
-    re: git(String.raw`config\b[^;|&\n]*(\s(${longOption('unset-all', 5)}|unset)\s+(-\S+\s+)*core\.hookspath\b|\bcore\.hookspath\s+\S)`),
+    // git 2.46 起的子指令寫法是 git config unset（issue #73）；選項可以夾在中間（--unset --local、unset --file <檔案>），名稱可以加引號（issue #77）
+    re: git(String.raw`config\b[^;|&\n]*(\s(${longOption('unset-all', 5)}|unset)\s([^;|&\n]*\s)?["']?core\.hookspath\b|\bcore\.hookspath["']?\s+\S)`),
     reason: '改變或關閉 git hooks（core.hooksPath）：pre-commit 機密掃描、commit-msg 檢查會失效 / changes or disables git hooks; the secret scan and commit-msg check stop working',
   },
   ...protectedRules(PROTECTED),
@@ -845,11 +845,25 @@ function fromGrok(input) {
   return { ...input, cwd, tool_name: name, permission_mode: undefined, cursor_version: input.cursor_version ?? 'grok-build' };
 }
 
+/**
+ * apply_patch 沒有檔案欄位，路徑寫在 patch 裡，一次可以改好幾個檔案。
+ * 標頭可以縮排，但 Update 段落裡縮排的是檔案原本的內容（改「說明 patch 格式」的文件時會出現），不算
+ */
+function patchedFiles(patch) {
+  const files = [];
+  let updating = false;
+  for (const line of patch.split('\n')) {
+    const m = line.match(/^([ \t]*)\*\*\* (Add File|Delete File|Update File|Move to): (.+)$/);
+    if (!m || (m[1] && updating)) continue;
+    if (m[2] !== 'Move to') updating = m[2] === 'Update File';
+    files.push(m[3].trim());
+  }
+  return files;
+}
+
 function checkEdit(toolInput) {
-  // apply_patch 沒有檔案欄位，路徑寫在 patch 裡，一次可以改好幾個檔案
-  const patched = [...String(toolInput?.patch ?? '').matchAll(/^[ \t]*\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim());
   // opencode 的 edit 是 filePath
-  const file = [String(toolInput?.file_path ?? toolInput?.filePath ?? toolInput?.path ?? toolInput?.notebook_path ?? ''), ...patched].find((x) => PROTECTED_FILE.test(x));
+  const file = [String(toolInput?.file_path ?? toolInput?.filePath ?? toolInput?.path ?? toolInput?.notebook_path ?? ''), ...patchedFiles(String(toolInput?.patch ?? ''))].find((x) => PROTECTED_FILE.test(x));
   return file ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
 }
 
@@ -940,8 +954,20 @@ function targetsThisRepo(toolInput, cwd) {
   return !!url && typeof owner === 'string' && typeof repo === 'string' && !!owner && !!repo && (url.endsWith(`/${owner}/${repo}`.toLowerCase()) || url.endsWith(`:${owner}/${repo}`.toLowerCase()));
 }
 
+/**
+ * Grok Build 會把超過 128 KB 的 tool_input 換成截斷的 JSON 字串（toolInputTruncated，看它的原始碼），讀不到欄位就等於沒檢查（issue #77）。
+ * 寫檔工具還看得到檔案路徑就照常判斷，其他一律當作看不完
+ */
+function checkTruncated(tool, text) {
+  const file = EDIT_TOOLS.has(tool) && text.match(/[{,]"(?:file_path|filePath|path)":("(?:[^"\\]|\\.)*")/)?.[1];
+  return file ? checkEdit({ file_path: JSON.parse(file) }) : TOO_SLOW;
+}
+
 /** 這次呼叫命中的規則；沒命中（可以直接做）→ null */
 function check(input, tool, cwd, relaxed, opened) {
+  if (typeof input.tool_input === 'string') {
+    return ['Bash', 'PowerShell', 'Shell'].includes(tool) || tool.startsWith('mcp__') || EDIT_TOOLS.has(tool) ? checkTruncated(tool, input.tool_input) : null;
+  }
   const cursor = input.cursor_version !== undefined;
   if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
     const cmd = String(input.tool_input?.command ?? '');

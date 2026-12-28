@@ -72,7 +72,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|edit|apply_patch",
         "hooks": [
           {
             "type": "command",

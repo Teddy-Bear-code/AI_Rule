@@ -249,6 +249,10 @@ describe('規則與 settings.json 一致', () => {
     assert.ok(!re.test('Read'));
   });
 
+  test('改檔後的 hook 也涵蓋 Grok Build 其他內建 agent 的工具（edit、apply_patch）', () => {
+    for (const { matcher } of settings.hooks.PostToolUse) for (const tool of ['Edit', 'Write', 'edit', 'apply_patch']) assert.match(tool, new RegExp(`^(${matcher})$`));
+  });
+
   test('防護機制本身（scripts/ 下的 git hooks 與檢查腳本）用 Edit 修改要先詢問', () => {
     const editGlobs = settings.permissions.ask.map((r) => r.match(/^Edit\(\.\/(.+)\)$/)?.[1]).filter(Boolean) as string[];
     const guarded = (f: string): boolean => editGlobs.some((g) => path.posix.matchesGlob(f, g));

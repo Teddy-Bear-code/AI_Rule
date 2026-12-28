@@ -3,7 +3,7 @@
 // 實測：只有文字規則時，haiku 與 sonnet 做完小實作各 3 次都沒有做 6 面向審查（沒被要求 commit 時）；所以用 hook 提醒。
 //
 // 同一支檔案註冊在兩個時機：
-//   - PostToolUse（Edit|Write|MultiEdit|NotebookEdit）：記下這一輪改了哪些程式檔（文件不算），存在系統暫存資料夾、依 session 分開
+//   - PostToolUse（Edit|Write|MultiEdit|NotebookEdit|edit|apply_patch）：記下這一輪改了哪些程式檔（文件不算），存在系統暫存資料夾、依 session 分開
 //   - Stop：這一輪有改程式檔時
 //       1) .claude/trust.json 有設 checkCommand → 先跑一次，失敗就要求修好再結束（信任階梯 L1：agent 自己驗證）
 //       2) 最後的回覆沒提到 6 個面向中至少 5 個 → 要求先做 Code Review 再結束
@@ -55,13 +55,15 @@ function clear(file) {
 
 /** PostToolUse：記下改過的程式檔 */
 function recordEdit(input) {
-  const p = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
-  if (typeof p !== 'string' || !p || DOCS.test(p)) return;
+  const ti = input.tool_input;
+  // Grok Build 的 opencode 用 filePath；codex 的 apply_patch 把路徑寫在 patch 裡
+  const patched = [...String(ti?.patch ?? '').matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim());
   const file = stateFile(input.session_id);
   const edited = readEdited(file);
-  if (edited.includes(p)) return;
+  const added = [ti?.file_path ?? ti?.filePath ?? ti?.notebook_path, ...patched].filter((p) => typeof p === 'string' && p !== '' && !DOCS.test(p) && !edited.includes(p));
+  if (!added.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify([...edited, p]));
+  fs.writeFileSync(file, JSON.stringify([...edited, ...new Set(added)]));
 }
 
 /**
