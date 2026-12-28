@@ -1577,6 +1577,12 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       assert.deepEqual([wrapped('DELETE FROM users'), wrapped('SELECT 1')], ['deny', 'allow']);
     });
 
+    test('--always-approve（bypassPermissions）不多放寬：信任階梯 L1 的 commit 跟 Cursor 一樣擋下', (t) => {
+      const file = path.join(makeEmptyDir(t), 'trust.json');
+      fs.writeFileSync(file, JSON.stringify({ mode: 'ladder', level: 1 }));
+      assert.equal(run('run_terminal_command', { command: 'git commit -m x' }, { GROK_HOOK_EVENT: 'pre_tool_use', TRUST_CONFIG: file }), 'deny');
+    });
+
     test('在 Grok Build 的終端機裡執行 Claude Code（只有 GROK_AGENT）→ 照 Claude Code 詢問', () => {
       assert.equal(run('Bash', { command: 'git reset --hard' }, { GROK_AGENT: '1', GROK_HOOK_EVENT: '' }), 'ask');
     });
@@ -2081,6 +2087,8 @@ describe('require-dev-proc：背景啟動 dev server 要用 dev-proc', () => {
     assert.equal(decide('npm run dev', { run_in_background: true }), 'deny', 'run_in_background');
     for (const extra of [{ background: true }, { is_background: true }, { block_until_ms: 0 }]) assert.equal(decide('npm run dev', extra), 'deny', `Grok Build：${JSON.stringify(extra)}`);
     assert.equal(decide('npm run dev', { block_until_ms: 30000 }), 'allow');
+    const monitor = (command: string) => runHook(HOOK, { tool_name: 'monitor', tool_input: { command } }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+    assert.deepEqual([monitor('npm run dev'), monitor('tail -f app.log')], ['deny', 'allow'], 'monitor 一定在背景執行');
     const reason = runHook(HOOK, { tool_name: 'Bash', tool_input: { command: 'npm run dev &' } }).json!.hookSpecificOutput!.permissionDecisionReason!;
     assert.match(reason, /dev-proc\.mjs start <名稱> -- [\s\S]*log <名稱>[\s\S]*stop <名稱>[\s\S]*不要換寫法繞過/);
   });

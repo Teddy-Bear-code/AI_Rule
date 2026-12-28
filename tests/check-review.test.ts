@@ -102,6 +102,7 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     agentGit(dir, CURSOR, 'add', 'src/a.ts');
     const blocked = agentGit(dir, CURSOR, 'commit', '-qm', 'feat: a');
     assert.notEqual(blocked.code, 0);
+    assert.notEqual(agentGit(dir, { CURSOR_AGENT: '', GROK_AGENT: '1' }, 'commit', '-qm', 'feat: a').code, 0, 'Grok Build');
     const tree = git(dir, 'write-tree').out.trim();
     assert.match(blocked.out, new RegExp(`Cursor 要 commit 程式碼[\\s\\S]*tree: ${tree}[\\s\\S]*貼給使用者`));
     assert.equal(git(dir, 'rev-list', '--count', 'HEAD').out.trim(), '1');

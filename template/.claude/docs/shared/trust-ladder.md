@@ -63,7 +63,7 @@ node scripts/trust.mjs strict          # 回到嚴謹模式
 
 ### 證據與升降級
 
-- post-commit hook 記下每個 commit 是不是 agent 做的（Claude Code 執行的指令帶 `CLAUDECODE`、Cursor 帶 `CURSOR_AGENT`）；pre-commit 記下 checkCommand 的結果
+- post-commit hook 記下每個 commit 是不是 agent 做的（Claude Code 執行的指令帶 `CLAUDECODE`、Cursor 帶 `CURSOR_AGENT`、Grok Build 帶 `GROK_AGENT`）；pre-commit 記下 checkCommand 的結果
 - 紀錄在 `.git/trust-ledger.jsonl`：不進版控、worktree 共用；revert 從 git log 的「This reverts commit」找
 - 升級門檻在 `trust.json` 的 `promote`（起始值，用一陣子再調）：L1 → L2 要 10 個、L2 → L3 要 20 個目前等級內的 agent commit，而且都沒有被 revert
 - agent 的 commit 被 revert → `node scripts/trust.mjs` 會建議降一級

@@ -57,7 +57,7 @@ describe('全開：狀態與開關', NO_GIT, () => {
   test('AI 開不了：沒有終端機、帶 CLAUDECODE 都拒絕，不寫狀態檔', (t) => {
     const dir = repo(t);
     setTrust(dir, { checkCommand: 'node -v' });
-    for (const env of [{}, { CLAUDECODE: '1' }, { CURSOR_AGENT: '1' }]) {
+    for (const env of [{}, { CLAUDECODE: '1' }, { CURSOR_AGENT: '1' }, { GROK_AGENT: '1' }]) {
       const r = cli(dir, ['open'], env);
       assert.equal(r.code, 1);
       assert.match(r.out, /只能由使用者/);

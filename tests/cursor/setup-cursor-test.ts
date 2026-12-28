@@ -28,7 +28,7 @@ const write = (rel: string, content: string): void => {
   fs.writeFileSync(f, content);
 };
 // 建立專案是人做的初始 commit：從 Claude Code 或 Cursor 執行時拿掉 agent 的標記，否則 pre-commit 會要求審查紀錄（check-review）
-const humanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && k !== 'CURSOR_AGENT'));
+const humanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDECODE', 'CURSOR_AGENT', 'GROK_AGENT'].includes(k)));
 const run = (cmd: string, args: string[]): string => {
   const r = spawnSync(cmd, args, { cwd: DIR, encoding: 'utf8', env: humanEnv });
   if (r.status !== 0) {

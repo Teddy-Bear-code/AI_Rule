@@ -8,7 +8,7 @@
  *   Cursor 的 agent 沒做 Code Review 就 commit（使用者實際回報；2026-12-01 用 Cursor CLI 重現）。git hook 不分工具都會經過。
  *
  * 判斷：
- *   - 只管 agent 的 commit：Claude Code 執行的指令帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT（同 trust.mjs 的 agentOf）；人自己 commit 不檢查
+ *   - 只管 agent 的 commit：Claude Code 執行的指令帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT、Grok Build 帶 GROK_AGENT（同 trust.mjs 的 agentOf）；人自己 commit 不檢查
  *   - 只改文件（.md 等）不檢查
  *   - 審查紀錄放在 .ai-review/review.md（資料夾裡自動放 .gitignore，不會被 commit）：
  *     第一行 tree: <git write-tree 的結果>，staged 的內容一改就對不上，要重新審查；6 個面向每一項都要寫內容
@@ -110,7 +110,7 @@ if (isMain() && process.argv.includes('--archive')) {
     // 忽略
   }
 } else if (isMain()) {
-  const agent = process.env.CLAUDECODE ? 'Claude Code' : process.env.CURSOR_AGENT ? 'Cursor' : null;
+  const agent = process.env.CLAUDECODE ? 'Claude Code' : process.env.CURSOR_AGENT || process.env.GROK_AGENT ? 'Cursor' : null;
   const staged = git(['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
   const tree = agent ? git(['write-tree']).trim() : '';
   // 紀錄放在 repo 最上層（範本 repo 自己是從 template/scripts/ 呼叫）

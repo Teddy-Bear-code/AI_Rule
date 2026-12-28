@@ -129,6 +129,7 @@ describe('trust.mjs：判斷邏輯', () => {
   test('agent 的判斷：Claude Code 帶 CLAUDECODE、Cursor 帶 CURSOR_AGENT', () => {
     assert.equal(trust.agentOf({ CLAUDECODE: '1' }), 'claude');
     assert.equal(trust.agentOf({ CURSOR_AGENT: '1' }), 'cursor');
+    assert.equal(trust.agentOf({ GROK_AGENT: '1' }), 'cursor', 'Grok Build');
     assert.equal(trust.agentOf({}), null);
   });
 
