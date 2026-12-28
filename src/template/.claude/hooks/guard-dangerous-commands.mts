@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// PreToolUse hook（matcher: Bash|PowerShell|mcp__.*|Edit|Write|MultiEdit|NotebookEdit|Delete）
+// PreToolUse hook（matcher: Bash|PowerShell|monitor|mcp__.*|.+__.+|Edit|Write|MultiEdit|NotebookEdit|Delete）
 // 危險操作先詢問使用者（permissionDecision: ask），對應 CLAUDE.md FORBIDDEN #1、#4、#5、#6。
 // Cursor 全自動時「詢問」不會停（2026-11-29 實測 --force 照樣執行），所以在 Cursor 一律改成擋下（deny），由使用者自己執行；
 // 例外：嚴謹模式的一般 git commit 直接放行、push 到非 main 分支等仍回「詢問」（Cursor CLI 2026.12.23 起會拒絕執行，2026-12-24 實測）。
 // Cursor 用寫檔工具改防護機制本身的檔案也擋下（Claude Code 由 settings.json 的 Edit ask 負責）。
+// Grok Build（Cursor CLI 改版後的名稱）比照 Cursor，見 fromGrok。
 // 這是機器閘門（Guardrail），不依賴 AI 記得規則。
 //
 // 為什麼不只靠 settings.json 的 ask：
@@ -853,6 +854,19 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'StrRe
 const OPEN_STATE_FILE = /(^|[\\/])trust-open\.json$/i;
 const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
 
+// Grok Build 2.0.25 的工具名稱（2026-12-28 在 Windows 實測，monitor、hashline_edit 與 MCP 的 <server>__<tool> 看它的原始碼）。
+// 它沒有 cursor_version，tool_name 是自己的名稱；matcher 會換算 Claude Code 的名稱，所以 hook 有執行，但沒換算就全部認不出來、直接放行
+const GROK_TOOLS: Record<string, string> = { run_terminal_command: 'Shell', monitor: 'Shell', search_replace: 'Edit', hashline_edit: 'Edit', write: 'Write' };
+
+/** Grok Build 的輸入換成 Cursor 的樣子；不是 Grok Build → 原樣。GROK_HOOK_EVENT 只有它執行 hook 時才有（終端機指令只帶 GROK_AGENT） */
+function fromGrok(input: HookInput): HookInput {
+  const tool = String(input.tool_name ?? '');
+  if (!process.env.GROK_HOOK_EVENT && !Object.hasOwn(GROK_TOOLS, tool)) return input;
+  const name = Object.hasOwn(GROK_TOOLS, tool) ? GROK_TOOLS[tool] : tool.includes('__') && !tool.startsWith('mcp__') ? `mcp__${tool}` : tool;
+  // permission_mode 拿掉：--always-approve 是 bypassPermissions，但放寬多少跟 Cursor 一樣由信任模式決定
+  return { ...input, tool_name: name, permission_mode: undefined, cursor_version: input.cursor_version ?? 'grok-build' };
+}
+
 function checkEdit(toolInput: ToolInput | undefined): Hit | null {
   const file = String(toolInput?.file_path ?? toolInput?.path ?? toolInput?.notebook_path ?? '');
   return file && PROTECTED_FILE.test(file) ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
@@ -914,7 +928,7 @@ const OPEN_HINT = '\n全開中，但這一步不在可以直接做的範圍：me
 function message(decision: Decision, reason: string, trust: Trust): string {
   const later = trust.mode === 'strict' ? '' : '\n信任模式：先完成不依賴這一步的工作，這一步留到最後，並列進回報的「等你決定」（附建議、證據、風險）。\nTrust mode: finish the work that does not depend on this step first, leave it for last, and list it under "waiting on you" (with your pick, evidence and risk).';
   if (decision === 'deny') {
-    return `⛔ 這一步要由使用者自己執行（Cursor 不會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor does not stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
+    return `⛔ 這一步要由使用者自己執行（Cursor 與 Grok Build 不會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor and Grok Build do not reliably stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
   }
   return `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.${later}`;
 }
@@ -968,7 +982,7 @@ const collapseBlanks = (cmd: string) => cmd.replace(/(\s{2})(\s{48,})/g, (_all, 
 
 let output = null;
 try {
-  const input: HookInput = JSON.parse(readStdin() || '{}');
+  const input = fromGrok(JSON.parse(readStdin() || '{}') as HookInput);
   if (typeof input.tool_input?.command === 'string') input.tool_input.command = collapseBlanks(input.tool_input.command);
   const tool = String(input.tool_name ?? '');
   const cwd = String(input.cwd || process.cwd());

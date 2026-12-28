@@ -48,6 +48,7 @@ Cursor 會讀 `.claude/settings.json` 並執行 Claude Code 的 hook（2026-11-2
 - ❌ settings.json 的 `ask` / `deny` 是 Claude Code 的權限，Cursor 不認得
 - ⚠ Cursor 只執行有 `matcher` 的 hook 項目（2026-11-29 實測：沒有 matcher 的 PreToolUse 完全不會執行）
 - ⚠ Windows 從 Git Bash 啟動 Cursor CLI 時，只要有 PreToolUse hook，所有終端機指令都會被擋（Cursor CLI 的問題），請從 PowerShell 啟動
+- ⚠ **Grok Build**（Cursor CLI 改版後的名稱，2026-12-28 在 Windows 實測 2.0.25）跟上面不同的地方：**專案要先信任**（`/hooks-trust` 或啟動時加 `--trust`），沒信任時 hook 與規則都不會載入、也不會提醒；危險操作比照 Cursor 擋下；Stop hook 會執行；一開始就載入整個 `.claude/rules/`（不看 `paths`）；認得 settings.json 的 `deny` 與終端機指令的 `ask`，`--always-approve` 時不理會改檔案的 `ask`（由 guard hook 擋下）
 - 開工前要自己 `git fetch` 確認沒有落後遠端（見 `.claude/rules/shared.md`「與遠端同步」）
 - git hooks 不分工具都會執行，在 commit 時把關：
   - `scripts/git-hooks/pre-commit`：機密掃描、程式碼檢查、防護機制自我檢查、`.claude` 與 `.cursor` 是否同步、`trust.json` 的 checkCommand
