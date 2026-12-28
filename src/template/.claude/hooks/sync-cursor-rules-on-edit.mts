@@ -27,7 +27,7 @@ try {
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const ti = input.tool_input ?? {};
   // Grok Build 的 opencode 用 filePath；codex 的 apply_patch 把路徑寫在 patch 裡
-  const files = [String(ti.file_path ?? ti.filePath ?? ''), ...[...String(ti.patch ?? '').matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim())];
+  const files = [String(ti.file_path ?? ti.filePath ?? ''), ...[...String(ti.patch ?? '').matchAll(/^[ \t]*\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim())];
   const rel = files.filter(Boolean).map((f) => path.relative(root, path.resolve(root, f)).split(path.sep).join('/')).find((f) => WATCHED.test(f));
   if (!rel) process.exit(0);
 

@@ -57,7 +57,7 @@ function clear(file) {
 function recordEdit(input) {
   const ti = input.tool_input;
   // Grok Build 的 opencode 用 filePath；codex 的 apply_patch 把路徑寫在 patch 裡
-  const patched = [...String(ti?.patch ?? '').matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim());
+  const patched = [...String(ti?.patch ?? '').matchAll(/^[ \t]*\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim());
   const file = stateFile(input.session_id);
   const edited = readEdited(file);
   const added = [ti?.file_path ?? ti?.filePath ?? ti?.notebook_path, ...patched].filter((p) => typeof p === 'string' && p !== '' && !DOCS.test(p) && !edited.includes(p));
