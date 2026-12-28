@@ -19,7 +19,8 @@
  *
  * 證據記在 .git/trust-ledger.jsonl：不進版控、同一個 repo 的 worktree 共用。
  * agent 的判斷：Claude Code 執行的指令帶 CLAUDECODE，Cursor 帶 CURSOR_AGENT（2026-11-29 實測），
- *   Grok Build（Cursor CLI 改版後的名稱）帶 GROK_AGENT，2.0.25 兩個都帶（2026-12-28 實測），記成 cursor。
+ *   Grok Build（Cursor CLI 改版後的名稱）帶 GROK_AGENT=1，2.0.25 兩個都帶（2026-12-28 實測），記成 cursor；
+ *   其他值是使用者自己設的預設 agent 名稱，不算 agent。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -149,7 +150,7 @@ function openMergeReasons(config, files) {
   return reasons;
 }
 
-export const agentOf = (env = process.env) => (env.CLAUDECODE ? 'claude' : env.CURSOR_AGENT || env.GROK_AGENT ? 'cursor' : null);
+export const agentOf = (env = process.env) => (env.CLAUDECODE ? 'claude' : env.CURSOR_AGENT || env.GROK_AGENT === '1' ? 'cursor' : null);
 
 /** L3 / 全自動能不能自動 merge 這個 PR。pr：{ state, headRefOid, files: [path] }；verdicts：ledger 裡的 verdict 紀錄 */
 export function decideMerge(config, pr, verdicts, open = false) {
@@ -659,7 +660,7 @@ function merge(root, pr) {
 
 const localTime = (d) => d.toLocaleString('sv-SE').slice(0, 16);
 
-/** 全開只能由使用者在自己的終端機開：agent 執行的指令沒有終端機，也帶著 CLAUDECODE / CURSOR_AGENT / GROK_AGENT */
+/** 全開只能由使用者在自己的終端機開：agent 執行的指令沒有終端機，也帶著 CLAUDECODE / CURSOR_AGENT / GROK_AGENT=1 */
 function open(root, arg) {
   const hours = arg === undefined ? OPEN_HOURS.default : Number(arg);
   if (!(hours > 0 && hours <= OPEN_HOURS.max)) return fail([`用法 / Usage：node scripts/trust.mjs open [小時，預設 ${OPEN_HOURS.default}，最多 ${OPEN_HOURS.max}]`]);
