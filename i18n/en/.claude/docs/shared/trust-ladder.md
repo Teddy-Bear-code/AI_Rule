@@ -63,7 +63,7 @@ node scripts/trust.mjs strict          # back to strict mode
 
 ### Evidence and moving up or down
 
-- The post-commit hook records whether each commit was made by an agent (commands run by Claude Code carry `CLAUDECODE`, Cursor's carry `CURSOR_AGENT`); pre-commit records the checkCommand result
+- The post-commit hook records whether each commit was made by an agent (commands run by Claude Code carry `CLAUDECODE`, Cursor's carry `CURSOR_AGENT`, Grok Build's carry `GROK_AGENT`); pre-commit records the checkCommand result
 - Records live in `.git/trust-ledger.jsonl`: not under version control, shared by worktrees; reverts are found from "This reverts commit" in git log
 - The thresholds are `promote` in `trust.json` (starting values; adjust after using it a while): L1 → L2 needs 10 and L2 → L3 needs 20 agent commits at the current level, none of them reverted
 - An agent commit gets reverted → `node scripts/trust.mjs` suggests going down a level

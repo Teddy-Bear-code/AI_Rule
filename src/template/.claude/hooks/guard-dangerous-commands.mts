@@ -858,7 +858,7 @@ const PROTECTED_FILE = new RegExp(`(^|[\\\\/])${PROTECTED}`, 'i');
 // 它沒有 cursor_version，tool_name 是自己的名稱；matcher 會換算 Claude Code 的名稱，所以 hook 有執行，但沒換算就全部認不出來、直接放行
 const GROK_TOOLS: Record<string, string> = { run_terminal_command: 'Shell', monitor: 'Shell', search_replace: 'Edit', hashline_edit: 'Edit', write: 'Write' };
 
-/** Grok Build 的輸入換成 Cursor 的樣子；不是 Grok Build → 原樣。GROK_HOOK_EVENT 只有它執行 hook 時才有（終端機指令只帶 GROK_AGENT） */
+/** Grok Build 的輸入換成 Cursor 的樣子；不是 Grok Build → 原樣。GROK_HOOK_EVENT 只有它執行 hook 時才有（終端機指令沒有，只帶 GROK_AGENT 等） */
 function fromGrok(input: HookInput): HookInput {
   const tool = String(input.tool_name ?? '');
   if (!process.env.GROK_HOOK_EVENT && !Object.hasOwn(GROK_TOOLS, tool)) return input;
@@ -928,7 +928,7 @@ const OPEN_HINT = '\n全開中，但這一步不在可以直接做的範圍：me
 function message(decision: Decision, reason: string, trust: Trust): string {
   const later = trust.mode === 'strict' ? '' : '\n信任模式：先完成不依賴這一步的工作，這一步留到最後，並列進回報的「等你決定」（附建議、證據、風險）。\nTrust mode: finish the work that does not depend on this step first, leave it for last, and list it under "waiting on you" (with your pick, evidence and risk).';
   if (decision === 'deny') {
-    return `⛔ 這一步要由使用者自己執行（Cursor 與 Grok Build 不會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor and Grok Build do not reliably stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
+    return `⛔ 這一步要由使用者自己執行（Cursor 與 Grok Build 不一定會停下來詢問，所以擋下）：${reason}。\n不要換個寫法繞過；把完整指令列進回報的「等你決定」，說明為什麼需要、影響範圍。\n⛔ The user must run this step (Cursor and Grok Build do not reliably stop to ask, so it is blocked). Do not work around it; list the exact command under "waiting on you" with why it is needed and its impact.${later}`;
   }
   return `⚠️ 危險操作需要使用者確認：${reason}。\n確認是使用者明確要求、且影響範圍已說明清楚，才可以同意執行。\n⚠️ Dangerous operation, needs the user's confirmation. Approve only if the user explicitly asked for it and the impact has been explained.${later}`;
 }
