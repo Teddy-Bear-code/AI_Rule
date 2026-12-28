@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse hook（matcher: Edit|Write|MultiEdit）
+// PostToolUse hook（matcher: Edit|Write|MultiEdit|edit|apply_patch）
 // Claude 改完 CLAUDE.md 或 .claude/rules|docs|skills 之後，自動執行 scripts/sync-cursor-rules.mjs，
 // 讓 Cursor 的 .cursor/rules 立刻跟上（Single Source of Truth，不依賴 AI 記得要同步）。
 // 同步結果（含大小超標、手動修改衝突）以 additionalContext 回給 Claude；任何錯誤都不阻擋編輯。
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 interface PostToolUseInput {
   cwd?: string;
-  tool_input?: { file_path?: string };
+  tool_input?: { file_path?: string; filePath?: string; patch?: string };
 }
 
 const WATCHED = /^(CLAUDE\.md|\.claude\/(rules|docs|skills)\/.+\.md)$/;
@@ -26,11 +26,10 @@ try {
   const input: PostToolUseInput = JSON.parse(readStdin() || '{}');
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const ti = input.tool_input ?? {};
-  const file = String(ti.file_path ?? '');
-  if (!file) process.exit(0);
-
-  const rel = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
-  if (!WATCHED.test(rel)) process.exit(0);
+  // Grok Build 的 opencode 用 filePath；codex 的 apply_patch 把路徑寫在 patch 裡
+  const files = [String(ti.file_path ?? ti.filePath ?? ''), ...[...String(ti.patch ?? '').matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map((m) => m[1].trim())];
+  const rel = files.filter(Boolean).map((f) => path.relative(root, path.resolve(root, f)).split(path.sep).join('/')).find((f) => WATCHED.test(f));
+  if (!rel) process.exit(0);
 
   const script = path.join(root, 'scripts', 'sync-cursor-rules.mjs');
   if (!fs.existsSync(script)) process.exit(0);

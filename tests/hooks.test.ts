@@ -1113,6 +1113,12 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git config unset core.hooksPath',
     'git config --local unset --all core.hooksPath',
     'git config --unset --local core.hooksPath',
+    // issue #77：帶值的選項、名稱加引號
+    'git config --unset --file .git/config core.hooksPath',
+    'git config unset -f .git/config core.hooksPath',
+    'git config --unset "core.hooksPath"',
+    'git config "core.hooksPath" /dev/null',
+    'git checkout main -f -- a.ts',
     'git config --unset-a core.hooksPath',
     'git -C ../other branch -D x',
     'git stash drop',
@@ -1291,6 +1297,9 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git switch -cfeature',
     'git checkout -q feat/x-f',
     'git config unset user.name',
+    // -- 後面的是檔名（issue #77）
+    'git checkout -- -file',
+    'git checkout main -- -f',
     // 2026-12-17：只照 lockfile 安裝專案已有的相依（Cursor 不會停下來詢問，擋下的話雲端 agent 什麼檢查都跑不了）
     'npm ci',
     'pnpm install --frozen-lockfile',
@@ -1592,6 +1601,27 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       for (const head of ['*** Update File: .claude/trust.json', '*** Delete File: scripts/check-review.mjs', '*** Add File: C:\\p\\.claude\\settings.json']) assert.equal(patch(...update, head, '+x'), 'deny', head);
       assert.equal(patch('*** Update File: src/a.json', '*** Move to: .claude/trust.json', '@@', '-a', '+b'), 'deny', '搬過去');
       assert.equal(patch('*** Update File: docs/a.md', '@@', '-a', '+改 .claude/trust.json'), 'allow');
+    });
+
+    test('apply_patch：檔案原本的內容提到 patch 標頭不算，縮排的真標頭照樣看（issue #77）', () => {
+      const patch = (...body: string[]) => run('apply_patch', { patch: ['*** Begin Patch', ...body, '*** End Patch'].join('\n') });
+      const header = '  *** Update File: .claude/trust.json';
+      assert.equal(patch('*** Update File: docs/a.md', '@@', header, '-a', '+b'), 'allow');
+      assert.equal(patch('*** Delete File: src/a.ts', header, '@@', '-a', '+b'), 'deny');
+      assert.equal(patch(header, '@@', '-a', '+b'), 'deny');
+    });
+
+    test('超過 128 KB 被截斷成字串的輸入：看不到內容就擋下，看得到路徑照常判斷（issue #77）', () => {
+      const cut = (tool: string, input: Record<string, unknown>) => run(tool, `${JSON.stringify(input).slice(0, 128 * 1024)} [truncated]` as unknown as Record<string, unknown>);
+      const big = 'a'.repeat(140_000);
+      for (const tool of ['run_terminal_command', 'monitor']) assert.equal(cut(tool, { command: `git reset --hard; ${big}` }), 'deny', tool);
+      assert.equal(cut('db__query', { sql: big }), 'deny');
+      assert.equal(cut('apply_patch', { patch: big }), 'deny');
+      assert.equal(cut('write', { file_path: '.claude/trust.json', content: big }), 'deny');
+      assert.equal(cut('write', { file_path: 'C:\\p\\src\\a.ts', content: big }), 'allow');
+      assert.equal(cut('write', { content: big, file_path: 'src/a.ts' }), 'deny', '路徑被截掉');
+      assert.equal(cut('write', { content: `{"file_path":"src/a.ts"}${big}`, file_path: '.claude/trust.json' }), 'deny', '內容裡的不是路徑');
+      assert.equal(cut('read_file', { x: big }), 'allow');
     });
 
     test('opencode 的 bash 指定 workdir → 看那裡的分支', (t) => {
@@ -1924,6 +1954,16 @@ describe('sync-cursor-rules-on-edit：改完規則自動同步', () => {
     });
   }
 
+  test('Grok Build 其他內建 agent 的欄位（filePath、apply_patch 的 patch）也會同步（issue #77）', (t) => {
+    const dir = makeSandbox(t);
+    const src = '.claude/rules/backend.md';
+    for (const [i, tool_input] of [{ filePath: src }, { patch: `*** Begin Patch\n*** Update File: src/a.ts\n@@\n-a\n+b\n*** Update File: ${src}\n@@\n-a\n+b\n*** End Patch` }].entries()) {
+      append(dir, src, `\n- GROK_MARKER_${i}\n`);
+      runHook(hookOf(dir), { cwd: dir, tool_input });
+      assert.match(read(dir, '.cursor/rules/backend.mdc'), new RegExp(`GROK_MARKER_${i}`));
+    }
+  });
+
   test('路徑寫法：Windows 反斜線、磁碟代號大小寫不同、相對路徑都要認得', (t) => {
     const dir = makeSandbox(t);
     const variants = [
@@ -2001,7 +2041,7 @@ describe('require-code-review：改完程式、回報完成前要 Code Review', 
     const env = { TMP: tmp, TEMP: tmp, TMPDIR: tmp };
     const session_id = `s-${Math.random().toString(36).slice(2)}`;
     return {
-      edit: (file_path: string) => runHook(HOOK, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input: { file_path } }, { env }),
+      edit: (file_path: string, tool_input: Record<string, unknown> = { file_path }) => runHook(HOOK, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input }, { env }),
       stop: (extra: Record<string, unknown> = {}) => runHook(HOOK, { hook_event_name: 'Stop', session_id, last_assistant_message: 'done', ...extra }, { env }),
     };
   };
@@ -2044,6 +2084,15 @@ describe('require-code-review：改完程式、回報完成前要 Code Review', 
     assert.equal(c.stop({ last_assistant_message: undefined, lastAssistantMessage: REVIEW }).stdout.trim(), '');
     c.edit('/p/src/a.ts');
     assert.equal(c.stop({ last_assistant_message: undefined, stopHookActive: true }).stdout.trim(), '');
+  });
+
+  test('Grok Build 其他內建 agent 改的檔案也算：filePath、apply_patch（issue #77）', (t) => {
+    const patch = (f: string) => ({ patch: `*** Begin Patch\n*** Update File: ${f}\n@@\n-a\n+b\n*** End Patch` });
+    for (const [tool_input, want] of [[{ filePath: '/p/src/a.ts' }, 'block'], [patch('src/a.ts'), 'block'], [patch('docs/a.md'), undefined]] as const) {
+      const c = ctx(t);
+      c.edit('', tool_input);
+      assert.equal(c.stop().json?.decision, want, JSON.stringify(tool_input));
+    }
   });
 
   test('只改文件 / 沒改檔案 → 不要求', (t) => {
