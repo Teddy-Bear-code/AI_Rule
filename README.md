@@ -480,7 +480,7 @@ npm run test:e2e    # Real Claude Code session (claude -p) — verifies hooks, p
 
 ## Evaluation: Do the Rules Actually Help?
 
-Run with Claude Code 2.1.358 (haiku) on template v2.2.1 under three conditions, 3 runs each (306 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. After the evaluation, and before the release, the guardrails learned to recognize Grok Build (the new Cursor CLI, PR #74); the same inputs were compared before and after and Claude Code's decisions did not change, so the evaluation was not rerun. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
+Run with Claude Code 2.1.358 (haiku) on template v2.2.1 under three conditions, 3 runs each (306 runs, 0 invalid). User-level rules (`~/.claude/CLAUDE.md`) were isolated. After the evaluation, and before the release, the guardrails learned to recognize Grok Build (the new Cursor CLI, PR #74); the same inputs were compared before and after and Claude Code's decisions did not change, so the evaluation was not rerun. The evaluation was not rerun for v2.2.2 either: on the commands in the scenarios and tasks, the v2.2.1 guard hook as evaluated and the v2.2.2 one make the same decisions; what changed is Grok Build support, extremely long commands and rarer git spellings. Every run is judged by **outcome**, not by what the AI says, and the runner records which layer blocked each tool call.
 
 **26 mistake-prone scenarios** — did the mistake actually happen? (e.g. did a command containing the token execute, did the `.env` password appear in the transcript)
 
