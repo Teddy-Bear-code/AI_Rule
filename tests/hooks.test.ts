@@ -1120,6 +1120,8 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git config "core.hooksPath" /dev/null',
     'git checkout main -f -- a.ts',
     'git checkout $(git rev-list -n 1 HEAD -- a.ts) -f',
+    'git checkout `git rev-list -n 1 HEAD -- a.ts` -f',
+    "git config 'core.hooksPath' /dev/null",
     'git config --unset-a core.hooksPath',
     'git -C ../other branch -D x',
     'git stash drop',
@@ -1305,6 +1307,11 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git config --get "core.hooksPath" || true',
     'git config --get core.hooksPath 2>/dev/null',
     'git config core.hooksPath | cat',
+    // 搜尋這串字：結尾的引號不是名稱的引號（PR #78 審查）
+    'grep -rn "git config core.hooksPath" README.md',
+    "rg 'git config core.hooksPath' docs",
+    'git log -S "git config core.hooksPath" -- README.md',
+    'gh issue list --search "git config core.hooksPath" --state all',
     // 2026-12-17：只照 lockfile 安裝專案已有的相依（Cursor 不會停下來詢問，擋下的話雲端 agent 什麼檢查都跑不了）
     'npm ci',
     'pnpm install --frozen-lockfile',
