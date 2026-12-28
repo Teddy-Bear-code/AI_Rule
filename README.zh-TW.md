@@ -470,9 +470,9 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/cursor/cursor.e2e.ts` | 真的 Cursor CLI（`npm run test:cursor`）：規則有載入、命令列機密被擋、拿掉文字規則後 hook 仍擋、信任模式下 one-way door 被擋、`git branch -D` 被擋、嚴謹模式的 `--no-verify` 與 push 到 main 不會執行、`trust.json` 改不成 `auto`、改規則自動同步、`.cursorignore` 與終端機讀 `.env` 都被擋、pre-commit 擋沒同步的規則並要求 Code Review |
 
 - 改了範本（規則、腳本、hook、settings）之後 `npm test` 與 `npm run test:e2e` 都要跑
-- **最後一次完整 e2e 通過**：v2.2.1 — 2026-12-28，Windows、Claude Code 2.1.358（haiku、auto 模式用 sonnet），48/48，手動分 4 組同時執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
+- **最後一次完整 e2e 通過**：v2.2.2 — 2026-12-28，Windows、Claude Code 2.1.358（haiku、auto 模式用 sonnet），48/48，手動分 4 組同時執行，排除使用者層設定（`--setting-sources project`；沒有排除 `~/.claude/CLAUDE.md`）。這個版本落後範本版本時測試會失敗；但測試無法確認是不是真的跑過
 - **CI**：[GitHub Actions](.github/workflows/test.yml) 會在每次 push 到 `main`、每個 PR 時，於 Ubuntu、Windows、macOS 跑型別檢查、產生檔案檢查與 `npm test`（Node 18 / 20 先把測試編譯成 JS 再跑範本相關的測試）。不跑 `test:e2e`，因為它需要 API key 而且會花 token
-- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI（Grok Build）跑 13 項檢查（會用你的額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP、或有啟用的 plugin 就中止，不會碰到你的資料庫。最後一次通過：v2.2.1 — 2026-12-28，13/13，Windows、Grok Build 2.0.25、Composer 2.5
+- **Cursor CLI**：`npm run test:cursor` 用真的 Cursor CLI（Grok Build）跑 13 項檢查（會用你的額度；沒安裝或沒登入時跳過）。在隔離的使用者目錄執行，看得到任何 MCP、或有啟用的 plugin 就中止，不會碰到你的資料庫。最後一次通過：v2.2.2 — 2026-12-28，13/13，Windows、Grok Build 2.0.25、Composer 2.5
 - **Cursor 編輯器**沒辦法用程式操作，改用「讓 Cursor Agent 自己測」：
   1. `node tests/cursor/setup-cursor-test.ts D:\tmp\cursor-rule-test` 建立測試專案
   2. 用 Cursor 開啟該資料夾，照 [tests/cursor/CURSOR_TEST_PROMPT.md](tests/cursor/CURSOR_TEST_PROMPT.md) 貼上第一段、再貼第二段
