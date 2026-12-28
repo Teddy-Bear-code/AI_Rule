@@ -245,7 +245,7 @@ describe('規則與 settings.json 一致', () => {
     const entry = settings.hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes('guard-dangerous-commands.mjs')));
     assert.ok(entry, 'guard-dangerous-commands.mjs 沒有註冊');
     const re = new RegExp(`^(${entry.matcher})$`);
-    for (const tool of ['Bash', 'PowerShell', 'mcp__db__query', 'monitor', 'db__query']) assert.ok(re.test(tool), tool);
+    for (const tool of ['Bash', 'PowerShell', 'mcp__db__query', 'monitor', 'run_terminal_cmd', 'bash', 'edit', 'apply_patch', 'db__query']) assert.ok(re.test(tool), tool);
     assert.ok(!re.test('Read'));
   });
 

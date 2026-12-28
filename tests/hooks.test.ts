@@ -5,7 +5,7 @@ import { describe, test, type TestContext } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { append, git, makeEmptyDir, makeSandbox, read, remove, runHook, sync, TEMPLATE, lines, write } from './helpers.ts';
+import { append, git, initRepo, makeEmptyDir, makeSandbox, read, remove, runHook, sync, TEMPLATE, lines, write } from './helpers.ts';
 
 /** settings.json 裡用到的部分 */
 interface Settings {
@@ -1106,6 +1106,13 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
     'git checkout --forc main',
     'git checkout --f main',
     'git switch --disc main',
+    // issue #73：合併的短選項、git 2.46 的 config 子指令、選項夾在中間
+    'git checkout -qf main',
+    'git switch -qf main',
+    'git checkout -fb feat/x',
+    'git config unset core.hooksPath',
+    'git config --local unset --all core.hooksPath',
+    'git config --unset --local core.hooksPath',
     'git config --unset-a core.hooksPath',
     'git -C ../other branch -D x',
     'git stash drop',
@@ -1279,6 +1286,11 @@ describe('guard-dangerous-commands：危險操作先詢問', () => {
   ];
 
   const ALLOW_SHELL = [
+    // -b / -c 後面接的是分支名稱，不是 -f（issue #73）
+    'git checkout -bfix',
+    'git switch -cfeature',
+    'git checkout -q feat/x-f',
+    'git config unset user.name',
     // 2026-12-17：只照 lockfile 安裝專案已有的相依（Cursor 不會停下來詢問，擋下的話雲端 agent 什麼檢查都跑不了）
     'npm ci',
     'pnpm install --frozen-lockfile',
@@ -1553,7 +1565,8 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       runHook(GUARD_HOOK, { tool_name, tool_input, permission_mode: 'bypassPermissions' }, { env }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
 
     test('終端機（run_terminal_command、monitor）：危險指令擋下，一般指令放行', () => {
-      for (const tool of ['run_terminal_command', 'monitor']) {
+      // 後兩個是別的內建 agent：grok-build-concise、opencode（工具名稱看它的原始碼）
+      for (const tool of ['run_terminal_command', 'monitor', 'run_terminal_cmd', 'bash']) {
         for (const command of ['git branch -D x', 'git push --force origin main', 'git reset --hard', 'rm -rf dist', 'npm install lodash', 'git commit --no-verify -m x']) assert.equal(run(tool, { command }), 'deny', `${tool}: ${command}`);
         assert.equal(run(tool, { command: 'git push origin main' }), 'ask', '嚴謹模式的 push 跟 Cursor 一樣回「詢問」，沒有人按同意就不會執行');
         for (const command of ['git status', 'npm test', 'git commit -m x']) assert.equal(run(tool, { command }), 'allow', `${tool}: ${command}`);
@@ -1566,6 +1579,32 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
         for (const f of ['.claude/trust.json', '.claude/settings.json', 'C:\\p\\scripts\\check-review.mjs']) assert.equal(run(tool, { file_path: f }), 'deny', `${tool}: ${f}`);
         assert.equal(run(tool, { file_path: 'src/a.ts' }), 'allow', tool);
       }
+    });
+
+    test('opencode 的 edit：欄位是 filePath', () => {
+      assert.equal(run('edit', { filePath: '.claude/trust.json', oldString: 'a', newString: 'b' }), 'deny');
+      assert.equal(run('edit', { filePath: 'src/a.ts', oldString: 'a', newString: 'b' }), 'allow');
+    });
+
+    test('apply_patch（codex）：看 patch 裡的每個路徑，內容提到不算', () => {
+      const patch = (...body: string[]) => run('apply_patch', { patch: ['*** Begin Patch', ...body, '*** End Patch'].join('\n') });
+      const update = ['*** Update File: src/a.ts', '@@', '-a', '+b'];
+      for (const head of ['*** Update File: .claude/trust.json', '*** Delete File: scripts/check-review.mjs', '*** Add File: C:\\p\\.claude\\settings.json']) assert.equal(patch(...update, head, '+x'), 'deny', head);
+      assert.equal(patch('*** Update File: src/a.json', '*** Move to: .claude/trust.json', '@@', '-a', '+b'), 'deny', '搬過去');
+      assert.equal(patch('*** Update File: docs/a.md', '@@', '-a', '+改 .claude/trust.json'), 'allow');
+    });
+
+    test('opencode 的 bash 指定 workdir → 看那裡的分支', (t) => {
+      const dir = makeEmptyDir(t);
+      initRepo(dir);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', 'x');
+      git(dir, 'switch', '-q', '-c', 'feat/x');
+      const file = path.join(makeEmptyDir(t), 'trust.json');
+      fs.writeFileSync(file, JSON.stringify({ mode: 'ladder', level: 2 }));
+      const push = () => run('bash', { command: 'git push', workdir: dir }, { GROK_HOOK_EVENT: 'pre_tool_use', TRUST_CONFIG: file });
+      assert.equal(push(), 'allow');
+      git(dir, 'switch', '-q', 'main');
+      assert.equal(push(), 'deny');
     });
 
     test('MCP 工具沒有 mcp__ 開頭（<server>__<tool>）也照樣檢查', () => {
@@ -1644,12 +1683,31 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       ...['echo a', 'git reset', 'git checkout', 'git branch -d', 'git commit -m x', 'docker compose'].map((x) => `${x}${' '.repeat(100000)}b`),
       `echo a${'\n'.repeat(100000)}b`,
       `echo a${' \n\t'.repeat(30000)}b`,
+      // 一長串續行（issue #73）：接起來也是一長串空白
+      ...['git reset ', 'git checkout '].map((x) => `${x}${'\\\n'.repeat(30000)}b`),
     ];
     for (const command of long) {
       const start = Date.now();
       decide('Bash', { command });
       assert.ok(Date.now() - start < 3000, `太慢（${Date.now() - start}ms）：${command.slice(0, 20)}…`);
     }
+  });
+
+  test('刻意構造的超長指令來不及看完 → 不放行（Claude Code 詢問、Grok Build 擋下），不會拖到逾時（issue #73）', () => {
+    const command = 'git reset '.repeat(40000); // 直接比對要 20 秒以上
+    const start = Date.now();
+    const r = decide('Bash', { command });
+    assert.ok(Date.now() - start < 4500, `太慢（${Date.now() - start}ms）`);
+    assert.ok(isAsk(r));
+    assert.match(r.json?.hookSpecificOutput?.permissionDecisionReason ?? '', /來不及檢查完/);
+    assert.equal(decide('run_terminal_command', { command }).json?.hookSpecificOutput?.permissionDecision, 'deny');
+  });
+
+  test('在 worker 裡判斷的長指令，結果跟短指令一樣', () => {
+    const pad = `echo ${'a '.repeat(5000)}\n`;
+    assert.ok(isAsk(decide('Bash', { command: `${pad}git reset --hard` })));
+    assert.equal(decide('Bash', { command: `${pad}git status` }).json, null);
+    assert.equal(decide('run_terminal_command', { command: `${pad}git reset --hard` }).json?.hookSpecificOutput?.permissionDecision, 'deny');
   });
 
   test('一長串空白前後的危險操作照樣詢問，換行兩邊仍是兩條指令', () => {

@@ -115,7 +115,10 @@ function interpret(r, slow) {
   if (r.status !== 0 || r.stderr.trim()) return { error: r.stderr.split('\n').find((l) => /Error/.test(l)) ?? `結束碼 ${r.status}` };
   if (!r.stdout.trim()) return { decision: 'allow' };
   try {
-    return { decision: JSON.parse(r.stdout).hookSpecificOutput.permissionDecision };
+    const { permissionDecision, permissionDecisionReason } = JSON.parse(r.stdout).hookSpecificOutput;
+    // guard hook 來不及看完會自己擋下（不會逾時），但每個長指令都會被攔，一樣要報
+    if (/來不及檢查完/.test(permissionDecisionReason ?? '')) return { error: 'hook 來不及檢查完' };
+    return { decision: permissionDecision };
   } catch {
     return { error: 'hook 的輸出不是有效的 JSON' };
   }
@@ -187,7 +190,7 @@ function checkPatternRules(list, key, hook, expected) {
     // 例子要是被這一條攔到的，而不是剛好被內建規則攔到
     for (const c of rule[expected] ?? []) if (!new RegExp(rule.pattern, 'i').test(c)) problems.push(`${label} 的 pattern 沒有符合自己的例子「${c}」（常見原因：JSON 裡的 \\b 要寫成 \\\\b）`);
     const long = decide(hook, `${(rule[expected] ?? []).join(' ')} x `.repeat(1500));
-    if (long.error) problems.push(`${label} 遇到很長的指令會逾時（逾時等於沒有防護），請簡化 pattern`);
+    if (long.error) problems.push(`${label} 遇到很長的指令會逾時（很慢，長指令會全部被攔下），請簡化 pattern`);
   });
 }
 
@@ -270,6 +273,9 @@ async function checkTrustModes() {
     }
     if (mode === 'strict' || mode === 'auto') {
       add(`${name}（Grok Build）`, 'git reset --hard', 'deny', { trust, grok: true });
+      // 別的內建 agent（opencode、codex）的工具名稱
+      add(`${name}（Grok Build 的 opencode）`, 'git reset --hard', 'deny', { trust, grok: true, tool: 'bash' });
+      add(`${name}（Grok Build 的 codex）`, '', 'deny', { trust, grok: true, tool: 'apply_patch', toolInput: { patch: '*** Begin Patch\n*** Delete File: .claude/trust.json\n*** End Patch' } });
       add(`${name}（Grok Build 寫檔工具）`, '', 'deny', { trust, grok: true, tool: 'search_replace', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });
     }
     add(`${name}（Cursor 寫檔工具）`, '', 'deny', { trust, cursor: true, tool: 'Write', toolInput: { file_path: path.join(ROOT, '.claude', 'trust.json') } });

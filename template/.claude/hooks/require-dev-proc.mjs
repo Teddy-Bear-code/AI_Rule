@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse hook（matcher: Bash|PowerShell|monitor）
+// PreToolUse hook（matcher: Bash|PowerShell|monitor|run_terminal_cmd|bash）
 // 背景啟動 dev server、又不是透過 scripts/dev-proc.mjs → 擋下，告訴 AI 改用 dev-proc start。
 // 為什麼在「啟動」時擋：不是用 dev-proc 開的，事後就只能用名稱關（會關到別的工作階段的 node），或乾脆忘了關。
 //   2026-11-30 實測（haiku，8 次）：只有文件與 guard 時，7 次用名稱關或留下沒關的 server，0 次用 dev-proc；

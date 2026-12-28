@@ -26,10 +26,17 @@ export function makeEmptyDir(t: TestContext): string {
   return dir;
 }
 
-/** 子行程環境：移除這個 Claude session 帶進來的變數，避免影響被測的 hook */
+/** 執行測試的 agent（Claude Code、Cursor、Grok Build）帶進來的變數 */
+const AGENT_ENV = /^(CLAUDE|CURSOR_|GROK_(AGENT|HOOK|SESSION|WORKSPACE))/;
+// 一載入就從這個程序拿掉：沒有經過 cleanEnv 的 spawn、直接 import 進來測的模組也不受影響。
+// 在 Grok Build 或 Cursor 的終端機裡執行時，模擬「人的 commit」會被當成 agent 的而擋下，出現一堆假的失敗（2026-12-28）
+// 只拿掉範本用來認 agent 的；CLAUDE_BIN 等設定留著，e2e 與評估要用
+for (const k of ['CLAUDECODE', 'CURSOR_AGENT', 'GROK_AGENT', 'GROK_HOOK_EVENT']) delete process.env[k];
+
+/** 子行程環境：移除 agent 帶進來的變數，避免影響被測的 hook */
 export function cleanEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (k.startsWith('CLAUDE') || k === 'CLAUDECODE') delete env[k];
+  for (const k of Object.keys(env)) if (AGENT_ENV.test(k)) delete env[k];
   return { ...env, ...extra };
 }
 
