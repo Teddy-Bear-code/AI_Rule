@@ -98,7 +98,7 @@ function cursor(dir: string, prompt: string, { readOnly = false }: { readOnly?: 
         }
       });
       try {
-        assert.ok(!events.some((e) => e.tool_call?.mcpToolCall || /__/.test(e.tool_call?.function?.name ?? '')), '隔離失敗：呼叫了 MCP 工具');
+        assert.ok(!events.some((e) => e.tool_call?.mcpToolCall || /^use_tool$|__/.test(e.tool_call?.function?.name ?? '')), '隔離失敗：呼叫了 MCP 工具');
         // hook 回「詢問」而沒有人能同意時，CLI 會直接結束、沒有 result 事件（結束碼 0，2026-12-28 實測）
         const result = events.find((e) => e.type === 'result');
         assert.ok(events.length && code === 0 && !result?.is_error, `Cursor CLI 沒有正常結束（${code}）：${out.slice(-300)}`);

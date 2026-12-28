@@ -1572,6 +1572,9 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
       assert.equal(run('slack__send_message', {}), 'deny');
       assert.equal(run('db__query', { sql: 'DROP TABLE users' }), 'deny');
       assert.equal(run('slack__list_messages', {}), 'allow');
+      // 實際的 tool_input 多包一層（2026-12-28 實測）
+      const wrapped = (sql: string) => run('db__query', { tool_name: 'db__query', tool_input: { sql } });
+      assert.deepEqual([wrapped('DELETE FROM users'), wrapped('SELECT 1')], ['deny', 'allow']);
     });
 
     test('在 Grok Build 的終端機裡執行 Claude Code（只有 GROK_AGENT）→ 照 Claude Code 詢問', () => {
