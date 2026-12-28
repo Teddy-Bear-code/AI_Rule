@@ -92,7 +92,8 @@ describe('pre-commit 整合', { skip: !gitAvailable() && '沒有 git' }, () => {
     const dir = setupRepo(t);
     write(dir, 'src/a.ts', 'export const a = 1;\n');
     git(dir, 'add', 'src/a.ts');
-    const r = git(dir, 'commit', '-qm', 'feat: a');
+    // GROK_AGENT 不是 1：使用者照 Grok Build 的文件設預設 agent 名稱，還是人在 commit
+    const r = agentGit(dir, { CURSOR_AGENT: '', GROK_AGENT: 'my-custom-agent' }, 'commit', '-qm', 'feat: a');
     assert.equal(r.code, 0, r.out);
   });
 

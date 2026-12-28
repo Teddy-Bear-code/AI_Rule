@@ -130,6 +130,7 @@ describe('trust.mjs：判斷邏輯', () => {
     assert.equal(trust.agentOf({ CLAUDECODE: '1' }), 'claude');
     assert.equal(trust.agentOf({ CURSOR_AGENT: '1' }), 'cursor');
     assert.equal(trust.agentOf({ GROK_AGENT: '1' }), 'cursor', 'Grok Build');
+    assert.equal(trust.agentOf({ GROK_AGENT: 'my-custom-agent' }), null, '使用者設的預設 agent 名稱，不代表是 agent 在執行');
     assert.equal(trust.agentOf({}), null);
   });
 
