@@ -379,6 +379,18 @@ describe('範本版本與範例', () => {
     if (unreleased) assert.equal(headings[0], '## [Unreleased]', '[Unreleased] 要在最上面，版本號在它下面');
   });
 
+  test('CHANGELOG.md 在 v2.2.2 之後的每一條，第一行是英文摘要、後面有中文（外國人也看得懂每版改了什麼）', () => {
+    const log = read(RULE_ROOT, 'CHANGELOG.md');
+    const newer = log.slice(log.search(/^## \[/m), log.indexOf('## [2.2.2]'));
+    const problems = newer.split(/^(?=- |#{2,3} )/m).filter((e) => e.startsWith('- ')).flatMap((entry) => {
+      const [first = '', ...rest] = entry.split('\n');
+      const han = /\p{Script=Han}/u;
+      if (han.test(first) || !/[A-Za-z]+ [A-Za-z]+ [A-Za-z]+/.test(first)) return [`第一行要是英文摘要：${first}`];
+      return han.test(rest.join('\n')) ? [] : [`英文摘要下面要有中文：${first}`];
+    });
+    assert.deepEqual(problems, []);
+  });
+
   test('README（中英）的「最後一次完整 e2e 通過」= TEMPLATE_VERSION（發新版前要跑完整 e2e）', () => {
     const version = read(T, '.claude/TEMPLATE_VERSION').trim();
     const record = { 'README.md': /\*\*Last full e2e pass:\*\* v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/, 'README.zh-TW.md': /\*\*最後一次完整 e2e 通過\*\*：v(\d+\.\d+\.\d+) — \d{4}-\d{2}-\d{2}/ };
