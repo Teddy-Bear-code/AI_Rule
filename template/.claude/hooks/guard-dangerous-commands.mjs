@@ -989,9 +989,9 @@ function check(input, tool, cwd, relaxed, opened) {
 const collapseBlanks = (cmd) => cmd.replace(/(\s{2})(\s{48,})/g, (_all, first, rest) => first + (rest.includes('\n') ? '\n' : ' '));
 
 // 指令很長時在 worker 裡判斷，主執行緒計時：規則是比對文字，刻意重複的內容（同一段 git reset 重複幾萬次）比對時間會平方成長，
-// 超過 settings.json 的 5 秒 hook 就被中止（中止 ＝ 沒有防護，issue #73）。時間到還沒結果就當作危險操作，不放行
+// 超過 settings.json 的 timeout（20 秒）hook 就被中止（擋下，Claude Code 2.1.295 以前是放行，issue #73）。時間到還沒結果就當作危險操作，不放行
 const WORKER_MIN_CHARS = 4000;
-const DEADLINE_MS = 3000; // 從 hook 啟動算起；留 2 秒給電腦忙的時候，跟 block-inline-secrets 一樣
+const DEADLINE_MS = 3000; // 從 hook 啟動算起，跟 block-inline-secrets 一樣；離 20 秒還很遠，電腦忙的時候也來得及輸出結果
 const TOO_SLOW = { reason: '指令太長或太複雜，來不及檢查完（拆成幾個短的指令，或先把內容寫成檔案） / the command is too long or complex to check in time; split it up or write the content to a file first' };
 
 function hookOutput(input, tool, hit, trust, opened) {

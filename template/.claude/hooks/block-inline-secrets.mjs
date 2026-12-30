@@ -927,14 +927,14 @@ function decideInline(command, tool) {
   process.exit(0);
 }
 
-// 長指令放到 worker 判斷，時限到了還沒判斷完就擋：hook 逾時（settings.json 的 timeout: 5）時 Claude Code 也是直接執行，
+// 長指令放到 worker 判斷，時限到了還沒判斷完就擋：hook 逾時（settings.json 的 timeout: 20）會擋下，Claude Code 2.1.295 以前是直接執行，
 // 而逾時沒辦法在 hook 裡面接住。上面的 heredoc / 引號掃描都是線性的，但 30 多個正規式很難逐一證明不會回溯成 O(n²)
 // （刻意構造的 100–300KB 指令實測有好幾個要 8 秒以上；EVALUATES 原本 4KB 的空行就超過 5 秒），時限是最後一道保險。
 // 短指令直接判斷，不多花啟動 worker 的時間（約 40ms）：用「前綴 × 單元重複 × 命令列機密」掃描（單元是空白、tab、換行、; & | ( 引號、
 // 反斜線等 1–3 字的組合，16 種前綴，共 46,384 條）：2,000 字最慢 8ms、8,000 字最慢 16ms（改 EVALUATES 之前 1,000 字就有
 // 514 條超過 100ms、最慢 653ms）。門檻再壓到 1,000 字，留餘裕給沒掃到的寫法
 const WORKER_MIN_CHARS = 1_000;
-// 從 hook 程序啟動算起的時限：留 2 秒給 node 啟動之外的負載與輸出，避免貼著 5 秒
+// 從 hook 程序啟動算起的時限：離 timeout 的 20 秒還很遠，電腦忙的時候也來得及輸出結果
 const DEADLINE_MS = 3_000;
 
 function readStdin() {

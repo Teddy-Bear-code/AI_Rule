@@ -24,7 +24,7 @@ const SETTINGS = path.join(ROOT, '.claude', 'settings.json');
 const PROJECT_RULES = path.join(HOOKS, 'project-rules.json');
 const GUARD = 'guard-dangerous-commands.mjs';
 const SECRETS = 'block-inline-secrets.mjs';
-const MAX_MS = 4000; // settings.json 的 hook timeout 是 5 秒，逾時會擋下正常指令（Claude Code 2.1.295 以前是放行）
+const MAX_MS = 4000; // 正常只要 0.1–0.2 秒；settings.json 的 timeout 是 20 秒，逾時會擋下正常指令（Claude Code 2.1.295 以前是放行）
 
 const BUILTIN = {
   [GUARD]: { ask: ['git push', 'git commit -m x', 'rm -rf dist', 'npm install x'], allow: ['git status', 'npm test', 'ls', 'git rebase -h 2>&1'] },
