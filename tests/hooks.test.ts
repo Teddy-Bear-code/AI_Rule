@@ -9,7 +9,7 @@ import { append, git, initRepo, makeEmptyDir, makeSandbox, read, remove, runHook
 
 /** settings.json 裡用到的部分 */
 interface Settings {
-  hooks: Record<string, { matcher?: string; hooks: { command: string; onFailure?: string }[] }[]>;
+  hooks: Record<string, { matcher?: string; hooks: { command: string; timeout?: number; onFailure?: string }[] }[]>;
 }
 
 const SECRETS_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'block-inline-secrets.mjs');
@@ -973,6 +973,11 @@ describe('settings.json：擋危險操作與機密的 hook 跑不起來時要擋
         entries.flatMap((e) => e.hooks.filter((h) => h.onFailure !== undefined).map((h) => `${event} ${/hooks\/([\w-]+)\.mjs/.exec(h.command)?.[1]} ${h.onFailure}`)),
       );
       assert.deepEqual(blocking.sort(), ['PreToolUse block-inline-secrets block', 'PreToolUse guard-dangerous-commands block']);
+    });
+    test(`${name}：會擋下的 hook 逾時設 20 秒，電腦很忙時才不會誤擋正常指令`, () => {
+      const settings: Settings = JSON.parse(read(root, '.claude/settings.json'));
+      const blocking = Object.values(settings.hooks).flat().flatMap((e) => e.hooks.filter((h) => h.onFailure === 'block'));
+      assert.deepEqual(blocking.map((h) => h.timeout), [20, 20]);
     });
   }
 });
