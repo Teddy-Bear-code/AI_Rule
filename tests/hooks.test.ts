@@ -9,7 +9,7 @@ import { append, git, initRepo, makeEmptyDir, makeSandbox, read, remove, runHook
 
 /** settings.json 裡用到的部分 */
 interface Settings {
-  hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
+  hooks: Record<string, { matcher?: string; hooks: { command: string; onFailure?: string }[] }[]>;
 }
 
 const SECRETS_HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'block-inline-secrets.mjs');
@@ -963,6 +963,18 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
       assert.equal(r.stdout.trim(), '');
     }
   });
+});
+
+describe('settings.json：擋危險操作與機密的 hook 跑不起來時要擋下（issue #80）', () => {
+  for (const [name, root] of [['範本', TEMPLATE], ['這個 repo', path.join(TEMPLATE, '..')]] as const) {
+    test(`${name}：只有 PreToolUse 的 guard 與機密檢查設 onFailure: block`, () => {
+      const settings: Settings = JSON.parse(read(root, '.claude/settings.json'));
+      const blocking = Object.entries(settings.hooks).flatMap(([event, entries]) =>
+        entries.flatMap((e) => e.hooks.filter((h) => h.onFailure !== undefined).map((h) => `${event} ${/hooks\/([\w-]+)\.mjs/.exec(h.command)?.[1]} ${h.onFailure}`)),
+      );
+      assert.deepEqual(blocking.sort(), ['PreToolUse block-inline-secrets block', 'PreToolUse guard-dangerous-commands block']);
+    });
+  }
 });
 
 describe('settings.json 的 hook 指令：原樣交給 shell 執行', () => {

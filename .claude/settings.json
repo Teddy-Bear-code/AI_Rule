@@ -112,7 +112,8 @@
           {
             "type": "command",
             "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/template/.claude/hooks/block-inline-secrets.mjs').href)\"",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           },
           {
             "type": "command",
@@ -127,7 +128,8 @@
           {
             "type": "command",
             "command": "node -e \"import(require('url').pathToFileURL(process.env.CLAUDE_PROJECT_DIR+'/template/.claude/hooks/guard-dangerous-commands.mjs').href)\"",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
