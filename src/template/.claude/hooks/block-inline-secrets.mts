@@ -912,14 +912,14 @@ const REASONS = {
     'Fix: keep secrets in .env or a file and reference the file or a variable, never the value.\n' +
     'False positive (a plain setting, not a secret) → do not rewrite the command to get around it; tell the user, who decides whether to add the name to notSecret in .claude/hooks/project-rules.json.',
   slow:
-    '🚫 這條指令太長或結構太複雜，機密檢查（.env 與命令列機密）沒辦法在時限內判斷完，先擋下：hook 逾時的話 Claude Code 會略過檢查直接執行。\n\n' +
+    '🚫 這條指令太長或結構太複雜，機密檢查（.env 與命令列機密）沒辦法在時限內判斷完，先擋下。\n\n' +
     '改法：拆成幾條較短的指令；很長的內容（腳本、文件）先用寫檔工具寫進檔案再執行。不要換寫法繞過；一般的指令被擋請告訴使用者。\n\n' +
-    '🚫 This command is too long or too complex for the secret checks to finish in time, so it is blocked (a hook that times out lets the command run unchecked).\n' +
+    '🚫 This command is too long or too complex for the secret checks to finish in time, so it is blocked.\n' +
     'Fix: split it into shorter commands, or write long content to a file with the file-writing tool first. Do not work around this; report it to the user if an ordinary command is blocked.',
   error: (detail: string) =>
-    `🚫 機密檢查（.env 與命令列機密）判斷這條指令時出錯（${detail}），先擋下：hook 出錯的話 Claude Code 會略過檢查直接執行。\n\n` +
+    `🚫 機密檢查（.env 與命令列機密）判斷這條指令時出錯（${detail}），先擋下。\n\n` +
     '通常是指令太長或結構異常（例：幾十萬個沒關起來的 $(）。改法：拆成幾條較短的指令，很長的內容先用寫檔工具寫進檔案再執行。不要換寫法繞過；一般的指令被擋請告訴使用者（這是 hook 的問題）。\n\n' +
-    `🚫 The secret checks failed on this command (${detail}), so it is blocked (a hook that errors lets the command run unchecked).\n` +
+    `🚫 The secret checks failed on this command (${detail}), so it is blocked.\n` +
     'Fix: split it into shorter commands, or write long content to a file first. Do not work around this; report it to the user if an ordinary command is blocked.',
 };
 
