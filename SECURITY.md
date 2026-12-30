@@ -2,7 +2,7 @@
 
 ## What this project does and doesn't promise
 
-The hooks are **best-effort guardrails, not a sandbox**. They match known commands as text, can be bypassed on purpose, and let commands through when a hook itself fails to run. See [Known Limitations](README.md#known-limitations). Real protection comes from permissions: read-only database accounts, no production keys on development machines, branch protection.
+The hooks are **best-effort guardrails, not a sandbox**. They match known commands as text, can be bypassed on purpose, and most hooks let commands through when they fail to run themselves (the guard and secret-check hooks block instead on Claude Code 2.1.295+ and Grok Build). See [Known Limitations](README.md#known-limitations). Real protection comes from permissions: read-only database accounts, no production keys on development machines, branch protection.
 
 The same goes for the check that blocks reading secret env files (`block-inline-secrets`): it covers the ways an AI normally writes a read. A command disguised on purpose (shell expansion, command substitution, partial quoting, two-step reads) getting through is a known limitation, listed in [section 4 of ai-agent-security.md](template/.claude/docs/shared/ai-agent-security.md), not a vulnerability. A plain, everyday command that prints a secret env file is worth an issue.
 
