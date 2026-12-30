@@ -15,8 +15,9 @@ feature 分支只在 `## [Unreleased]` 加條目、不升版；發版時由 rele
 ### Changed
 
 - **擋危險操作與機密的 hook 壞掉或逾時時，改成擋下，不再放行**（[issue #80](https://github.com/Teddy-Bear-code/AI_Rule/issues/80)）：`settings.json` 的 `PreToolUse` 裡，`guard-dangerous-commands` 與 `block-inline-secrets` 加上 `"onFailure": "block"`。原本 hook 語法錯誤、檔案不存在、逾時，指令照常執行而且沒有提醒。2026-12-30 在 Windows 用 Claude Code 2.1.358 與 Grok Build 2.0.25 實測 guard hook：三種情況修改前都執行、修改後都擋下，hook 正常時的結果不變
-  - 需要 Claude Code 2.1.295 以上；舊版會忽略這個設定、照舊放行（用 2.1.290 確認 hook 仍會執行）
+  - 需要 Claude Code 2.1.295 以上；舊版會忽略這個設定、照舊放行（在 2.1.290 用 SessionStart 確認有這個欄位的 hook 仍會執行，PreToolUse 沒有另外測）
   - guard 壞掉時 AI 不能改檔也不能執行指令，要由使用者自己換回 hook 檔，做法見 `ai-agent-security.md` 第 5 節
+  - 自我檢查、機密檢查的訊息不再寫「hook 壞掉會放行」
   - 電腦很忙時可能因為逾時（5 秒）被擋；不忙時實測最慢 0.16 秒
 
 ## [2.2.2] - 2026-12-28

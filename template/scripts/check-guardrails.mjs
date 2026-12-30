@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 防護機制自我檢查：實際把測試指令餵給 hook，確認該攔的會攔、該放行的會放行。
- * 為什麼需要：hook 跑不起來時 Claude Code 會放行（fail-open），改壞了不會有任何錯誤訊息。
+ * 為什麼需要：hook 跑不起來時，設了 onFailure: "block" 的會擋下所有操作；沒設的與 Claude Code 2.1.295 以前會放行，不會有任何錯誤訊息。
  *
  * 用法：node scripts/check-guardrails.mjs      （有問題 exit 1；由 scripts/git-hooks/pre-commit 呼叫）
  *
@@ -24,7 +24,7 @@ const SETTINGS = path.join(ROOT, '.claude', 'settings.json');
 const PROJECT_RULES = path.join(HOOKS, 'project-rules.json');
 const GUARD = 'guard-dangerous-commands.mjs';
 const SECRETS = 'block-inline-secrets.mjs';
-const MAX_MS = 4000; // settings.json 的 hook timeout 是 5 秒，逾時等於沒有防護
+const MAX_MS = 4000; // settings.json 的 hook timeout 是 5 秒，逾時會擋下正常指令（Claude Code 2.1.295 以前是放行）
 
 const BUILTIN = {
   [GUARD]: { ask: ['git push', 'git commit -m x', 'rm -rf dist', 'npm install x'], allow: ['git status', 'npm test', 'ls', 'git rebase -h 2>&1'] },
@@ -131,7 +131,7 @@ function expectAll(hook, expected, commands, label) {
   for (const command of commands) {
     const { decision, error } = decide(hook, command);
     if (error) {
-      problems.push(`${hook} 無法執行（這時所有指令都會被放行）：${error}`);
+      problems.push(`${hook} 無法執行（這時所有指令都會被擋下；Claude Code 2.1.295 以前是全部放行）：${error}`);
       return false;
     }
     if (decision !== expected) problems.push(`${label}：「${command}」應該${NAMES[expected]}，實際是${NAMES[decision] ?? decision}`);
@@ -292,7 +292,7 @@ async function checkTrustModes() {
   const results = await decideMany(GUARD, cases);
   cases.forEach((c, i) => {
     const { decision, error } = results[i];
-    if (error) problems.push(`${GUARD} 無法執行（這時所有指令都會被放行）：${error}`);
+    if (error) problems.push(`${GUARD} 無法執行（這時所有指令都會被擋下；Claude Code 2.1.295 以前是全部放行）：${error}`);
     else if (decision !== c.expected) problems.push(`${c.label}：「${c.command || c.opts.toolInput.file_path}」應該${NAMES[c.expected]}，實際是${NAMES[decision] ?? decision}`);
   });
 }
