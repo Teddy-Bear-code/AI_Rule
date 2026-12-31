@@ -152,6 +152,8 @@ export interface CombinedEntry extends LedgerBase {
   /** 失敗的指令與輸出的最後幾行 */
   command?: string;
   output?: string;
+  /** 還沒加入任何分支，main 自己就失敗 */
+  baseFails?: boolean;
   /** 逐一加入時，加到第幾項才開始失敗；沒有找就是 undefined */
   culprit?: number;
   error?: string;
@@ -588,6 +590,17 @@ const notFound = (e: Error) => /\b404\b|Not Found|Branch not protected/i.test(e.
 // 沒開的話，兩個 PR 各自通過、git 沒有衝突，合起來卻可能壞掉（A 改函式名稱，B 新增的程式還在呼叫舊名）：main 變了，CI 不會重跑
 const UP_TO_DATE = '分支要是最新的才能 merge（Require branches to be up to date before merging）';
 
+interface BranchRule {
+  type: string;
+  parameters?: { strict_required_status_checks_policy?: boolean };
+}
+/** Rulesets 有沒有保證測的是合併後的結果；merge queue 會在合併結果上跑檢查，也算。回應裡看不出來是 undefined */
+function rulesUpToDate(rules: BranchRule[]): boolean | undefined {
+  if (rules.some((r) => r.type === 'merge_queue')) return true;
+  const strict = rules.filter((r) => r.type === 'required_status_checks').map((r) => r.parameters?.strict_required_status_checks_policy);
+  return strict.includes(true) ? true : strict.includes(false) ? false : undefined;
+}
+
 /**
  * main 的保護真的擋得住嗎：{ ok: true / false / null, missing: [缺的設定], note }；查不到（沒安裝 CLI、沒登入、離線）ok 是 null，讓使用者自己確認。
  * GitHub 要看內容，不能只看「有沒有 protection」（2026-11-30 實測：沒要求 CI、admin 可以繞過的保護原本也打勾，auto-merge 就不用等 CI）
@@ -603,25 +616,32 @@ function branchProtected(root: string, forge: Forge | null): { ok: boolean | nul
     if (forge !== 'github') return { ok: null };
     const { nameWithOwner, defaultBranchRef } = JSON.parse(forgeCli(root, forge, ['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef']));
     const base = `repos/${nameWithOwner}`;
+    const branchRules = (): BranchRule[] => JSON.parse(forgeCli(root, forge, ['api', `${base}/rules/branches/${defaultBranchRef.name}`]));
     let p;
     try {
       p = JSON.parse(forgeCli(root, forge, ['api', `${base}/branches/${defaultBranchRef.name}/protection`]));
     } catch (e: any) {
       if (!notFound(e)) throw e;
       // 沒有傳統的 branch protection：可能用 Rulesets。rules 查得到有沒有 required checks，查不到誰能繞過
-      const rules: { type: string; parameters?: { strict_required_status_checks_policy?: boolean } }[] = JSON.parse(forgeCli(root, forge, ['api', `${base}/rules/branches/${defaultBranchRef.name}`]));
-      const required = rules.filter((r) => r.type === 'required_status_checks');
-      if (!required.length) return { ok: false };
+      const rules = branchRules();
+      if (!rules.some((r) => r.type === 'required_status_checks')) return { ok: false };
       const note = '用 Rulesets：請確認 Bypass list 沒有 admin / uses Rulesets: confirm admins are not in the bypass list';
-      const strict = required.map((r) => r.parameters?.strict_required_status_checks_policy);
-      if (strict.includes(true)) return { ok: null, note };
+      const upToDate = rulesUpToDate(rules);
+      if (upToDate) return { ok: null, note };
       // 回應裡沒有這個值就不猜，請使用者自己確認
-      return strict.includes(false) ? { ok: false, missing: [UP_TO_DATE], note } : { ok: null, note: `${note}；也請確認${UP_TO_DATE}` };
+      return upToDate === false ? { ok: false, missing: [UP_TO_DATE], note } : { ok: null, note: `${note}；也請確認${UP_TO_DATE}` };
     }
     const checks = p.required_status_checks;
     const missing: string[] = [];
     if (!(checks?.contexts?.length || checks?.checks?.length)) missing.push('必須通過的 status check（Require status checks，選 CI 的 job）');
-    else if (checks.strict !== true) missing.push(UP_TO_DATE);
+    else if (checks.strict !== true) {
+      // 傳統的保護與 Rulesets 可以並存，任一個有要求就算
+      let rules: BranchRule[] = [];
+      try {
+        rules = branchRules();
+      } catch { /* 查不到就只看傳統的保護 */ }
+      if (!rulesUpToDate(rules)) missing.push(UP_TO_DATE);
+    }
     if (p.enforce_admins?.enabled !== true) missing.push('admin 也不能繞過（Do not allow bypassing）');
     const codeowners = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].some((f) => fs.existsSync(path.join(root, f)));
     if (codeowners && p.required_pull_request_reviews?.require_code_owner_reviews !== true) missing.push('Code Owners 審查（Require review from Code Owners）');

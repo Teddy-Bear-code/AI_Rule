@@ -36,7 +36,7 @@ v2.2.2 之後的每一條，第一行寫英文摘要，下一行開始寫中文�
 ### Changed
 
 - **Moving up to L3 or full auto now also checks that GitHub requires branches to be up to date before merging.** Without that setting, two pull requests that each pass can both merge and break main.<br>
-  **升到 L3 / 全自動前，多檢查 GitHub 有沒有要求「分支要最新才能合併」**（Require branches to be up to date before merging）：模擬的 GitHub 上，兩個平行開的 PR 用 `trust.mjs merge` 逐一合併，沒開這個設定時兩個都合進去、main 的測試失敗；開了之後第二個被拒絕。沒開就列為缺少的設定，branch protection 與 Rulesets 都會看。已經在 L3 / 全自動的專案不會被降級，請自己到 GitHub 確認這個設定；GitLab 不檢查，做法寫在 `trust-ladder.md`
+  **升到 L3 / 全自動前，多檢查 GitHub 有沒有要求「分支要最新才能合併」**（Require branches to be up to date before merging）：模擬的 GitHub 上，兩個平行開的 PR 用 `trust.mjs merge` 逐一合併，沒開這個設定時兩個都合進去、main 的測試失敗；開了之後第二個被拒絕。沒開就列為缺少的設定，branch protection 或 Rulesets 任一個有要求就算，用 merge queue 也算。已經在 L3 / 全自動的專案不會被降級，請自己到 GitHub 確認這個設定；GitLab 不檢查，做法寫在 `trust-ladder.md`
 
 ### Fixed
 
