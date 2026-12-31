@@ -24,6 +24,7 @@
 | 檢查 | 腳本自己跑 `checkCommand` 與任務的 `驗證：` 指令，不採信 agent 說「通過了」 |
 | 審查 | 另一個唯讀的 [reviewer](../../agents/reviewer.md) 看 diff，用不同的模型（`overnight.reviewModel`，預設 opus），避免跟寫的人有同樣的盲點；第一行 PASS / FAIL，沒照格式就不算通過 |
 | 收尾 | 檢查或完成條件沒過、reviewer 沒有 PASS → 分支留在本機等你；strict / L1 → 分支留在本機；L2 → push 分支、開 PR；L3 / 全自動 → 照 [trust-ladder.md](trust-ladder.md) L3 的規則 merge（不符合就留 PR） |
+| 合起來測 | 最後把這次留下來、各自通過的分支與 PR 合到最新的 main 上（用完就刪的 worktree，不動任何分支），再跑一次 `checkCommand` 與各任務的 `驗證：` 指令。每個任務都從 main 開始、看不到彼此的修改，各自通過不代表合起來能動（例：A 改了函式名稱，B 新增的程式還在呼叫舊名）；失敗或有衝突就列進「等你決定」，並指出加入哪一個之後開始失敗。`--until` 到了仍會測這一次，只是不再找是哪一個 |
 | 停止 | `--until` 的時間到了、做完 `overnight.maxTasks` 個、連續 `overnight.maxFailures` 次失敗（檢查沒過、沒有 PASS、出錯）；單一任務超過 `overnight.taskMinutes` 分鐘就中止 |
 
 做過的任務不會再做（ledger 有紀錄）；出錯、被中斷的下一次會重做；要重做做過的，改寫任務文字。
@@ -32,7 +33,7 @@
 
 `node scripts/overnight.mjs report`（跑完時也會印出，並存在 `.git/overnight/<編號>.md`）：
 
-1. **先看「等你決定」**：被擋下的 one-way door（完整指令與原因）、agent 的問題（附建議與風險）、需要你 review 的 PR、檢查沒過的分支、claude 執行失敗
+1. **先看「等你決定」**：被擋下的 one-way door（完整指令與原因）、agent 的問題（附建議與風險）、需要你 review 的 PR、檢查沒過的分支、合起來才壞的分支、claude 執行失敗
 2. 每個任務的「決策紀錄」：稽核不明顯的決定，不用重讀整個過程
 3. 看 PR 與分支，合併或要求修改；L3 已經合併的照「每天抽樣」抽查（`node scripts/trust.mjs sample`）
 4. 在 todos.md 把確認過的任務打勾

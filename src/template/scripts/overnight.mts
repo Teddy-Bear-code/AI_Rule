@@ -8,6 +8,7 @@
  *
  * 每個任務：獨立 worktree 與分支 agent/<編號>-<hash> → claude -p 做事（不跳過權限確認：沒人能按同意，one-way door 會被擋下）
  * → 腳本自己跑 checkCommand（不採信 agent 說通過）→ 唯讀 reviewer 審查 → 依信任模式留分支 / 開 PR / 合併 → 記進 .git/trust-ledger.jsonl。
+ * 全部做完後，把留下來的分支與 PR 合起來再測一次（各自通過，合起來不一定）。
  * 設定在 .claude/trust.json 的 overnight；CLAUDE_BIN 指定 claude 的路徑。OVERNIGHT_CLAUDE_BIN 只給測試用（一支代替 claude 的 node 腳本）。
  */
 import { spawnSync } from 'node:child_process';
@@ -16,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendLedger, checkRequired, dependenciesMissing, detectForge, evidence, forgeCli, ledgerPath, readConfig, readLedger, sampleCandidates, sampleReminder, suggestion } from './trust.mjs';
-import type { Bilingual, BlockedEntry, Forge, LedgerEntry, OvernightEntry, SpawnResult, Target, TaskEntry, TaskStatus, TrustConfig } from './trust.mjs';
+import type { Bilingual, BlockedEntry, CombinedEntry, Forge, LedgerEntry, OvernightEntry, SpawnResult, Target, TaskEntry, TaskStatus, TrustConfig } from './trust.mjs';
 
 interface TodoItem {
   n: number;
@@ -292,6 +293,73 @@ function finish(root: string, config: TrustConfig, task: TodoTask, rec: TaskDraf
   return 'pr';
 }
 
+/**
+ * 把這次留下來、各自通過的分支（留在本機的、開了 PR 還沒合併的）合到最新的 main 上再測一次。
+ * 每個任務都從 main 開始做，看不到彼此的修改：A 改了函式名稱、B 新增的程式還在呼叫舊名，各自測都過、git 也沒有衝突，合起來才壞。
+ * 只在用完就刪的 worktree 裡做，不動任何分支；不到兩個任務可以合就不用測，回傳 null
+ */
+function combine(root: string, config: TrustConfig, results: TaskResult[], todo: TodoTask[], run: string, until: Date | null): Omit<CombinedEntry, 'at'> | null {
+  const left = results.filter((r) => ['branch', 'pr'].includes(r.status) && r.head && r.branch);
+  if (!left.length || left.length + results.filter((r) => r.status === 'merged').length < 2) return null;
+  const rec: Omit<CombinedEntry, 'at'> = { type: 'combined', run, included: [], conflicts: [], check: 'none' };
+  if (git(root, ['remote', 'get-url', 'origin']) !== null) git(root, ['fetch', '-q', 'origin']);
+  const wt = worktreeDir(root, `combined-${run}`);
+  fs.mkdirSync(path.dirname(wt), { recursive: true });
+  if (git(root, ['worktree', 'add', '-q', '--detach', wt, defaultBranch(root).ref]) === null) return { ...rec, check: 'skipped', error: '建不了 worktree / could not create the worktree' };
+  try {
+    const base = git(wt, ['rev-parse', 'HEAD'])!;
+    // 用完就刪的合併：不跑專案的 hook（會記成 agent 的 commit）、不簽章
+    const mergeIn = (r: TaskResult) => {
+      // 上一次檢查可能改了檔案或留下產生的檔案，會擋住下一次合併；被忽略的（node_modules）留著
+      git(wt, ['reset', '-q', '--hard']);
+      git(wt, ['clean', '-fdq']);
+      return git(wt, ['-c', `core.hooksPath=${path.join(wt, '.no-hooks')}`, 'merge', '-q', '--no-ff', '--no-gpg-sign', '-m', `combined: ${r.branch}`, r.head!]) !== null;
+    };
+    const verify = (tasks: TaskResult[]): Pick<CombinedEntry, 'check' | 'command' | 'output' | 'error'> => {
+      const { setupCommand } = config.overnight;
+      const tail = (r: { stdout?: string; stderr?: string }) => `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().slice(-600);
+      if (setupCommand) {
+        const s = sh(wt, setupCommand);
+        if (s.status !== 0) return { check: 'skipped', error: `setupCommand 失敗 / failed：${setupCommand}`, output: tail(s) };
+      }
+      const commands = [config.checkCommand, ...tasks.map((r) => todo.find((t) => t.id === r.id)?.verify)].filter((c): c is string => !!c);
+      if (!commands.length) return { check: 'none' };
+      if (config.checkCommand && dependenciesMissing(wt, config.checkCommand)) return { check: 'skipped', error: '相依沒裝：在 trust.json 的 overnight.setupCommand 設定安裝指令 / dependencies missing; set overnight.setupCommand' };
+      for (const command of new Set(commands)) {
+        const r = sh(wt, command);
+        if (r.status !== 0) return { check: 'fail', command, output: tail(r) };
+      }
+      return { check: 'pass' };
+    };
+    const merged: TaskResult[] = [];
+    for (const r of left) {
+      if (mergeIn(r)) {
+        merged.push(r);
+        continue;
+      }
+      rec.conflicts.push({ n: r.n, branch: r.branch!, files: (git(wt, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean) });
+      git(wt, ['merge', '--abort']);
+    }
+    rec.included = merged.map((r) => r.n);
+    if (!merged.length) return rec;
+    Object.assign(rec, verify(merged));
+    if (rec.check !== 'fail') return rec;
+    // 找出加到哪一個才開始壞；過了 --until 就不找，不拖到早上
+    git(wt, ['reset', '-q', '--hard', base]);
+    for (const [i, r] of merged.entries()) {
+      if (until && new Date() >= until) break;
+      if (!mergeIn(r)) break;
+      // 只剩最後一個還沒加：前面都過，就是它，不用再跑一次
+      const check = i === merged.length - 1 ? 'fail' : verify(merged.slice(0, i + 1)).check;
+      if (check === 'fail') rec.culprit = r.n;
+      if (check === 'fail' || check === 'skipped') break;
+    }
+    return rec;
+  } finally {
+    git(root, ['worktree', 'remove', '--force', wt]);
+  }
+}
+
 function start(root: string, argv: string[]): number {
   const { config, problems } = readConfig(root);
   if (problems.length) {
@@ -313,6 +381,7 @@ function start(root: string, argv: string[]): number {
   const run = new Date().toISOString().replace(/[-:]/g, '').slice(0, 13);
   appendLedger({ type: 'overnight', run, event: 'start', mode: label(config) }, root);
   let failures = 0;
+  const results: TaskResult[] = [];
   let reason = '任務都做完了 / queue done';
   for (const task of todo) {
     if (until && new Date() >= until) {
@@ -322,6 +391,7 @@ function start(root: string, argv: string[]): number {
     say(`\n▶ ${task.n}. ${task.title}`);
     const rec = runTask(root, config, task, run);
     appendLedger(rec, root);
+    results.push(rec);
     say(`  → ${rec.status}${rec.pr ? ` PR #${rec.pr}` : ''}${rec.error ? `：${rec.error}` : ''}`);
     if (rec.status === 'abort') {
       reason = rec.error!;
@@ -333,12 +403,25 @@ function start(root: string, argv: string[]): number {
       break;
     }
   }
+  const combined = combine(root, config, results, todo, run, until);
+  if (combined) appendLedger(combined, root);
   appendLedger({ type: 'overnight', run, event: 'end', reason }, root);
   say(`\n結束 / Done：${reason}`);
   return report(root, run);
 }
 
 const STATUS: Record<TaskStatus, string> = { branch: '分支留在本機 / local branch', pr: '開了 PR / PR opened', merged: '已合併 / merged', 'no-change': '沒有改動 / no change', 'needs-review': '需要你看 / needs review', error: '出錯 / error', abort: '中止 / aborted' };
+
+/** 合起來測的結果：有問題就列進「等你決定」（problems），沒問題只在開頭寫一行（line） */
+function combinedReport(c: CombinedEntry | undefined): { line: string | null; problems: string[]; output?: string } {
+  if (!c) return { line: null, problems: [] };
+  const names = c.included.map((n) => `#${n}`).join('、');
+  const problems = c.conflicts.map((x) => `#${x.n}（\`${x.branch}\`）跟 main 或前面的任務有衝突，合不進去：${x.files.join('、') || '？'} / merge conflict`);
+  if (c.check === 'fail') problems.push(`${names} 各自檢查都通過，合到最新的 main 後 \`${c.command}\` 失敗${c.culprit ? `；加入 #${c.culprit} 之後開始失敗` : ''}。先修好再合併 / they pass alone but fail together; fix before merging`);
+  if (c.check === 'skipped') problems.push(`沒有合起來測：${c.error} / the combined check did not run`);
+  const result = { pass: '通過 / pass', fail: '**失敗 / fail**', none: '沒有設定檢查指令，只確認了有沒有衝突 / no check command, conflicts only', skipped: '沒有跑 / not run' }[c.check];
+  return { line: `- 合起來測（${names || '—'}）/ Combined：${result}${c.conflicts.length ? `；${c.conflicts.length} 個有衝突 / conflicts` : ''}`, problems, output: c.output?.replace(/```/g, "'''") };
+}
 
 /** 早上的報告：「等你決定」在最上面，每一項附上任務與分支；寫到 .git/overnight/<run>.md */
 export function renderReport(ledger: LedgerEntry[], run: string, extras: { other?: string[] } = {}): string {
@@ -354,8 +437,11 @@ export function renderReport(ledger: LedgerEntry[], run: string, extras: { other
   const blockedOf = (id: string) => [...new Map(blocked.filter((b) => b.task === id).map((b) => [`${b.command}\n${b.reason}`, b])).values()];
   const itemsOf = (t: TaskEntry) => [...blockedOf(t.id).map((b) => `被擋下的 one-way door / blocked：\`${b.command}\` — ${b.reason}`), ...t.pending, ...(t.error ? [`錯誤 / error：${t.error}`] : [])];
   const waiting = tasks.filter((t) => itemsOf(t).length || t.decisions);
-  out.push(`- 任務 / Tasks：${tasks.length} 個；**需要你決定 ${waiting.length} 個** / need you；合併 ${count('merged')}、PR ${count('pr')}、分支 ${count('branch')}、沒改動 ${count('no-change')}、出錯 ${count('error') + count('abort')}`, '');
+  const combined = combinedReport(ledger.find((e): e is CombinedEntry => e.type === 'combined' && e.run === run));
+  out.push(`- 任務 / Tasks：${tasks.length} 個；**需要你決定 ${waiting.length + (combined.problems.length ? 1 : 0)} 個** / need you；合併 ${count('merged')}、PR ${count('pr')}、分支 ${count('branch')}、沒改動 ${count('no-change')}、出錯 ${count('error') + count('abort')}`, '');
+  if (combined.line) out.splice(-1, 0, combined.line);
   out.push('## 🙋 等你決定 / Waiting on you', '');
+  if (combined.problems.length) out.push('### 合起來的問題 / Problems when combined', ...combined.problems.map((p) => `- ${p}`), ...(combined.output ? ['', '輸出 / Output：', '```', combined.output, '```'] : []), '');
   const decisions = waiting.map((t) => [
     `### ${t.n}. ${t.title}（${STATUS[t.status] ?? t.status}${t.branch ? `，${t.branch}` : ''}）`,
     ...itemsOf(t).map((i) => `- ${i}`),
@@ -363,7 +449,7 @@ export function renderReport(ledger: LedgerEntry[], run: string, extras: { other
     ...(t.decisions ? ['', 'agent 的問題與建議 / The agent asks：', '', t.decisions.replace(/^(#{1,4}) /gm, '$1## ')] : []),
     '',
   ]).flat();
-  out.push(...(decisions.length ? decisions : ['沒有 / none', '']));
+  out.push(...(decisions.length || combined.problems.length ? decisions : ['沒有 / none', '']));
   out.push('## ✅ 結果 / Results', '');
   for (const t of tasks) {
     out.push(`### ${t.n}. ${t.title}`, `- ${STATUS[t.status] ?? t.status}${t.branch ? `：\`${t.branch}\`` : ''}${t.pr ? `，PR #${t.pr} ${t.url ?? ''}` : ''}`);
