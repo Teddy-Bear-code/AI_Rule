@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appendLedger, checkRequired, dependenciesMissing, detectForge, evidence, forgeCli, ledgerPath, readConfig, readLedger, sampleCandidates, sampleReminder, suggestion } from './trust.mjs';
+import { appendLedger, checkRequired, dependenciesMissing, detectForge, evidence, forgeCli, ledgerPath, prInfo, readConfig, readLedger, sampleCandidates, sampleReminder, suggestion } from './trust.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TODOS = 'todos.md';
@@ -260,9 +260,18 @@ function finish(root, config, task, rec, { wt, branch, base, hasRemote }) {
  * 每個任務都從 main 開始做，看不到彼此的修改：A 改了函式名稱、B 新增的程式還在呼叫舊名，各自測都過、git 也沒有衝突，合起來才壞。
  * 只在用完就刪的 worktree 裡做，不動任何分支；不到兩個任務可以合就不用測，回傳 null
  */
-function combine(root, config, results, todo, run, until) {
-  const left = results.filter((r) => ['branch', 'pr'].includes(r.status) && r.head && r.branch);
-  if (!left.length || left.length + results.filter((r) => r.status === 'merged').length < 2) return null;
+export function combine(root, config, results, todo, run, until) {
+  // GitLab 的 merge 只是設定 auto-merge，可能還沒進 main：還沒進的也要一起測；查不到狀態就當作還沒進
+  const waiting = (r) => {
+    if (r.status !== 'merged' || !r.pr || detectForge(root, config) !== 'gitlab') return false;
+    try {
+      return prInfo(root, 'gitlab', String(r.pr)).state !== 'MERGED';
+    } catch {
+      return true;
+    }
+  };
+  const left = results.filter((r) => r.head && r.branch && (['branch', 'pr'].includes(r.status) || waiting(r)));
+  if (!left.length || left.length + results.filter((r) => r.status === 'merged' && !left.includes(r)).length < 2) return null;
   const rec = { type: 'combined', run, included: [], conflicts: [], check: 'none' };
   if (git(root, ['remote', 'get-url', 'origin']) !== null) git(root, ['fetch', '-q', 'origin']);
   const wt = worktreeDir(root, `combined-${run}`);
@@ -307,7 +316,10 @@ function combine(root, config, results, todo, run, until) {
     Object.assign(rec, verify(merged));
     if (rec.check !== 'fail') return rec;
     // 找出加到哪一個才開始壞；過了 --until 就不找，不拖到早上
+    if (until && new Date() >= until) return rec;
     git(wt, ['reset', '-q', '--hard', base]);
+    // main 自己就壞了（任務做到一半時別人推的），不能怪第一個任務
+    if (verify([]).check === 'fail') return { ...rec, baseFails: true };
     for (const [i, r] of merged.entries()) {
       if (until && new Date() >= until) break;
       if (!mergeIn(r)) break;
@@ -379,7 +391,8 @@ function combinedReport(c) {
   if (!c) return { line: null, problems: [] };
   const names = c.included.map((n) => `#${n}`).join('、');
   const problems = c.conflicts.map((x) => `#${x.n}（\`${x.branch}\`）跟 main 或前面的任務有衝突，合不進去：${x.files.join('、') || '？'} / merge conflict`);
-  if (c.check === 'fail') problems.push(`${names} 各自檢查都通過，合到最新的 main 後 \`${c.command}\` 失敗${c.culprit ? `；加入 #${c.culprit} 之後開始失敗` : ''}。先修好再合併 / they pass alone but fail together; fix before merging`);
+  if (c.check === 'fail' && c.baseFails) problems.push(`最新的 main 自己就沒有通過 \`${c.command}\`，還沒加入這次的分支；先修好 main，再把 ${names} 合起來測 / main itself fails; fix main first`);
+  else if (c.check === 'fail') problems.push(`${names} 各自檢查都通過，合到最新的 main 後 \`${c.command}\` 失敗${c.culprit ? `；加入 #${c.culprit} 之後開始失敗` : ''}。先修好再合併 / they pass alone but fail together; fix before merging`);
   if (c.check === 'skipped') problems.push(`沒有合起來測：${c.error} / the combined check did not run`);
   const result = { pass: '通過 / pass', fail: '**失敗 / fail**', none: '沒有設定檢查指令，只確認了有沒有衝突 / no check command, conflicts only', skipped: '沒有跑 / not run' }[c.check];
   return { line: `- 合起來測（${names || '—'}）/ Combined：${result}${c.conflicts.length ? `；${c.conflicts.length} 個有衝突 / conflicts` : ''}`, problems, output: c.output?.replace(/```/g, "'''") };

@@ -240,6 +240,7 @@ const out = (result) => console.log(JSON.stringify({ type: 'result', is_error: f
 if (prompt.includes('獨立審查員')) { out('PASS'); process.exit(0); }
 const files = JSON.parse(process.env.FAKE_FILES)[prompt.match(/第 (\\d+) 項/)[1]];
 for (const [f, text] of Object.entries(files)) fs.writeFileSync(f, text);
+if (process.env.FAKE_PUSH && prompt.includes('第 2 項')) spawnSync('git', ['push', '-q', 'origin', process.env.FAKE_PUSH + ':main']);
 spawnSync('git', ['add', ...Object.keys(files)]);
 spawnSync('git', ['commit', '-qm', 'feat: task']);
 out('## 做了什麼\\nx\\n## 等你決定\\n無');
@@ -263,7 +264,7 @@ for (const f of fs.readdirSync('.').filter((n) => n.startsWith('used'))) if (!de
   const combinedOf = (dir: string) => trust.readLedger(dir).find((e): e is CombinedEntry => e.type === 'combined');
 
   test('各自通過、合起來失敗 → 列進等你決定並指出是哪一個；分支與工作目錄都沒被動，暫時的 worktree 清掉', (t) => {
-    const { dir, env } = setup(t, [RENAME, { 'other.txt': 'x\n' }, { 'used-profile.txt': 'getUser\n' }, { 'last.txt': 'x\n' }]);
+    const { dir, env } = setup(t, [RENAME, { 'generated.txt': '檢查產生的同名檔案不能擋住合併\n' }, { 'used-profile.txt': 'getUser\n' }, { 'last.txt': 'x\n' }]);
     const before = git(dir, 'rev-parse', 'main').stdout;
     const r = go(dir, [], env);
     assert.deepEqual(tasksOf(dir).map((x) => [x.status, x.check]), Array(4).fill(['branch', 'pass']), r.out);
@@ -302,6 +303,70 @@ for (const f of fs.readdirSync('.').filter((n) => n.startsWith('used'))) if (!de
     const v = setup(t, [RENAME, { 'b.txt': 'b\n' }], { check: '', verify: ['', 'node -e "process.exit(require(\'fs\').readFileSync(\'used.txt\', \'utf8\').includes(\'getUser\') ? 0 : 1)"'] });
     go(v.dir, [], v.env);
     assert.deepEqual([combinedOf(v.dir)!.check, combinedOf(v.dir)!.culprit], ['fail', 2]);
+  });
+
+  const withRemote = (t: TestContext, dir: string, over: Record<string, unknown>) => {
+    const remote = makeEmptyDir(t);
+    git(remote, 'init', '-q', '--bare', '-b', 'main');
+    git(dir, 'remote', 'add', 'origin', remote);
+    write(dir, '.claude/trust.json', JSON.stringify({ ...JSON.parse(read(dir, '.claude/trust.json')), ...over }));
+    git(dir, 'commit', '-qam', 'chore: trust');
+    git(dir, 'push', '-q', 'origin', 'main');
+    git(dir, 'remote', 'set-head', 'origin', 'main');
+    return remote;
+  };
+
+  test('main 在最後一個任務途中被別人改壞 → 用最新的 main 測，說是 main 沒通過，不怪第一個任務', (t) => {
+    const { dir, env } = setup(t, [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }]);
+    withRemote(t, dir, {});
+    git(dir, 'checkout', '-q', '-b', 'broken');
+    write(dir, 'used.txt', 'missing\n');
+    git(dir, 'commit', '-qam', 'broken');
+    const sha = git(dir, 'rev-parse', 'HEAD').stdout.trim();
+    git(dir, 'checkout', '-q', 'main');
+    const r = go(dir, [], { ...env, FAKE_PUSH: sha });
+    assert.deepEqual([combinedOf(dir)?.check, combinedOf(dir)?.baseFails, combinedOf(dir)?.culprit], ['fail', true, undefined], r.out);
+    assert.match(r.stdout, /最新的 main 自己就沒有通過/);
+    assert.doesNotMatch(r.stdout, /之後開始失敗/);
+  });
+
+  test('過了 --until：照樣合起來測一次，但不再找是哪一個；沒過審查的分支不合進來', (t) => {
+    const { dir, env, log } = setup(t, [RENAME, { 'used-profile.txt': 'getUser\n' }, { 'c.txt': 'c\n' }]);
+    go(dir, [], env);
+    const { config } = trust.readConfig(dir);
+    const tasks = tasksOf(dir).map((x) => (x.n === 3 ? { ...x, status: 'needs-review' as const } : x));
+    process.env.CHECK_LOG = log;
+    t.after(() => delete process.env.CHECK_LOG);
+    const checks = () => fs.readFileSync(log, 'utf8').length;
+    const before = checks();
+    const c = night.combine(dir, config, tasks, [], 'late', new Date(0))!;
+    assert.deepEqual([c.check, c.included, c.culprit, checks() - before], ['fail', [1, 2], undefined, 1]);
+  });
+
+  // GitLab 的 merge 只是設定 auto-merge：還沒進 main 就不能當作已經測過
+  test('PR 也會合起來測；GitLab 設了 auto-merge 還沒進 main 的也要合進來，已經進去的不用', (t) => {
+    for (const [state, included] of [['opened', [1, 2]], ['merged', [2]]] as const) {
+      const { dir, env } = setup(t, [RENAME, { 'used-profile.txt': 'getUser\n' }]);
+      withRemote(t, dir, { mode: 'ladder', level: 3, forge: 'gitlab', lowRiskPaths: ['defined.txt', 'used.txt'] });
+      const tmp = makeEmptyDir(t);
+      const glab = path.join(tmp, 'glab.mjs');
+      fs.writeFileSync(glab, `import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const a = process.argv.slice(2);
+const g = (...x) => execFileSync('git', x, { encoding: 'utf8' });
+const f = (n) => ${JSON.stringify(tmp + path.sep)} + n;
+const k = a.slice(0, 2).join(' ');
+if (k === 'mr create') { const n = fs.existsSync(f(1)) ? 2 : 1; fs.writeFileSync(f(n), a[a.indexOf('--source-branch') + 1]); console.log('https://gitlab.example/o/r/-/merge_requests/' + n); }
+else if (k === 'mr view') console.log(JSON.stringify({ iid: Number(a[2]), state: fs.existsSync(f('armed' + a[2])) ? '${state}' : 'opened', sha: g('rev-parse', fs.readFileSync(f(a[2]), 'utf8')).trim() }));
+else if (k === 'mr diff') console.log(g('diff', 'main...' + fs.readFileSync(f(a[2]), 'utf8')));
+else if (k === 'mr merge') fs.writeFileSync(f('armed' + a[2]), '');
+else process.exit(1);
+`);
+      const r = go(dir, [], { ...env, TRUST_GLAB_BIN: glab });
+      assert.deepEqual(tasksOf(dir).map((x) => x.status), ['merged', 'pr'], r.out);
+      assert.deepEqual(combinedOf(dir)?.included, included, r.out);
+      if (state === 'opened') assert.deepEqual([combinedOf(dir)?.check, combinedOf(dir)?.culprit], ['fail', 2]);
+    }
   });
 
   test('沒有任何檢查指令 → 講明只看了衝突，不說通過', (t) => {
