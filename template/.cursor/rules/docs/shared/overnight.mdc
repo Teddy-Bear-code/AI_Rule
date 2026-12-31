@@ -3,7 +3,7 @@ description: "詳細指南：整夜執行：睡前交代，早上只看「等你
 globs:
 alwaysApply: false
 ---
-<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/overnight.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:ebcc824f2c3c -->
+<!-- 自動產生，請勿直接修改：來源 .claude/docs/shared/overnight.md；改完來源後執行 node scripts/sync-cursor-rules.mjs；hash:68d0c81957a6 -->
 
 # 整夜執行：睡前交代，早上只看「等你決定」
 
@@ -25,13 +25,13 @@ alwaysApply: false
 
 | 步驟 | 做法 |
 |---|---|
-| 隔離 | 每個任務一個 worktree（`<專案>.overnight/<編號>`）與分支 `agent/<編號>-<hash>`，從 main 開始；你目前的工作目錄不會被動 |
+| 隔離 | 每個任務一個 worktree（`<專案>.overnight/<編號>`）與分支 `agent/<編號>-<hash>`，從遠端的 main 開始（還沒 push 的 commit 不包含，開跑時會提醒；沒有遠端就用本機的）；你目前的工作目錄不會被動 |
 | 做事 | `claude -p --permission-mode auto`（模型：`overnight.model`，預設 sonnet）。沒人能按同意，「先詢問」等於擋下；🛡️ guard hook 擋下的 one-way door 自動記進 `.git/trust-ledger.jsonl`，被拒絕的工具呼叫也一起收進報告，不靠 agent 自己記得 |
 | 做事的規則 | 每一步做證據支持的最小改動、用實際結果驗證；可以回頭的事自己做完，只把不可逆的事、偏好或產品取捨、真的卡住的地方留給你；不可以放寬完成條件來宣告完成；回覆附「決策紀錄」 |
 | 檢查 | 腳本自己跑 `checkCommand` 與任務的 `驗證：` 指令，不採信 agent 說「通過了」 |
 | 審查 | 另一個唯讀的 [reviewer](../../../../.claude/agents/reviewer.md) 看 diff，用不同的模型（`overnight.reviewModel`，預設 opus），避免跟寫的人有同樣的盲點；第一行 PASS / FAIL，沒照格式就不算通過 |
 | 收尾 | 檢查或完成條件沒過、reviewer 沒有 PASS → 分支留在本機等你；strict / L1 → 分支留在本機；L2 → push 分支、開 PR；L3 / 全自動 → 照 [trust-ladder.md](trust-ladder.mdc) L3 的規則 merge（不符合就留 PR） |
-| 合起來測 | 最後把這次留下來、各自通過的分支與 PR（含 GitLab 已設 auto-merge、還沒進 main 的）合到最新的 main 上（用完就刪的 worktree，不動任何分支），再跑一次 `checkCommand` 與各任務的 `驗證：` 指令。每個任務都從 main 開始、看不到彼此的修改，各自通過不代表合起來能動（例：A 改了函式名稱，B 新增的程式還在呼叫舊名）；失敗或有衝突就列進「等你決定」，並指出加入哪一個之後開始失敗，或 main 自己就沒通過。`--until` 到了仍會測這一次，只是不再找是哪一個 |
+| 合起來測 | 最後把這次留下來、各自通過的分支與 PR（含 GitLab 已設 auto-merge、GitHub 還在 merge queue 排隊，還沒進 main 的）合到最新的 main 上（用完就刪的 worktree，不動任何分支），再跑一次 `checkCommand` 與各任務的 `驗證：` 指令。每個任務都從 main 開始、看不到彼此的修改，各自通過不代表合起來能動（例：A 改了函式名稱，B 新增的程式還在呼叫舊名）；失敗或有衝突就列進「等你決定」，並指出加入哪一個之後開始失敗，或 main 自己就沒通過。`--until` 到了仍會測這一次，只是不再找是哪一個 |
 | 停止 | `--until` 的時間到了、做完 `overnight.maxTasks` 個、連續 `overnight.maxFailures` 次失敗（檢查沒過、沒有 PASS、出錯）；單一任務超過 `overnight.taskMinutes` 分鐘就中止 |
 
 做過的任務不會再做（ledger 有紀錄）；出錯、被中斷的下一次會重做；要重做做過的，改寫任務文字。

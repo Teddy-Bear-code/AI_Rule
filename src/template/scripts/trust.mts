@@ -135,6 +135,8 @@ export interface OvernightEntry extends LedgerBase {
   type: 'overnight';
   run: string;
   event: 'start' | 'end';
+  /** 開跑時本機 main 還沒 push 的 commit 數：任務從遠端的 main 開始，看不到這些 */
+  unpushed?: number;
   mode?: string;
   reason?: string;
 }
