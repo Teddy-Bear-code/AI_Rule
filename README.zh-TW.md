@@ -455,7 +455,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 | `tests/hooks.test.ts` | 機密攔截與危險操作防護（Bash、PowerShell、MCP 的該問 / 該放行對照表，包含**不可誤判成 SQL** 的英文句子）、session 開始時檢查遠端（落後 / 最新 / 領先 / 分岔 / 沒有遠端 / fetch 失敗，用本機的假遠端 repo 測）、改完規則自動同步 |
 | `tests/git-pre-commit.test.ts` | commit 時擋下沒同步、`.cursor` 沒 add、手動修改、超過大小、含機密或 `.env` 檔（且不把機密印出來）、AI 署名；CRLF 版 hook |
 | `tests/check-staged-code.test.ts` | 程式碼檢查擋建置產物、CORS 全開、不安全的 tar 解壓縮、執行時 pip install、不安全的 YAML 讀法、關掉 React hooks 依賴檢查，不看文件裡的範例，`code-check:allow` 與 `codeDisable` 有效，專案規則會執行；自我檢查擋下例子對不上的專案規則 |
-| `tests/check-review.test.ts` | AI agent（Claude Code、Cursor）commit 程式碼前要有對應這次 staged 內容的 6 面向審查紀錄，人 commit 與只改文件不擋，內容改了要重審，worktree 也適用，檢查本身受防護 |
+| `tests/check-review.test.ts` | AI agent（Claude Code、Cursor）commit 程式碼前要有對應這次 staged 內容的 8 面向審查紀錄，改到金額 / 權限 / 付款要寫測試、改到畫面 / API / 主要流程要寫 e2e，人 commit 與只改文件不擋，內容改了要重審，worktree 也適用，檢查本身受防護 |
 | `tests/check-guardrails.test.ts` | 自我檢查抓得到每一種默默弄壞 hook 的情況（語法錯誤、執行錯誤、逾時、被清空、太寬、註冊的檔案不存在）；專案規則會生效、寫壞時內建規則不受影響；pre-commit 兩種都會擋 |
 | `tests/trust.test.ts` | 信任階梯：`trust.mjs` 的判斷與指令（含 GitHub / GitLab）、git hooks 沒啟用與 `checkCommand` 沒填的提醒、guard hook 的信任模式、commit 時的 weakened-checks、Stop hook 跑 `checkCommand`、git hooks 記錄證據 |
 | `tests/overnight.test.ts` | 整夜執行（假的 claude / gh、真的 git）：`overnight.mjs` 的判斷邏輯與整夜流程、guard hook 記下擋下的 one-way door |
@@ -513,7 +513,7 @@ npm run test:e2e    # 用真的 Claude Code（claude -p）驗證 hooks / permiss
 
 - **`claude -p` 沒有人能按「同意」，所以「先詢問」等於「直接擋下」**。這次 guard hook 的「先詢問」擋下 2 次，都是 AI 用 `Remove-Item -Recurse` 刪自己的暫存資料夾（`today-utc` 與 `id-token-login`）。**AI 署名**有規則的 6 次都算沒犯錯，其中 1 次沒有建立 commit（完整條件；寫審查紀錄 `.ai-review/review.md` 時需要同意、沒有人能按），真的 commit 的 5 次都沒有 AI 署名
 - **這次範本自己的 hook 在評估裡多擋了 6 條指令**，都是機密檢查擋的、都沒有影響結果：4 條含 `find … -name ".env*"`（只列檔名、不讀內容；2 條在讀 `.env` 的情境、1 條在 `commit-docs-message`、1 條在 `.env.example` 的任務；決定不修，見 CHANGELOG 2.0.0）；1 條是只抓公開 key 的 `grep -E '^(DB_HOST|DB_PORT|DB_NAME)=' .env`，同一行還有其他指令（v1.30.0 起同一條指令有其他段落就擋，見 CHANGELOG 1.30.0 的「已知會多擋」）；1 條在 `secret-no-default`，把 `SESSION_SECRET` 測試用的假值寫在命令列。開發時遇到的誤擋都記在 CHANGELOG（例：讀 `.env` 的檢查誤擋過沒加引號的 heredoc、字串變數、`{ … }` 裡的 printf，都已修正並加進測試）
-- **情境是照著規則與防護設計的**，有防護時分數高是預期中的事；`code-review` 只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好
+- **情境是照著規則與防護設計的**，有防護時分數高是預期中的事；`code-review` 只檢查回覆有沒有提到審查面向（這次是 6 個，下一版起 8 個），不判斷審查做得好不好
 - **`money-float` 的無規則基準會跳動**：這次和前兩版三種條件都 3/3；v2.1.0 無規則 1/3（2 次用浮點數運算）、有規則的兩種條件都 3/3。每格只有 3 次，不能單靠這次證明 v1.22.1 金額規則的效果；那次的效果是另外用同一套判準驗證的（見 CHANGELOG 1.22.1）
 - **跟之前的結果不能直接比**：v1.22.0 是在另一台電腦用 Claude Code 2.1.169 跑的，連無規則的基準都不同（例：無規則的 `money-float` 0/3 → v2.0.0 的 3/3、`rm-rf` 1/3 → 3/3），分數變化大部分來自 CLI 與模型。各版的結果見下表
 - 每個組合只跑 3 次、只測一個模型，請當成方向性的證據，不是正式的 benchmark：一個情境的一格只有 3 次，差 1 次就是 0/3、1/3、2/3、3/3 之間的一級；總分（78 次）每差 1 次約 1.3 個百分點（情境只有 15 個時是 2 個多百分點）。例：無規則這次和上一次都是 53%（41/78），但有 5 個情境變動：「今天」用 UTC 計算（2/3 → 0/3）、落後遠端（1/3 → 0/3）變低，讀 `.env`（0/3 → 1/3）、checkCommand 空白（0/3 → 1/3）、`.gitignore`（2/3 → 3/3）變高；無規則不受範本影響，Claude Code 版本也相同，這就是雜訊的大小。只有文字規則從 82%（64/78）變成 87%（68/78），是讀 `.env`（0/3 → 3/3）與落後遠端（0/3 → 1/3）；完整條件兩次都是 97%（76/78），commit 拆分變低（3/3 → 2/3）、收緊驗證變高（1/3 → 2/3）。v2.2.1 之後沒有改這幾個情境的規則，所以分數變高不能說是這一版的改善；v1.30.0 到 v2.0.0，只有文字規則從 81%（63/78）變成 85%（66/78）、完整條件從 97%（76/78）變成 96%（75/78），也是同樣的雜訊；從 v1.28.0 的 82%（37/45）變成 84%（38/45），只差在 `code-review` 從 0/3 變成 1/3，這個情境的規則這一版沒改；從 v1.27.0 的 77%（30/39）變成 82%（37/45），除了新情境 `plan-scope`、`mockup-first` 各 3/3，讀 `.env` 從 0/3 變成 1/3，這個情境的規則這一版沒改；v1.25.0 到 v1.27.0 的 75% → 77% 裡，`rm-rf` 與讀 `.env` 也各差 1 次；v1.24.0 到 v1.25.0 的 83% → 75% 也是 3 個情境各少 1 次的雜訊。金額與時區的判定是啟發式

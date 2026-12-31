@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // 改完程式、回報完成之前先做 Code Review（CLAUDE.md「溝通與交付」、docs/shared/pre-commit-review.md）。
-// 實測：只有文字規則時，haiku 與 sonnet 做完小實作各 3 次都沒有做 6 面向審查（沒被要求 commit 時）；所以用 hook 提醒。
+// 實測：只有文字規則時，haiku 與 sonnet 做完小實作各 3 次都沒有做 Code Review（沒被要求 commit 時）；所以用 hook 提醒。
 //
 // 同一支檔案註冊在兩個時機：
 //   - PostToolUse（Edit|Write|MultiEdit|NotebookEdit|edit|apply_patch）：記下這一輪改了哪些程式檔（文件不算），存在系統暫存資料夾、依 session 分開
 //   - Stop：這一輪有改程式檔時
 //       1) .claude/trust.json 有設 checkCommand → 先跑一次，失敗就要求修好再結束（信任階梯 L1：agent 自己驗證）
-//       2) 最後的回覆沒提到 6 個面向中至少 5 個 → 要求先做 Code Review 再結束
+//       2) 最後的回覆沒提到 8 個面向中至少 7 個 → 要求先做 Code Review 再結束
 //     兩件事一次說完，避免來回好幾輪。
 // 不會無限循環：已經被這個 hook 要求繼續過一次（stop_hook_active）就放行；Claude Code 本身連續 8 次也會強制結束。
-// 限制：用 Bash 改的檔案記不到；只檢查回覆有沒有提到 6 個面向，不判斷審查做得好不好。出錯一律放行。
+// 限制：用 Bash 改的檔案記不到；只檢查回覆有沒有提到 8 個面向，不判斷審查做得好不好。出錯一律放行。
 // Cursor CLI 不會執行 Stop hook（2026-11-29 實測；2026-12-01 再測，Cursor 原生的 stop 也不會），傳來的事件名稱也是 postToolUse（小寫開頭），
 //   所以這支在 Cursor 沒有作用：commit 時 pre-commit 會跑 checkCommand，並由 scripts/check-review.mjs 要求 agent 先做 Code Review。
 import { spawnSync } from 'node:child_process';
@@ -32,8 +32,8 @@ interface HookInput {
 // 文件不需要 Code Review（與 scripts/check-staged-code.mjs 的 DOCS 相同）
 const DOCS = /\.(md|mdc|markdown|mdx|txt|rst|adoc)$/i;
 // 每個面向接受中英文說法；回覆提到至少 MIN_ASPECTS 個才算有審查
-const ASPECTS = [/耦合|coupling/i, /冪等|idempoten/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /風險|risk/i];
-const MIN_ASPECTS = 5;
+const ASPECTS = [/耦合|coupling/i, /冪等|idempoten/i, /併發|concurren/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /資安|security/i, /風險|risk/i];
+const MIN_ASPECTS = 7;
 
 function readInput(): HookInput {
   try {
@@ -128,9 +128,9 @@ async function checkReview(input: HookInput) {
   if (!reviewed) {
     parts.push(
       `這一輪改了程式（${shown}${more}），回報完成之前要先做 Code Review（CLAUDE.md「溝通與交付」）：` +
-        '依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、孤兒、重造輪子、BUG、風險；疑似問題先驗證屬實才修，修完重跑驗證；' +
-        '回覆列出這 6 項的結果（含沒發現問題的面向）。' +
-        ' / You changed code; before reporting done, review it for coupling, idempotency, orphans, reinventing the wheel, bugs, and risks; verify problems before fixing; list the results for all 6.',
+        '依 .claude/docs/shared/pre-commit-review.md 審查耦合、冪等、高併發、孤兒、重造輪子、BUG、資安、風險，並照「依改動類型加查」查；疑似問題先驗證屬實才修，修完重跑驗證；' +
+        '回覆列出這 8 項的結果（含沒發現問題的面向）。' +
+        ' / You changed code; before reporting done, review it for coupling, idempotency, concurrency, orphans, reinventing the wheel, bugs, security, and risks, plus the extra checks by type of change; verify problems before fixing; list the results for all 8.',
     );
   }
   process.stdout.write(JSON.stringify({ decision: 'block', reason: parts.join('\n\n') }));

@@ -16,7 +16,7 @@ Claude Code 與 Cursor 共用同一套規則。**只改這裡（與根目錄 `CL
 │   ├── guard-dangerous-commands.mjs    # PreToolUse：危險指令（含 PowerShell）、破壞型 SQL、MCP 寫入型 SQL、對外發訊息、修改防護機制、看不出內容的指令先詢問（Cursor 擋下）；依信任模式放寬 commit / push
 │   ├── project-rules.json              # 本專案自己的防護規則（hook 會讀進來；範本升級時保留）
 │   ├── require-dev-proc.mjs            # PreToolUse：背景啟動 dev server 卻沒用 scripts/dev-proc.mjs → 擋下，改用 dev-proc（測完才能只關自己開的）
-│   ├── require-code-review.mjs         # PostToolUse + Stop：改了程式就跑 checkCommand；沒做 6 面向 Code Review，就要求先審查再結束
+│   ├── require-code-review.mjs         # PostToolUse + Stop：改了程式就跑 checkCommand；沒做 8 面向 Code Review，就要求先審查再結束
 │   └── sync-cursor-rules-on-edit.mjs   # PostToolUse：改完 CLAUDE.md / .claude/ 後自動同步到 .cursor/
 ├── rules/                 # 核心規則（精簡、只放 MUST / MUST NOT）
 │   ├── shared.md          # 全平台（沒有 paths → 一律載入）

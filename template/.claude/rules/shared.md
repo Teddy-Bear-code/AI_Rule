@@ -50,7 +50,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 每次 commit 前照 [pre-commit-review.md](../docs/shared/pre-commit-review.md) 的 10 個步驟做：
 確認有被要求 → fetch 確認分支與遠端 → 驗證通過 → 分清楚本次變更 → 排除不該進版控的 → 決定怎麼拆 → 逐一 add → Code Review → 寫 message → 確認結果。
 
-- Code Review 以「10 年資深全端工程師」角度審查 6 個面向：**耦合、冪等、孤兒、重造輪子、BUG、風險**
+- Code Review 以「10 年資深全端工程師」角度審查 8 個面向：**耦合、冪等、高併發、孤兒、重造輪子、BUG、資安、風險**
 - 問題**先驗證屬實**才修；修完重跑驗證，才回報完成或 commit
 
 ## Security
@@ -77,7 +77,7 @@ description: 全平台共用規則（驗證、Git、型別同步、安全、時�
 - **策略 A（領域計算寫單元測試）**：金額計算、狀態判斷、彙總等純函式 MUST 寫單元測試；修這類 bug 先寫出會失敗的測試。Endpoint 與畫面靠實測
 - **策略 B（不寫單元測試）**：使用者明確要求才寫測試檔；驗證靠實測。純函式在上方用註解寫「行為對照表」（輸入 → 輸出＋邊界）
 
-- 測行為，不測實作：不寫照抄實作的測試（tautological test），它證明不了任何事；測使用者看得到的結果
+- 測行為，不測實作：不寫照抄實作的測試（tautological test），它證明不了任何事；測使用者看得到的結果。不論選哪個策略，**金額、權限、付款的邏輯一定要有自動測試**；改到畫面、API、主要流程（登入、付款、下單），commit 前跑相關的 e2e（見 [pre-commit-review.md](../docs/shared/pre-commit-review.md)「依改動類型加查」）
 
 實測方式：
 - Endpoint：dev server + curl + **讀 log** + SQL 對答案（見 [dev-server-testing.md](../docs/backend/dev-server-testing.md)）

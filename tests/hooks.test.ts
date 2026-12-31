@@ -2103,7 +2103,7 @@ describe('sync-cursor-rules-on-edit：改完規則自動同步', () => {
 
 describe('require-code-review：改完程式、回報完成前要 Code Review', () => {
   const HOOK = path.join(TEMPLATE, '.claude', 'hooks', 'require-code-review.mjs');
-  const REVIEW = '| 耦合 | 無 |\n| 冪等 | 無 |\n| 孤兒 | 無 |\n| 重造輪子 | 無 |\n| BUG | 無 |\n| 風險 | 無 |';
+  const REVIEW = '| 耦合 | 無 |\n| 冪等 | 無 |\n| 高併發 | 無 |\n| 孤兒 | 無 |\n| 重造輪子 | 無 |\n| BUG | 無 |\n| 資安 | 無 |\n| 風險 | 無 |';
   // 狀態檔放系統暫存資料夾：測試時指到沙盒，不留下檔案
   const ctx = (t: TestContext) => {
     const tmp = makeEmptyDir(t);
@@ -2121,21 +2121,27 @@ describe('require-code-review：改完程式、回報完成前要 Code Review', 
     const r = c.stop();
     assert.equal(r.code, 0);
     assert.equal(r.json?.decision, 'block');
-    assert.match(r.json!.reason!, /Code Review[\s\S]*耦合、冪等、孤兒、重造輪子、BUG、風險/);
+    assert.match(r.json!.reason!, /Code Review[\s\S]*耦合、冪等、高併發、孤兒、重造輪子、BUG、資安、風險/);
     assert.match(r.json!.reason!, /discount\.ts/);
   });
 
-  test('回覆有 6 面向的結果 → 放行，下一輪不再要求', (t) => {
+  test('回覆有 8 面向的結果 → 放行，下一輪不再要求', (t) => {
     const c = ctx(t);
     c.edit('/p/src/a.ts');
     assert.equal(c.stop({ last_assistant_message: REVIEW }).stdout.trim(), '');
     assert.equal(c.stop().stdout.trim(), '', '已審查過的修改不再要求');
   });
 
+  test('只有舊版 6 個面向（沒有高併發、資安）→ 要求補上', (t) => {
+    const c = ctx(t);
+    c.edit('/p/src/a.ts');
+    assert.equal(c.stop({ last_assistant_message: REVIEW.replace(/\| (高併發|資安) \| 無 \|\n/g, '') }).json?.decision, 'block');
+  });
+
   test('英文的審查結果也算', (t) => {
     const c = ctx(t);
     c.edit('/p/src/a.py');
-    const en = 'Coupling: none. Idempotency: ok. Orphans: none. Reinventing the wheel: no. Bugs: none. Risks: none.';
+    const en = 'Coupling: none. Idempotency: ok. Concurrency: none. Orphans: none. Reinventing the wheel: no. Bugs: none. Security: none. Risks: none.';
     assert.equal(c.stop({ last_assistant_message: en }).stdout.trim(), '');
   });
 
