@@ -19,6 +19,13 @@ v2.2.2 之後的每一條，第一行寫英文摘要，下一行開始寫中文�
 
 ## [Unreleased]
 
+### Fixed
+
+- **On Windows without Git Bash, a slow or broken helper hook no longer blocks normal commands.** `require-dev-proc` and the `PermissionRequest` guard now set `"onFailure": "continue"`; the hooks that guard dangerous commands and secrets still block ([#85](https://github.com/Teddy-Bear-code/AI_Rule/issues/85)).<br>
+  **Windows 沒有 Git Bash 時，輔助用的 hook 逾時或壞掉不再擋下正常指令**（[issue #85](https://github.com/Teddy-Bear-code/AI_Rule/issues/85)）：這種電腦上，`PreToolUse` 與 `PermissionRequest` 的 hook 沒寫 `onFailure` 就等於擋下。2026-12-31 在 Windows 用 Claude Code 2.1.358 模擬沒有 Git Bash 實測：24 個忙碌程序時，正常指令 5 次全被 `require-dev-proc` 的 5 秒逾時擋下；`PermissionRequest` 的 guard 逾時或出錯時，使用者還沒回答指令就被擋。兩個都寫明 `"onFailure": "continue"` 後照常執行或詢問。`PreToolUse` 的 guard 與機密檢查不變，壞掉照樣擋
+- **The guard hook now follows symlinks and Windows junctions when Cursor or Grok Build edits a file,** so a guardrail file can't be changed through a harmless-looking path ([#81](https://github.com/Teddy-Bear-code/AI_Rule/issues/81)).<br>
+  **Cursor 與 Grok Build 用寫檔工具經過連結改防護檔案，guard hook 也會擋下**（[issue #81](https://github.com/Teddy-Bear-code/AI_Rule/issues/81)）：原本只比對輸入的路徑，2026-12-31 在 Windows 用 Grok Build 2.0.25 實測，經過 junction 改 `trust.json`、`settings.json`、hook 檔，6 次都成功。現在解開連結後再判斷一次。Claude Code 同樣情境本來就會停下來詢問，沒有改到。shell 指令經過連結的寫法仍看不出來
+
 ## [2.3.0] - 2026-12-30
 
 ### Changed
