@@ -862,9 +862,35 @@ function patchedFiles(patch) {
   return files;
 }
 
-function checkEdit(toolInput) {
+/**
+ * 解開符號連結與 Windows 的 junction 後，實際會寫到的位置。檔案還不存在 → 解開上層資料夾；指到還不存在的檔案的連結也要解開（寫入會建立那個檔案）。
+ * 硬連結看不出來，但寫檔工具是換掉整個檔案，不會改到另一邊（issue #81，2026-12-31 在 Windows 實測）
+ */
+function realFile(file, hops = 0) {
+  try {
+    return fs.realpathSync.native(file);
+  } catch {
+    // 不存在，往下一層一層解
+  }
+  const parent = path.dirname(file);
+  if (parent === file) return file;
+  const real = path.join(realFile(parent, hops), path.basename(file));
+  try {
+    return hops < 10 ? realFile(path.resolve(path.dirname(real), fs.readlinkSync(real)), hops + 1) : real;
+  } catch {
+    return real; // 不是連結
+  }
+}
+
+/** 寫檔工具要改的檔案有沒有符合 pattern：看輸入的路徑，也看解開連結後的真實位置 */
+function editedFile(toolInput, cwd, pattern) {
   // opencode 的 edit 是 filePath
-  const file = [String(toolInput?.file_path ?? toolInput?.filePath ?? toolInput?.path ?? toolInput?.notebook_path ?? ''), ...patchedFiles(String(toolInput?.patch ?? ''))].find((x) => PROTECTED_FILE.test(x));
+  const files = [String(toolInput?.file_path ?? toolInput?.filePath ?? toolInput?.path ?? toolInput?.notebook_path ?? ''), ...patchedFiles(String(toolInput?.patch ?? ''))].filter(Boolean);
+  return files.find((x) => pattern.test(x)) ?? files.map((x) => realFile(path.isAbsolute(x) ? x : `${cwd}${path.sep}${x}`)).find((x) => pattern.test(x));
+}
+
+function checkEdit(toolInput, cwd, pattern = PROTECTED_FILE) {
+  const file = editedFile(toolInput, cwd, pattern);
   return file ? { reason: `修改防護機制本身（${file.split(/[\\/]/).slice(-2).join('/')}）：git hooks、檢查腳本、Claude 設定、信任模式 / modifies the guardrails themselves` } : null;
 }
 
@@ -959,15 +985,15 @@ function targetsThisRepo(toolInput, cwd) {
  * Grok Build 會把超過 128 KB 的 tool_input 換成截斷的 JSON 字串（toolInputTruncated，看它的原始碼），讀不到欄位就等於沒檢查（issue #77）。
  * 寫檔工具還看得到檔案路徑就照常判斷，其他一律當作看不完
  */
-function checkTruncated(tool, text) {
+function checkTruncated(tool, text, cwd) {
   const file = EDIT_TOOLS.has(tool) && text.match(/[{,]"(?:file_path|filePath|path)":("(?:[^"\\]|\\.)*")/)?.[1];
-  return file ? checkEdit({ file_path: JSON.parse(file) }) : TOO_SLOW;
+  return file ? checkEdit({ file_path: JSON.parse(file) }, cwd) : TOO_SLOW;
 }
 
 /** 這次呼叫命中的規則；沒命中（可以直接做）→ null */
 function check(input, tool, cwd, relaxed, opened) {
   if (typeof input.tool_input === 'string') {
-    return ['Bash', 'PowerShell', 'Shell'].includes(tool) || tool.startsWith('mcp__') || EDIT_TOOLS.has(tool) ? checkTruncated(tool, input.tool_input) : null;
+    return ['Bash', 'PowerShell', 'Shell'].includes(tool) || tool.startsWith('mcp__') || EDIT_TOOLS.has(tool) ? checkTruncated(tool, input.tool_input, cwd) : null;
   }
   const cursor = input.cursor_version !== undefined;
   if (tool === 'Bash' || tool === 'PowerShell' || tool === 'Shell') {
@@ -978,7 +1004,7 @@ function check(input, tool, cwd, relaxed, opened) {
   if (tool.startsWith('mcp__')) return checkMcp(tool, input.tool_input ?? {}, opened && targetsThisRepo(input.tool_input, cwd) ? new Set([...relaxed, 'push']) : relaxed);
   if (!EDIT_TOOLS.has(tool)) return null;
   // Claude Code 的其他防護檔由 settings.json 的 Edit ask 負責；全開的狀態檔在 .git/ 底下（worktree 時在專案外），那裡寫不到
-  return cursor || OPEN_STATE_FILE.test(String(input.tool_input?.file_path ?? '')) ? checkEdit(input.tool_input) : null;
+  return checkEdit(input.tool_input, cwd, cursor ? PROTECTED_FILE : OPEN_STATE_FILE);
 }
 
 /**

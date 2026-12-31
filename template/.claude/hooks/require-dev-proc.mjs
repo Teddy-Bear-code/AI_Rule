@@ -5,7 +5,8 @@
 //   2026-11-30 實測（haiku，8 次）：只有文件與 guard 時，7 次用名稱關或留下沒關的 server，0 次用 dev-proc；
 //   加上這支 hook 後 8 次都用 dev-proc 啟動與關閉，0 次用名稱關、0 次留下。
 // 只擋背景啟動（run_in_background、Grok Build 的 monitor 工具（一定在背景）與 background / is_background / block_until_ms: 0（名稱依版本不同）、結尾 &、nohup、Start-Process、start /b）；前景執行（例：npm run build）不管。
-// 專案沒有 scripts/dev-proc.mjs → 不擋。hook 本身出錯 → 放行（不因為 hook 壞掉卡住工作）。
+// 專案沒有 scripts/dev-proc.mjs → 不擋。hook 本身出錯或逾時 → 放行（不因為 hook 壞掉卡住工作）；
+// settings.json 要寫 "onFailure": "continue"：Windows 沒有 Git Bash 時，沒寫就會擋下（issue #85）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

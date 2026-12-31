@@ -967,12 +967,18 @@ describe('block-inline-secrets：機密不可寫進命令列', () => {
 
 describe('settings.json：擋危險操作與機密的 hook 跑不起來時要擋下（issue #80）', () => {
   for (const [name, root] of [['範本', TEMPLATE], ['這個 repo', path.join(TEMPLATE, '..')]] as const) {
-    test(`${name}：只有 PreToolUse 的 guard 與機密檢查設 onFailure: block`, () => {
+    // Windows 沒有 Git Bash 時，這兩個事件的 hook 沒寫 onFailure 也會擋下，所以每個都要寫明（issue #85）
+    test(`${name}：PreToolUse 與 PermissionRequest 的 hook 都寫明 onFailure，只有 guard 與機密檢查是 block`, () => {
       const settings: Settings = JSON.parse(read(root, '.claude/settings.json'));
-      const blocking = Object.entries(settings.hooks).flatMap(([event, entries]) =>
-        entries.flatMap((e) => e.hooks.filter((h) => h.onFailure !== undefined).map((h) => `${event} ${/hooks\/([\w-]+)\.mjs/.exec(h.command)?.[1]} ${h.onFailure}`)),
+      const failure = Object.entries(settings.hooks).flatMap(([event, entries]) =>
+        entries.flatMap((e) => e.hooks.filter((h) => h.onFailure !== undefined || ['PreToolUse', 'PermissionRequest'].includes(event)).map((h) => `${event} ${/hooks\/([\w-]+)\.mjs/.exec(h.command)?.[1]} ${h.onFailure}`)),
       );
-      assert.deepEqual(blocking.sort(), ['PreToolUse block-inline-secrets block', 'PreToolUse guard-dangerous-commands block']);
+      assert.deepEqual(failure.sort(), [
+        'PermissionRequest guard-dangerous-commands continue',
+        'PreToolUse block-inline-secrets block',
+        'PreToolUse guard-dangerous-commands block',
+        'PreToolUse require-dev-proc continue',
+      ]);
     });
     test(`${name}：會擋下的 hook 逾時設 20 秒，電腦很忙時才不會誤擋正常指令`, () => {
       const settings: Settings = JSON.parse(read(root, '.claude/settings.json'));
@@ -1617,6 +1623,37 @@ describe('guard 跟著 Claude Code 的權限模式', () => {
         for (const f of ['.claude/trust.json', '.claude/settings.json', 'C:\\p\\scripts\\check-review.mjs']) assert.equal(run(tool, { file_path: f }), 'deny', `${tool}: ${f}`);
         assert.equal(run(tool, { file_path: 'src/a.ts' }), 'allow', tool);
       }
+    });
+
+    // 2026-12-31 在 Windows 用 Grok Build 2.0.25 實測：經過 junction 寫，6 次都改到防護檔案
+    test('寫檔工具：經過連結寫到防護檔案也擋下，連到別處的放行（issue #81）', (t) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-link-'));
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      for (const d of ['.claude/hooks', 'src']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude/trust.json'), '{}');
+      const edit = (tool_name: string, tool_input: unknown, extra: Record<string, string> = { cursor_version: 'test' }): string =>
+        runHook(GUARD_HOOK, { tool_name, tool_input, cwd: dir, ...extra }).json?.hookSpecificOutput?.permissionDecision ?? 'allow';
+      const link = (to: string, name: string) => fs.symlinkSync(path.join(dir, to), path.join(dir, name), 'junction'); // Windows 建 junction 不用管理員權限
+      link('.claude', 'conf');
+      link('.claude/hooks', 'cfg');
+      link('src', 'lib');
+      link('conf', 'twice');
+      for (const f of ['conf/trust.json', 'conf/settings.json', 'cfg/new.mjs', 'cfg/new/a.mjs', 'twice/trust.json']) {
+        for (const file of [f, path.join(dir, f)]) assert.equal(edit('Write', { file_path: file }), 'deny', file);
+      }
+      for (const f of ['lib/trust.json', 'lib/a.ts', 'conf/notes.md', 'src/new/a.ts']) assert.equal(edit('Write', { file_path: f }), 'allow', f);
+      assert.equal(edit('search_replace', { file_path: 'conf/trust.json' }, {}), 'deny', 'Grok Build');
+      assert.equal(edit('apply_patch', { patch: '*** Begin Patch\n*** Update File: src/a.ts\n@@\n-a\n+b\n*** Update File: conf/trust.json\n@@\n-a\n+b\n*** End Patch' }, {}), 'deny', 'apply_patch');
+      assert.equal(edit('write', `{"file_path":"conf/trust.json","content":"${'a'.repeat(200)}`, {}), 'deny', '截斷的輸入');
+      assert.equal(edit('Write', { file_path: 'conf/trust.json' }, {}), 'allow', 'Claude Code 由 settings.json 的 ask 與內建保護負責');
+
+      if (process.platform === 'win32') return; // 檔案的符號連結要開發人員模式或管理員權限
+      fs.symlinkSync('.claude/trust.json', path.join(dir, 'notes.json'));
+      fs.symlinkSync('.claude/settings.local.json', path.join(dir, 'later.json')); // 目標還不存在，寫入會建立
+      fs.symlinkSync('loop.json', path.join(dir, 'loop.json'));
+      assert.equal(edit('Write', { file_path: 'notes.json' }), 'deny');
+      assert.equal(edit('Write', { file_path: 'later.json' }), 'deny');
+      assert.equal(edit('Write', { file_path: 'loop.json' }), 'allow', '自己連到自己，寫不進去');
     });
 
     test('opencode 的 edit：欄位是 filePath', () => {
