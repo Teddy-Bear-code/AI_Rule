@@ -145,6 +145,14 @@ function defaultBranch(root) {
   return { name: git(root, ['rev-parse', '--abbrev-ref', 'HEAD']), ref: 'HEAD' };
 }
 
+const UNPUSHED = (n) => `⚠ 本機的 main 有 ${n} 個 commit 還沒 push，任務從遠端的 main 開始，不會包含這些 / ${n} unpushed commit(s) on local main are not in the tasks`;
+
+/** 本機的 main 比遠端多幾個 commit；沒有遠端、或沒有本機的 main 就是 0 */
+function unpushed(root) {
+  const { name, ref } = defaultBranch(root);
+  return ref.startsWith('origin/') ? Number(git(root, ['rev-list', '--count', `${ref}..refs/heads/${name}`]) ?? 0) : 0;
+}
+
 /** worktree 放在專案旁邊（<專案>.overnight/），不動使用者目前的工作目錄 */
 const worktreeDir = (root, id) => path.join(path.dirname(root), `${path.basename(root)}.overnight`, id);
 const label = (c) => (c.mode === 'ladder' ? `ladder L${c.level}` : c.mode);
@@ -263,11 +271,12 @@ function finish(root, config, task, rec, { wt, branch, base, hasRemote }) {
  * 只在用完就刪的 worktree 裡做，不動任何分支；不到兩個任務可以合就不用測，回傳 null
  */
 export function combine(root, config, results, todo, run, until) {
-  // GitLab 的 merge 只是設定 auto-merge，可能還沒進 main：還沒進的也要一起測；查不到狀態就當作還沒進
+  // GitLab 的 merge 只是設定 auto-merge、GitHub 用 merge queue 時只是開始排隊，可能還沒進 main：還沒進的也要一起測；查不到狀態就當作還沒進
   const waiting = (r) => {
-    if (r.status !== 'merged' || !r.pr || detectForge(root, config) !== 'gitlab') return false;
+    const forge = r.status === 'merged' && r.pr ? detectForge(root, config) : null;
+    if (!forge) return false;
     try {
-      return prInfo(root, 'gitlab', String(r.pr)).state !== 'MERGED';
+      return prInfo(root, forge, String(r.pr)).state !== 'MERGED';
     } catch {
       return true;
     }
@@ -354,9 +363,12 @@ function start(root, argv) {
   const todo = pendingTasks(parseTodos(fs.readFileSync(file, 'utf8')), readLedger(root)).slice(0, maxTasks);
   say(`模式 / Mode：${label(config)}；要做 ${todo.length} 個任務 / tasks to run${until ? `；做到 ${until.toLocaleString()}` : ''}`);
   todo.forEach((t) => say(`  ${t.n}. ${t.title}  → agent/${t.id}`));
+  if (todo.length && git(root, ['remote', 'get-url', 'origin']) !== null) git(root, ['fetch', '-q', 'origin']);
+  const ahead = todo.length ? unpushed(root) : 0;
+  if (ahead) say(UNPUSHED(ahead));
   if (argv.includes('--dry-run') || !todo.length) return 0;
   const run = new Date().toISOString().replace(/[-:]/g, '').slice(0, 13);
-  appendLedger({ type: 'overnight', run, event: 'start', mode: label(config) }, root);
+  appendLedger({ type: 'overnight', run, event: 'start', mode: label(config), ...(ahead ? { unpushed: ahead } : {}) }, root);
   let failures = 0;
   const results = [];
   let reason = '任務都做完了 / queue done';
@@ -409,6 +421,7 @@ export function renderReport(ledger, run, extras = {}) {
   const end = events.find((e) => e.event === 'end');
   const blocked = ledger.filter((e) => e.type === 'blocked' && tasks.some((t) => t.id === e.task) && (!startAt || e.at >= startAt.at));
   const out = [`# 整夜執行報告 / Overnight report：${run}`, '', `- 模式 / Mode：${startAt?.mode ?? '?'}；${startAt?.at ?? '?'} → ${end?.at ?? '（沒有正常結束：被中斷或還在跑） / not finished'}`];
+  if (startAt?.unpushed) out.push(`- ${UNPUSHED(startAt.unpushed)}`);
   if (end) out.push(`- 結束原因 / Stopped：${end.reason}`);
   const count = (s) => tasks.filter((t) => t.status === s).length;
   // 同一個指令擋下好幾次只列一次

@@ -337,6 +337,54 @@ for (const f of fs.readdirSync('.').filter((n) => n.startsWith('used'))) if (!de
     assert.match(night.renderReport([{ type: 'combined', run: 'x', at: '', included: [1, 2], conflicts: [], check: 'pass', stale: true }], 'x'), /通過[^\n]*可能不是最新的 main/);
   });
 
+  test('main 自己失敗的指令跟合起來時不同 → 寫 main 的那個；本機 main 沒 push 的 commit 會提醒', (t) => {
+    const { dir, env, log } = setup(t, [{ 'a.txt': 'a\n' }, { 'used.txt': 'getUser\n' }]);
+    withRemote(t, dir, {});
+    write(dir, 'used.txt', 'missing\n');
+    git(dir, 'commit', '-qam', 'broken');
+    assert.match(go(dir, ['--dry-run'], env).stdout, /本機的 main 有 1 個 commit 還沒 push/);
+    git(dir, 'push', '-q', 'origin', 'main');
+    assert.doesNotMatch(go(dir, ['--dry-run'], env).stdout, /還沒 push/);
+    // 第 2 項修好 main，但第 1 項的「驗證：」在合起來時失敗
+    const heads = ['a.txt', 'used.txt'].map((f, i) => {
+      git(dir, 'checkout', '-q', '-b', `agent/${i + 1}`, 'main');
+      write(dir, f, 'getUser\n');
+      git(dir, 'add', f);
+      git(dir, 'commit', '-qm', 'task');
+      return git(dir, 'rev-parse', 'HEAD').stdout.trim();
+    });
+    git(dir, 'checkout', '-q', 'main');
+    process.env.CHECK_LOG = log;
+    t.after(() => delete process.env.CHECK_LOG);
+    const results = heads.map((head, i) => ({ type: 'task' as const, run: 'x', id: `${i + 1}`, n: i + 1, title: '', pending: [], status: 'branch' as const, branch: `agent/${i + 1}`, head }));
+    const c = night.combine(dir, trust.readConfig(dir).config, results, [{ id: '1', verify: 'node -e "process.exit(1)"' }], 'x', null)!;
+    assert.deepEqual([c.check, c.baseFails, c.command], ['fail', true, 'node check.mjs']);
+    assert.match(c.output!, /used\.txt is broken/);
+    assert.match(night.renderReport([{ type: 'overnight', run: 'x', at: '', event: 'start', unpushed: 2 }], 'x'), /有 2 個 commit 還沒 push/);
+  });
+
+  test('GitHub 用 merge queue、還在排隊的 PR 也合進來測', (t) => {
+    const { dir, env } = setup(t, [RENAME, { 'used-profile.txt': 'getUser\n' }]);
+    withRemote(t, dir, { mode: 'ladder', level: 3, forge: 'github', lowRiskPaths: ['defined.txt', 'used.txt'] });
+    const tmp = makeEmptyDir(t);
+    const gh = path.join(tmp, 'gh.mjs');
+    // pr merge 成功只代表排進佇列：pr view 一直是 OPEN
+    fs.writeFileSync(gh, `import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const a = process.argv.slice(2);
+const g = (...x) => execFileSync('git', x, { encoding: 'utf8' });
+const f = (n) => ${JSON.stringify(tmp + path.sep)} + n;
+const k = a.slice(0, 2).join(' ');
+if (k === 'pr create') { const n = fs.existsSync(f(1)) ? 2 : 1; fs.writeFileSync(f(n), a[a.indexOf('--head') + 1]); console.log('https://github.com/o/r/pull/' + n); }
+else if (k === 'pr view') console.log(JSON.stringify({ number: Number(a[2]), state: 'OPEN', headRefOid: g('rev-parse', fs.readFileSync(f(a[2]), 'utf8')).trim() }));
+else if (k === 'pr diff') console.log(g('diff', '--name-only', 'main...' + fs.readFileSync(f(a[2]), 'utf8')));
+else if (k !== 'pr checks' && k !== 'pr merge') process.exit(1);
+`);
+    const r = go(dir, [], { ...env, TRUST_GH_BIN: gh });
+    assert.deepEqual(tasksOf(dir).map((x) => x.status), ['merged', 'pr'], r.out);
+    assert.deepEqual([combinedOf(dir)?.included, combinedOf(dir)?.check, combinedOf(dir)?.culprit], [[1, 2], 'fail', 2], r.out);
+  });
+
   test('全部都有衝突 → 寫沒有可以測的，不說沒設定檢查指令', () => {
     const out = night.renderReport([{ type: 'combined', run: 'x', at: '', included: [], conflicts: [{ n: 1, branch: 'agent/1', files: ['a.txt'] }], check: 'none' }], 'x');
     assert.match(out, /每個分支都有衝突/);
