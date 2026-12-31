@@ -114,13 +114,15 @@ Letting feature code merge automatically too (only the user edits `trust.json`; 
 - Or switch to full auto (`auto`) and set `mainAutoDeploys` to `false`: PRs with ordinary code can merge too (see "Full auto" below)
 
 GitHub settings (the gate that actually holds; set by the user, or by the AI with `gh` after the user agrees):
-- Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick the CI job), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default); `trust.mjs` checks each one and lists what is missing (with Rulesets it can't see who may bypass, so confirm that yourself)
+- Settings → Branches (or Rules → Rulesets) protect main: Require status checks (pick the CI job, and tick Require branches to be up to date before merging), Require review from Code Owners, Do not allow bypassing the above settings (admins can bypass by default); `trust.mjs` checks each one and lists what is missing (with Rulesets it can't see who may bypass, so confirm that yourself)
+- Without "up to date", two PRs opened in parallel can both merge once each passes, yet break together (CI does not rerun when main moves). With it on, GitHub refuses `trust.mjs merge` → sync the latest main into the branch, let CI rerun, have the reviewer review the current head again, then merge
 - Templates: [ci.yml](../../../.github/workflows/ci.yml), [CODEOWNERS](../../../.github/CODEOWNERS)
 
 GitLab settings (the platform comes from `forge` in `trust.json`; `auto` looks at the remote URL and `.gitlab-ci.yml`; for a self-hosted GitLab whose URL doesn't show it, set `gitlab`):
 - Install and log in to `glab` (`glab auth login`, add `--hostname` for self-hosted)
 - Add `include: - local: .gitlab/ci/trust-checks.yml` to `.gitlab-ci.yml` (template: [trust-checks.yml](../../../.gitlab/ci/trust-checks.yml))
 - Settings → Merge requests: tick Pipelines must succeed; Settings → Repository → Protected branches: protect main, set Allowed to push to No one
+- The same "up to date" rule: in Settings → Merge requests, set Merge method to Merge commit with semi-linear history or Fast-forward merge; leave automatic rebase off (it rebases at merge time without rerunning CI); `trust.mjs` does not check this one, so confirm it yourself
 - Code Owners ([CODEOWNERS](../../../.gitlab/CODEOWNERS)) only block merges on Premium or above; on the Free tier only `trust.mjs merge` blocks files that always need a human
 - Using only one platform: delete the unused `.github/` or `.gitlab/`
 

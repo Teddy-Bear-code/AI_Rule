@@ -24,6 +24,7 @@ Before the first run:
 | Checks | The script runs `checkCommand` and the task's `Verify:` command itself instead of trusting the agent's "it passes" |
 | Review | A separate read-only [reviewer](../../agents/reviewer.md) reads the diff with a different model (`overnight.reviewModel`, opus by default) so it does not share the author's blind spots; first line PASS / FAIL, and anything else does not count as a pass |
 | Wrap-up | Checks or the finish condition failed, or no reviewer PASS → the branch stays local for you; strict / L1 → the branch stays local; L2 → push the branch and open a PR; L3 / full auto → merge under the L3 rules in [trust-ladder.md](trust-ladder.md) (otherwise the PR stays open) |
+| Combined check | At the end, the branches and PRs left from this run that passed on their own are merged onto the latest main (in a throwaway worktree; no branch is touched), and `checkCommand` plus each task's `Verify:` command run once more. Every task starts from main and can't see the others' changes, so passing alone does not mean working together (e.g. A renames a function while B adds code that calls the old name); a failure or conflict goes under "waiting on you", naming the task after which it starts to fail. Past `--until` this check still runs once, but it no longer looks for which task |
 | Stopping | The `--until` time is reached, `overnight.maxTasks` tasks are done, or `overnight.maxFailures` failures in a row (checks failed, no PASS, error); a single task is stopped after `overnight.taskMinutes` minutes |
 
 Finished tasks are not run again (the ledger records them); tasks that errored or were interrupted run again next time; to redo a finished task, reword it.
@@ -32,7 +33,7 @@ Finished tasks are not run again (the ledger records them); tasks that errored o
 
 `node scripts/overnight.mjs report` (also printed when the run ends and saved to `.git/overnight/<id>.md`):
 
-1. **Read "waiting on you" first**: blocked one-way doors (the full command and reason), the agent's questions (with its pick and the risk), PRs that need your review, branches whose checks failed, claude failures
+1. **Read "waiting on you" first**: blocked one-way doors (the full command and reason), the agent's questions (with its pick and the risk), PRs that need your review, branches whose checks failed, branches that only break together, claude failures
 2. Each task's "decision log": audit the non-obvious decisions instead of re-reading the whole run
 3. Review the PRs and branches, merge or ask for changes; spot-check what L3 already merged under "daily sampling" (`node scripts/trust.mjs sample`)
 4. Tick the tasks you checked in todos.md

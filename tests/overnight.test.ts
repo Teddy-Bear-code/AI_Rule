@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import type { BlockedEntry, LedgerEntry, TaskEntry } from '../src/template/scripts/trust.mts';
+import type { BlockedEntry, CombinedEntry, LedgerEntry, TaskEntry } from '../src/template/scripts/trust.mts';
 import { git, gitAvailable, makeEmptyDir, makeSandbox, read, run, type RunResult, runHook, TEMPLATE, write } from './helpers.ts';
 
 const night: typeof import('../src/template/scripts/overnight.mts') = await import(pathToFileURL(path.join(TEMPLATE, 'scripts', 'overnight.mjs')).href);
@@ -227,6 +227,88 @@ else { console.error('HTTP 404 Not Found'); process.exit(1); }
         assert.match(r.stdout, /PR #12 等你 review 與 merge/);
       } else assert.match(log, /\["pr","merge","12","--squash","--match-head-commit"/);
     }
+  });
+});
+
+// 2026-12-31 重現：每個任務都從 main 開始，各自通過、git 沒有衝突，合起來才壞，原本的報告沒有提醒
+describe('overnight.mjs：最後把留下的分支合起來測', { skip: !gitAvailable() && '沒有 git' }, () => {
+  // 第 N 項任務要寫的檔案；checkCommand：used.txt 的每個名稱都要在 defined.txt 裡
+  const CLAUDE = `import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+const prompt = fs.readFileSync(0, 'utf8');
+const out = (result) => console.log(JSON.stringify({ type: 'result', is_error: false, result }));
+if (prompt.includes('獨立審查員')) { out('PASS'); process.exit(0); }
+const files = JSON.parse(process.env.FAKE_FILES)[prompt.match(/第 (\\d+) 項/)[1]];
+for (const [f, text] of Object.entries(files)) fs.writeFileSync(f, text);
+spawnSync('git', ['add', ...Object.keys(files)]);
+spawnSync('git', ['commit', '-qm', 'feat: task']);
+out('## 做了什麼\\nx\\n## 等你決定\\n無');
+`;
+  const CHECK = `import fs from 'node:fs';
+fs.appendFileSync(process.env.CHECK_LOG, 'x');
+fs.writeFileSync('generated.txt', String(Math.random()));
+const defined = fs.readFileSync('defined.txt', 'utf8');
+for (const f of fs.readdirSync('.').filter((n) => n.startsWith('used'))) if (!defined.includes(fs.readFileSync(f, 'utf8').trim())) { console.error(f + ' is broken'); process.exit(1); }
+`;
+  const RENAME = { 'defined.txt': 'fetchUser\n', 'used.txt': 'fetchUser\n' };
+  const setup = (t: TestContext, files: Record<string, string>[], { check = 'node check.mjs', verify = [] as string[] } = {}) => {
+    const { dir, env } = project(t, { tasks: files.flatMap((_, i) => [`${i + 1}. [ ] 任務 ${i + 1}`, ...(verify[i] ? [`   驗證：${verify[i]}`] : [])]), trustOver: { checkCommand: check } });
+    fs.writeFileSync(env.OVERNIGHT_CLAUDE_BIN!, CLAUDE);
+    for (const [f, text] of Object.entries({ 'check.mjs': CHECK, 'defined.txt': 'getUser\n', 'used.txt': 'getUser\n' })) write(dir, f, text);
+    git(dir, 'add', 'check.mjs', 'defined.txt', 'used.txt');
+    git(dir, 'commit', '-qm', 'chore: base');
+    const log = path.join(makeEmptyDir(t), 'checks');
+    return { dir, log, env: { ...env, CHECK_LOG: log, FAKE_FILES: JSON.stringify(Object.fromEntries(files.map((f, i) => [i + 1, f]))) } };
+  };
+  const combinedOf = (dir: string) => trust.readLedger(dir).find((e): e is CombinedEntry => e.type === 'combined');
+
+  test('各自通過、合起來失敗 → 列進等你決定並指出是哪一個；分支與工作目錄都沒被動，暫時的 worktree 清掉', (t) => {
+    const { dir, env } = setup(t, [RENAME, { 'other.txt': 'x\n' }, { 'used-profile.txt': 'getUser\n' }, { 'last.txt': 'x\n' }]);
+    const before = git(dir, 'rev-parse', 'main').stdout;
+    const r = go(dir, [], env);
+    assert.deepEqual(tasksOf(dir).map((x) => [x.status, x.check]), Array(4).fill(['branch', 'pass']), r.out);
+    const c = combinedOf(dir)!;
+    assert.deepEqual([c.check, c.included, c.conflicts, c.culprit], ['fail', [1, 2, 3, 4], [], 3], r.out);
+    assert.match(r.stdout, /合起來測[^\n]*失敗/);
+    assert.match(r.stdout, /需要你決定 1 個/, '不能寫 0 個');
+    const waiting = r.stdout.slice(r.stdout.indexOf('等你決定 / Waiting'), r.stdout.indexOf('結果 / Results'));
+    assert.match(waiting, /各自檢查都通過[^\n]*`node check\.mjs` 失敗；加入 #3 之後開始失敗/);
+    assert.match(waiting, /used-profile\.txt is broken/);
+    assert.doesNotMatch(waiting, /沒有 \/ none/);
+    assert.equal(git(dir, 'rev-parse', 'main').stdout, before);
+    for (const x of tasksOf(dir)) assert.equal(git(dir, 'rev-parse', x.branch!).stdout.trim(), x.head);
+    assert.equal(git(dir, 'worktree', 'list').stdout.trim().split('\n').length, 1);
+    assert.match(go(dir, ['report'], env).stdout, /加入 #3 之後開始失敗/, '早上再看報告也有');
+  });
+
+  test('合起來也通過 → 只寫一行，不列進等你決定；只有一個任務不用測', (t) => {
+    const ok = setup(t, [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }]);
+    const r = go(ok.dir, [], ok.env);
+    assert.equal(combinedOf(ok.dir)!.check, 'pass', r.out);
+    assert.match(r.stdout, /合起來測（#1、#2）[^\n]*通過/);
+    assert.match(r.stdout, /等你決定 \/ Waiting on you\n\n沒有 \/ none/);
+    assert.equal(fs.readFileSync(ok.log, 'utf8').length, 3, '各自一次、合起來一次');
+    const one = setup(t, [{ 'a.txt': 'a\n' }]);
+    go(one.dir, [], one.env);
+    assert.equal(combinedOf(one.dir), undefined);
+  });
+
+  test('有衝突的列出檔案，其他的照樣合起來測；任務的「驗證：」指令也會跑', (t) => {
+    const { dir, env } = setup(t, [{ 'a.txt': '1\n' }, { 'a.txt': '2\n' }, { 'b.txt': 'b\n' }]);
+    const r = go(dir, [], env);
+    const c = combinedOf(dir)!;
+    assert.deepEqual([c.check, c.included, c.conflicts.map((x) => [x.n, x.files])], ['pass', [1, 3], [[2, ['a.txt']]]], r.out);
+    assert.match(r.stdout, /#2（`agent\/2-[0-9a-f]+`）[^\n]*衝突[^\n]*a\.txt/);
+    const v = setup(t, [RENAME, { 'b.txt': 'b\n' }], { check: '', verify: ['', 'node -e "process.exit(require(\'fs\').readFileSync(\'used.txt\', \'utf8\').includes(\'getUser\') ? 0 : 1)"'] });
+    go(v.dir, [], v.env);
+    assert.deepEqual([combinedOf(v.dir)!.check, combinedOf(v.dir)!.culprit], ['fail', 2]);
+  });
+
+  test('沒有任何檢查指令 → 講明只看了衝突，不說通過', (t) => {
+    const { dir, env } = setup(t, [RENAME, { 'used-profile.txt': 'getUser\n' }], { check: '' });
+    const r = go(dir, [], env);
+    assert.equal(combinedOf(dir)!.check, 'none', r.out);
+    assert.match(r.stdout, /合起來測[^\n]*只確認了有沒有衝突/);
   });
 });
 

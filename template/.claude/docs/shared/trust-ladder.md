@@ -114,13 +114,15 @@ merge 流程：
 - 或改用全自動（`auto`）並把 `mainAutoDeploys` 設成 `false`：一般程式的 PR 也能 merge（見下方「全自動」）
 
 GitHub 設定（真正擋得住的關卡，由使用者自己設定，或同意後再請 AI 用 `gh` 設定）：
-- Settings → Branches（或 Rules → Rulesets）保護 main：Require status checks（選 CI 的 job）、Require review from Code Owners、Do not allow bypassing the above settings（admin 預設可以繞過）；`trust.mjs` 會逐項檢查，缺哪一項就列出來（用 Rulesets 時查不到誰能繞過，要自己確認）
+- Settings → Branches（或 Rules → Rulesets）保護 main：Require status checks（選 CI 的 job，並勾 Require branches to be up to date before merging）、Require review from Code Owners、Do not allow bypassing the above settings（admin 預設可以繞過）；`trust.mjs` 會逐項檢查，缺哪一項就列出來（用 Rulesets 時查不到誰能繞過，要自己確認）
+- 沒勾「up to date」時，平行開的兩個 PR 各自通過就都能合併，合起來卻可能壞掉（main 變了，CI 不會重跑）。勾了之後，`trust.mjs merge` 會被 GitHub 拒絕 → 把最新的 main 同步進分支、CI 重跑、reviewer 重新審查目前的 head 再 merge
 - 範本：[ci.yml](../../../.github/workflows/ci.yml)、[CODEOWNERS](../../../.github/CODEOWNERS)
 
 GitLab 設定（平台由 `trust.json` 的 `forge` 決定，`auto` 會看 remote 網址與 `.gitlab-ci.yml`；公司自架、網址看不出來的請填 `gitlab`）：
 - 安裝並登入 `glab`（`glab auth login`，自架的加 `--hostname`）
 - `.gitlab-ci.yml` 加上 `include: - local: .gitlab/ci/trust-checks.yml`（範本：[trust-checks.yml](../../../.gitlab/ci/trust-checks.yml)）
 - Settings → Merge requests：勾 Pipelines must succeed；Settings → Repository → Protected branches：保護 main，Allowed to push 設成 No one
+- 同樣的「分支要最新」：Settings → Merge requests 的 Merge method 選 Merge commit with semi-linear history 或 Fast-forward merge；不要開 automatic rebase（合併時才 rebase，CI 不會重跑）；`trust.mjs` 不檢查這一項，要自己確認
 - Code Owners（[CODEOWNERS](../../../.gitlab/CODEOWNERS)）要 Premium 以上才會擋 merge；Free 方案只靠 `trust.mjs merge` 擋一律要人審的檔案
 - 只用其中一個平台：刪掉用不到的 `.github/` 或 `.gitlab/`
 
