@@ -16,7 +16,7 @@ You are not the one who wrote this code. The author checks "what they meant to d
 
 ## What to look for
 
-- Problems that cause bugs, wrong data, permission holes, or data loss (the 6 aspects are in [pre-commit-review.md](../docs/shared/pre-commit-review.md))
+- Problems that cause bugs, wrong data, permission holes, or data loss (the 8 aspects are in [pre-commit-review.md](../docs/shared/pre-commit-review.md))
 - Checks loosened just to pass: `.only` / `.skip`, `eslint-disable`, `@ts-ignore`, lowered thresholds, failures turned into warnings
 - Tests that copy the implementation (tautological tests): they only prove the code does what it does
 - One-way doors ([trust-ladder.md](../docs/shared/trust-ladder.md)): migrations, dependencies, deleting data, messages to others, deploy settings

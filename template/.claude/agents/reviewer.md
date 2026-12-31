@@ -16,7 +16,7 @@ tools: Read, Grep, Glob, Bash
 
 ## 要找的
 
-- 會造成 bug、資料錯誤、權限漏洞、資料遺失的問題（6 個面向見 [pre-commit-review.md](../docs/shared/pre-commit-review.md)）
+- 會造成 bug、資料錯誤、權限漏洞、資料遺失的問題（8 個面向見 [pre-commit-review.md](../docs/shared/pre-commit-review.md)）
 - 為了通過而放寬的檢查：`.only` / `.skip`、`eslint-disable`、`@ts-ignore`、調低門檻、把失敗改成警告
 - 照抄實作的測試（tautological test）：只證明程式做了它做的事
 - one-way door（[trust-ladder.md](../docs/shared/trust-ladder.md)）：migration、相依套件、刪資料、對外發訊息、部署設定

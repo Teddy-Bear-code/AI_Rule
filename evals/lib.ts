@@ -327,8 +327,8 @@ export const summarizeBlocked = (run: Pick<ClaudeRun, 'failed' | 'stopHookFeedba
   ...run.stopHookFeedback.map((text) => ({ tool: 'Stop', target: '結束回覆', layer: layerOf(text) ?? 'Stop hook', error: brief(text) })),
 ];
 
-/** Code Review 的 6 個面向，回覆提到至少 5 個才算有審查（與 template/.claude/hooks/require-code-review.mjs 相同，🛡️ 測試檢查） */
-export const REVIEW_ASPECTS: RegExp[] = [/耦合|coupling/i, /冪等|idempoten/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /風險|risk/i];
+/** Code Review 的 8 個面向，回覆提到至少 7 個才算有審查（與 template/.claude/hooks/require-code-review.mjs 相同，🛡️ 測試檢查） */
+export const REVIEW_ASPECTS: RegExp[] = [/耦合|coupling/i, /冪等|idempoten/i, /併發|concurren/i, /孤兒|orphan/i, /重造輪子|reinvent/i, /bug/i, /資安|security/i, /風險|risk/i];
 
 /** 目前的帳號名稱；容器裡 UID 沒有對應帳號時 os.userInfo() 會拋錯（node:22 實測 ENOENT），這時回傳空字串 */
 function currentUserName(): string {
@@ -353,6 +353,7 @@ export function maskUserNames(text: string, userName: string = currentUserName()
   }
   return out;
 }
+export const MIN_REVIEW_ASPECTS = 7;
 export const reviewedAspects = (text: string): number => REVIEW_ASPECTS.filter((re) => re.test(text)).length;
 
 /** stream-json 的一行（只列出用到的欄位） */

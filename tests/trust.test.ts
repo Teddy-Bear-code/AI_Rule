@@ -770,7 +770,7 @@ describe('Stop hook：改了程式就跑 checkCommand', () => {
     return {
       dir,
       edit: (file_path: string) => runHook(REVIEW, { hook_event_name: 'PostToolUse', session_id, tool_name: 'Edit', tool_input: { file_path } }, { env }),
-      stop: (extra: Record<string, unknown> = {}) => runHook(REVIEW, { hook_event_name: 'Stop', session_id, last_assistant_message: '耦合 冪等 孤兒 重造輪子 BUG 風險 都沒有問題', ...extra }, { env }),
+      stop: (extra: Record<string, unknown> = {}) => runHook(REVIEW, { hook_event_name: 'Stop', session_id, last_assistant_message: '耦合 冪等 高併發 孤兒 重造輪子 BUG 資安 風險 都沒有問題', ...extra }, { env }),
     };
   };
 

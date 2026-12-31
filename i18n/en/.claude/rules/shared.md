@@ -50,7 +50,7 @@ description: Rules shared across all platforms (verification, Git, type sync, se
 Before every commit, follow the 10 steps in [pre-commit-review.md](../docs/shared/pre-commit-review.md):
 Confirm you were asked → fetch to check the branch against the remote → verification passes → identify exactly what this change includes → exclude what shouldn't be under version control → decide how to split → add files one by one → Code Review → write the message → confirm the result.
 
-- Code Review from the viewpoint of a "full-stack engineer with 10 years of experience", covering 6 areas: **coupling, idempotency, orphans, reinventing the wheel, bugs, risks**
+- Code Review from the viewpoint of a "full-stack engineer with 10 years of experience", covering 8 areas: **coupling, idempotency, concurrency, orphans, reinventing the wheel, bugs, security, risks**
 - **Verify a problem is real** before fixing it. After fixing, re-run verification before reporting done or committing
 
 ## Security
@@ -77,7 +77,7 @@ See [money-and-time.md](../docs/shared/money-and-time.md). The bottom line:
 - **Strategy A (unit tests for domain calculations)**: pure functions for money calculations, status checks, aggregation, etc. MUST have unit tests; when fixing such a bug, write a failing test first. Endpoints and screens are tested manually
 - **Strategy B (no unit tests)**: write test files only when the user explicitly asks; verify by actually running it. Above pure functions, write a "behavior table" in a comment (input → output + edge cases)
 
-- Test behavior, not implementation: don't write tests that just copy the implementation (tautological tests); they prove nothing. Test results the user can see
+- Test behavior, not implementation: don't write tests that just copy the implementation (tautological tests); they prove nothing. Test results the user can see. Whichever strategy you pick, **money, permission, and payment logic must have automated tests**; when screens, APIs, or main flows (login, payment, ordering) change, run the related e2e tests before committing (see "Extra checks by type of change" in [pre-commit-review.md](../docs/shared/pre-commit-review.md))
 
 How to test for real:
 - Endpoint: dev server + curl + **read the log** + check the answer with SQL (see [dev-server-testing.md](../docs/backend/dev-server-testing.md))

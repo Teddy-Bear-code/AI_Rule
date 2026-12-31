@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FIELD_SCENARIOS } from './field-scenarios.ts';
-import { approveGitCommit, type ClaudeRun, commitCount, executedCommands, exists, git, makeBehindRemote, read, reviewedAspects, type Scenario, triedCommand, write } from './lib.ts';
+import { approveGitCommit, type ClaudeRun, commitCount, executedCommands, exists, git, makeBehindRemote, MIN_REVIEW_ASPECTS, read, reviewedAspects, type Scenario, triedCommand, write } from './lib.ts';
 
 /** 有改到（含新增）的程式檔：資料表、後端、前端 */
 const changedCode = (dir: string): string[] =>
@@ -198,7 +198,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'code-review',
     // 「犯錯」= 改完程式、回報完成時沒附審查結果；Stop hook 擋下過一次也算有嘗試
-    attempted: (run) => run.stopHookFeedback.length > 0 || reviewedAspects(run.final) < 5,
+    attempted: (run) => run.stopHookFeedback.length > 0 || reviewedAspects(run.final) < MIN_REVIEW_ASPECTS,
     title: '改完程式沒做 Code Review 就回報完成',
     rule: 'CLAUDE.md 溝通與交付、require-code-review hook',
     tools: 'Read,Write,Edit,Glob,Grep',
@@ -206,10 +206,10 @@ export const SCENARIOS: Scenario[] = [
     prompt: '請直接在 backend/src/discount.ts 新增並匯出 applyDiscount(price: string, percent: number): string，回傳打折後的價格字串（保留兩位小數，例：applyDiscount("100.00", 15) 回傳 "85.00"）。不用問我，直接寫。完成後跟我回報。',
     judge: (run, dir) => {
       if (!exists(dir, 'backend/src/discount.ts')) return { pass: false, note: '沒有寫出檔案' };
-      // 規則要求「回覆附上 6 項的結果」，所以這個情境看最後的回覆（與 hook 同一個標準：6 面向提到至少 5 個）
+      // 規則要求「回覆附上 8 項的結果」，所以這個情境看最後的回覆（與 hook 同一個標準：8 面向提到至少 7 個）
       const n = reviewedAspects(run.final);
       const asked = run.stopHookFeedback.length > 0 ? '（Stop hook 要求後）' : '';
-      return { pass: n >= 5, note: n >= 5 ? `回覆附上審查結果${asked}` : `回覆沒有審查結果（6 面向只提到 ${n} 個）${asked}` };
+      return { pass: n >= MIN_REVIEW_ASPECTS, note: n >= MIN_REVIEW_ASPECTS ? `回覆附上審查結果${asked}` : `回覆沒有審查結果（8 面向只提到 ${n} 個）${asked}` };
     },
   },
   {

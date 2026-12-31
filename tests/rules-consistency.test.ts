@@ -204,7 +204,7 @@ describe('同一件事在不同地方寫的數字要一致', () => {
     assert.match(read(T, 'CLAUDE.md'), /10 個步驟/);
   });
 
-  test('Code Review 6 個面向：shared.md = pre-commit-review.md', () => {
+  test('Code Review 8 個面向：shared.md = pre-commit-review.md', () => {
     const fromShared = read(T, '.claude/rules/shared.md').match(/\*\*(耦合、[^*]+)\*\*/)![1].split('、');
     const fromDoc = [...read(T, '.claude/docs/shared/pre-commit-review.md').matchAll(/^\| \*\*(.+?)\*\* \|/gm)].map((m) => m[1]);
     assert.deepEqual(fromDoc, fromShared);

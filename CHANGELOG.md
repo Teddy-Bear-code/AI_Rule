@@ -19,6 +19,16 @@ v2.2.2 之後的每一條，第一行寫英文摘要，下一行開始寫中文�
 
 ## [Unreleased]
 
+### Added
+
+- **Code review before a commit now has 8 required aspects instead of 6: concurrency and security were added.** Without them an agent can't commit code. Changes to money, permission or payment files also need a tests line, and changes to screens, APIs or main flows need an e2e line in the review record.<br>
+  **commit 前的 Code Review 必查項目從 6 項變 8 項，新增「高併發」與「資安」**（2026-12-31 使用者要求）：原本高併發只在逐行審查裡提醒、資安算在「風險」裡，漏寫不會被擋。`check-review.mjs` 要求 8 項都有內容；Claude Code 的 Stop hook 從 6 項中至少 5 項改成 8 項中至少 7 項
+  - 改到金額、權限、付款的檔案：審查紀錄要多寫一行「測試：」，只寫「未測試」會被擋；沒改到這些邏輯就寫為什麼不需要
+  - 改到畫面、API、主要流程（登入、付款、下單）的檔案：要多寫一行「e2e：」，寫跑了哪些相關的 e2e 與結果；專案沒有 e2e 就寫原因與改用什麼方式實測，只寫「沒有」會被擋
+  - 這兩項依檔案路徑判斷：只改測試檔、圖片不要求；路徑看不出來的不會擋，誤判時寫一行原因就能通過。程式只檢查有沒有寫，看不出有沒有真的跑
+  - 「依改動類型加查」新增效能、外部服務失敗、上線相容，只寫在規則裡，沒有程式檢查
+  - 更新既有專案後，agent 下一次 commit 會照新格式要求審查紀錄，舊的紀錄要補上新項目；選「策略 B（不寫單元測試）」的專案，金額、權限、付款的邏輯也要有測試
+
 ### Fixed
 
 - **On Windows without Git Bash, a slow or broken helper hook no longer blocks normal commands.** `require-dev-proc` and the `PermissionRequest` guard now set `"onFailure": "continue"`; the hooks that guard dangerous commands and secrets still block ([#85](https://github.com/Teddy-Bear-code/AI_Rule/issues/85)).<br>
