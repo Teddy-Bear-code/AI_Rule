@@ -177,6 +177,8 @@ const reviewerPrompt = (task: TodoTask, baseSha: string | null, check: string | 
 function defaultBranch(root: string): BaseBranch {
   const remote = git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
   if (remote) return { name: remote.replace(/^origin\//, ''), ref: remote };
+  // git init 加 remote add 建的 repo 沒有 origin/HEAD：本機的 main 不會跟著 fetch 更新，先用遠端的
+  for (const b of ['main', 'master']) if (git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${b}`])) return { name: b, ref: `origin/${b}` };
   for (const b of ['main', 'master']) if (git(root, ['rev-parse', '--verify', '--quiet', b])) return { name: b, ref: b };
   return { name: git(root, ['rev-parse', '--abbrev-ref', 'HEAD']), ref: 'HEAD' };
 }
@@ -311,7 +313,7 @@ export function combine(root: string, config: TrustConfig, results: TaskResult[]
   const left = results.filter((r) => r.head && r.branch && (['branch', 'pr'].includes(r.status) || waiting(r)));
   if (!left.length || left.length + results.filter((r) => r.status === 'merged' && !left.includes(r)).length < 2) return null;
   const rec: Omit<CombinedEntry, 'at'> = { type: 'combined', run, included: [], conflicts: [], check: 'none' };
-  if (git(root, ['remote', 'get-url', 'origin']) !== null) git(root, ['fetch', '-q', 'origin']);
+  if (git(root, ['remote', 'get-url', 'origin']) !== null && git(root, ['fetch', '-q', 'origin']) === null) rec.stale = true;
   const wt = worktreeDir(root, `combined-${run}`);
   fs.mkdirSync(path.dirname(wt), { recursive: true });
   if (git(root, ['worktree', 'add', '-q', '--detach', wt, defaultBranch(root).ref]) === null) return { ...rec, check: 'skipped', error: '建不了 worktree / could not create the worktree' };
@@ -357,7 +359,8 @@ export function combine(root: string, config: TrustConfig, results: TaskResult[]
     if (until && new Date() >= until) return rec;
     git(wt, ['reset', '-q', '--hard', base]);
     // main 自己就壞了（任務做到一半時別人推的），不能怪第一個任務
-    if (verify([]).check === 'fail') return { ...rec, baseFails: true };
+    const alone = verify([]);
+    if (alone.check === 'fail') return { ...rec, ...alone, baseFails: true };
     for (const [i, r] of merged.entries()) {
       if (until && new Date() >= until) break;
       if (!mergeIn(r)) break;
@@ -432,8 +435,8 @@ function combinedReport(c: CombinedEntry | undefined): { line: string | null; pr
   if (c.check === 'fail' && c.baseFails) problems.push(`最新的 main 自己就沒有通過 \`${c.command}\`，還沒加入這次的分支；先修好 main，再把 ${names} 合起來測 / main itself fails; fix main first`);
   else if (c.check === 'fail') problems.push(`${names} 各自檢查都通過，合到最新的 main 後 \`${c.command}\` 失敗${c.culprit ? `；加入 #${c.culprit} 之後開始失敗` : ''}。先修好再合併 / they pass alone but fail together; fix before merging`);
   if (c.check === 'skipped') problems.push(`沒有合起來測：${c.error} / the combined check did not run`);
-  const result = { pass: '通過 / pass', fail: '**失敗 / fail**', none: '沒有設定檢查指令，只確認了有沒有衝突 / no check command, conflicts only', skipped: '沒有跑 / not run' }[c.check];
-  return { line: `- 合起來測（${names || '—'}）/ Combined：${result}${c.conflicts.length ? `；${c.conflicts.length} 個有衝突 / conflicts` : ''}`, problems, output: c.output?.replace(/```/g, "'''") };
+  const result = !c.included.length && c.check === 'none' ? '每個分支都有衝突，沒有可以測的 / every branch conflicts, nothing to test' : { pass: '通過 / pass', fail: '**失敗 / fail**', none: '沒有設定檢查指令，只確認了有沒有衝突 / no check command, conflicts only', skipped: '沒有跑 / not run' }[c.check];
+  return { line: `- 合起來測（${names || '—'}）/ Combined：${result}${c.conflicts.length ? `；${c.conflicts.length} 個有衝突 / conflicts` : ''}${c.stale ? '；⚠ fetch 失敗，用的可能不是最新的 main / fetch failed, main may be out of date' : ''}`, problems, output: c.output?.replace(/```/g, "'''") };
 }
 
 /** 早上的報告：「等你決定」在最上面，每一項附上任務與分支；寫到 .git/overnight/<run>.md */

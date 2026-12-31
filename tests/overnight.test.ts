@@ -240,7 +240,7 @@ const out = (result) => console.log(JSON.stringify({ type: 'result', is_error: f
 if (prompt.includes('獨立審查員')) { out('PASS'); process.exit(0); }
 const files = JSON.parse(process.env.FAKE_FILES)[prompt.match(/第 (\\d+) 項/)[1]];
 for (const [f, text] of Object.entries(files)) fs.writeFileSync(f, text);
-if (process.env.FAKE_PUSH && prompt.includes('第 2 項')) spawnSync('git', ['push', '-q', 'origin', process.env.FAKE_PUSH + ':main']);
+if (process.env.FAKE_PUSH && prompt.includes('第 2 項')) spawnSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: process.env.FAKE_PUSH });
 spawnSync('git', ['add', ...Object.keys(files)]);
 spawnSync('git', ['commit', '-qm', 'feat: task']);
 out('## 做了什麼\\nx\\n## 等你決定\\n無');
@@ -318,16 +318,29 @@ for (const f of fs.readdirSync('.').filter((n) => n.startsWith('used'))) if (!de
 
   test('main 在最後一個任務途中被別人改壞 → 用最新的 main 測，說是 main 沒通過，不怪第一個任務', (t) => {
     const { dir, env } = setup(t, [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }]);
-    withRemote(t, dir, {});
-    git(dir, 'checkout', '-q', '-b', 'broken');
-    write(dir, 'used.txt', 'missing\n');
-    git(dir, 'commit', '-qam', 'broken');
-    const sha = git(dir, 'rev-parse', 'HEAD').stdout.trim();
-    git(dir, 'checkout', '-q', 'main');
-    const r = go(dir, [], { ...env, FAKE_PUSH: sha });
+    const remote = withRemote(t, dir, {});
+    // 沒有 origin/HEAD（git init 加 remote add 的 repo）也要用遠端的 main，不是本機的
+    git(dir, 'remote', 'set-head', 'origin', '-d');
+    // 從另一個 clone 推，這個 repo 要 fetch 才看得到
+    const other = path.join(makeEmptyDir(t), 'other');
+    git(dir, 'clone', '-q', remote, other);
+    for (const [k, v] of [['user.name', 'other'], ['user.email', 'other@example.invalid']]) git(other, 'config', k, v);
+    write(other, 'used.txt', 'missing\n');
+    git(other, 'commit', '-qam', 'broken');
+    const r = go(dir, [], { ...env, FAKE_PUSH: other });
     assert.deepEqual([combinedOf(dir)?.check, combinedOf(dir)?.baseFails, combinedOf(dir)?.culprit], ['fail', true, undefined], r.out);
     assert.match(r.stdout, /最新的 main 自己就沒有通過/);
     assert.doesNotMatch(r.stdout, /之後開始失敗/);
+    // 連不到遠端 → 照樣測，但講明可能不是最新的 main
+    git(dir, 'remote', 'set-url', 'origin', path.join(remote, 'gone'));
+    assert.equal(night.combine(dir, trust.readConfig(dir).config, tasksOf(dir), [], 'offline', new Date(0))!.stale, true);
+    assert.match(night.renderReport([{ type: 'combined', run: 'x', at: '', included: [1, 2], conflicts: [], check: 'pass', stale: true }], 'x'), /通過[^\n]*可能不是最新的 main/);
+  });
+
+  test('全部都有衝突 → 寫沒有可以測的，不說沒設定檢查指令', () => {
+    const out = night.renderReport([{ type: 'combined', run: 'x', at: '', included: [], conflicts: [{ n: 1, branch: 'agent/1', files: ['a.txt'] }], check: 'none' }], 'x');
+    assert.match(out, /每個分支都有衝突/);
+    assert.doesNotMatch(out, /沒有設定檢查指令/);
   });
 
   test('過了 --until：照樣合起來測一次，但不再找是哪一個；沒過審查的分支不合進來', (t) => {

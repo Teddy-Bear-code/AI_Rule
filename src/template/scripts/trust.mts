@@ -152,7 +152,9 @@ export interface CombinedEntry extends LedgerBase {
   /** 失敗的指令與輸出的最後幾行 */
   command?: string;
   output?: string;
-  /** 還沒加入任何分支，main 自己就失敗 */
+  /** fetch 失敗：用的可能不是最新的 main */
+  stale?: boolean;
+  /** 還沒加入任何分支，main 自己就失敗（command、output 是 main 失敗的那次） */
   baseFails?: boolean;
   /** 逐一加入時，加到第幾項才開始失敗；沒有找就是 undefined */
   culprit?: number;
