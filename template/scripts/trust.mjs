@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** 整夜執行最後把留下的分支合起來測的結果 */
-                                                                                                      
+                                                                                                                              
 
 /** 全開的開關（open / close） */
 
