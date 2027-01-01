@@ -19,6 +19,8 @@ v2.2.2 之後的每一條，第一行寫英文摘要，下一行開始寫中文�
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-01
+
 ### Added
 
 - **Code review before a commit now has 8 required aspects instead of 6: concurrency and security were added.** Without them an agent can't commit code. Changes to money, permission or payment files also need a tests line, and changes to screens, APIs or main flows need an e2e line in the review record.<br>
