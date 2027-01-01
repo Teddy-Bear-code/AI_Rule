@@ -32,6 +32,7 @@ v2.2.2 之後的每一條，第一行寫英文摘要，下一行開始寫中文�
   - 更新既有專案後，agent 下一次 commit 會照新格式要求審查紀錄，舊的紀錄要補上新項目；選「策略 B（不寫單元測試）」的專案，金額、權限、付款的邏輯也要有測試
 - **An overnight run now tests the finished branches together,** so branches that pass alone but break once merged show up in the morning report instead of on main.<br>
   **整夜執行結束時，把留下來的分支合起來再測一次**（2026-12-31 使用者要求；想法來自 [Plyline](https://github.com/plyline-flow/Plyline)）：每個任務都從 main 開始、看不到彼此的修改。實測 A 把函式改名、B 新增的程式還在呼叫舊名，兩個分支都通過、git 沒有衝突，合起來測試失敗，原本的報告沒有提醒。現在合到最新的 main 上（用完就刪的 worktree，不動任何分支）再跑 `checkCommand` 與各任務的 `驗證：` 指令，失敗或有衝突就列進「等你決定」，並指出加入哪一個之後開始失敗
+  - 還沒進 main 的 PR 也一起測，包含還在 GitHub merge queue 排隊、GitLab 已設 auto-merge 的
   - 任務一律從遠端的 main 開始（以前沒有 `origin/HEAD` 的 repo 會用本機的）；本機 main 有還沒 push 的 commit 時，開跑與報告都會提醒
   - 沒有留下分支或 PR，或加上當晚已合併的不到兩個，就不測；沒設定任何檢查指令時只看有沒有衝突
   - 整夜執行會多跑一次檢查；失敗時為了找出是哪一個，會再多跑幾次
